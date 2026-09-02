@@ -127,6 +127,19 @@ Two conventions worth following:
 - **Write user-facing strings in English.** Lessons, achievements, challenges and
   command output are all English.
 
+## Analytics
+
+The site reports page views through Cloudflare Web Analytics, which is
+cookie-free and needs no consent banner. The beacon is injected from
+`src/components/Analytics/CloudflareAnalytics.tsx`, and only when
+`VITE_CF_BEACON_TOKEN` is set -- copy `.env.example` to `.env.local` to opt in
+locally. **Dev runs, tests and forks send nothing by default.**
+
+Note the ceiling: Cloudflare Web Analytics has no custom events, so the
+learning funnel (first command, lesson started, lesson completed) is not
+measured. Adding it means moving to an events-capable provider such as Umami or
+Plausible; `src/lib/analytics.ts` is the file to change.
+
 ## Deployment
 
 Deploying is manual and deliberate: there is no CI. From an up-to-date `main`:
@@ -134,6 +147,9 @@ Deploying is manual and deliberate: there is no CI. From an up-to-date `main`:
 ```bash
 yarn deploy
 ```
+
+The analytics token is a build-time variable, so `.env.local` must be present
+when you build or the deployed site reports nothing.
 
 `predeploy` runs `lint`, `test:run` and `build` in that order, so a lint error or
 a failing test stops the deploy before anything is published. Only if all three
