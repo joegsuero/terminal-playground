@@ -70,7 +70,7 @@ src/
 |:--|:---|:---|:---|
 | P1 | **Producto desplegado 12 meses desfasado** | `gh-pages` = 2025-08-11; `main` = 2026-07-05 | 🔴 Crítico |
 | P2 | **Issue #1 arreglado pero no entregado** | `writeRedirect` existe en `ShellSession.ts:387`; issue abierto desde 2026-02-18 | 🔴 Crítico |
-| P3 | **Deploy manual** (`npm run deploy` con `gh-pages`), sin CI | No existe `.github/workflows/` | 🔴 Causa raíz de P1 |
+| P3 | **Deploy manual** (`npm run deploy` con `gh-pages`), sin CI | No existe `.github/workflows/` | 🔴 Causa raíz de P1 — *mitigado, no eliminado: ver Registro de avance* |
 | P4 | **Las lecciones no validan nada** | `TutorialBase.tsx:44-58`: `Next` → `completeLesson()` sin comprobación | 🟠 Alto |
 | P5 | **"Try This Command" escribe por el usuario** | `LessonAccordion.tsx:33`: `setCommandToExecute(...)` | 🟠 Alto |
 | P6 | **Gamificación muerta** (logros + retos diarios sin renderizar) | `grep` de `useAchievements`/`useChallenges` fuera de `hooks/`: 0 resultados | 🟠 Alto |
@@ -172,19 +172,42 @@ Público: autores de documentación técnica, DevRel de herramientas CLI, plataf
 
 Nada de esto es features. Es reparar la brecha entre tu código y tus usuarios.
 
-| # | Acción | Detalle | Tiempo |
-|:--|:---|:---|:---|
-| 0.1 | **`yarn deploy` AHORA** | Publica 12 meses de trabajo. Verificado: el build funciona (806 kB, 5,8 s). | 10 min |
-| 0.2 | **Cerrar issue #1** | Comenta que ya está corregido y desplegado, agradece a `@woolbros` y a `@Aj-vrod`. **Un mantenedor que responde convierte a un curioso en contribuidor.** | 10 min |
-| 0.3 | **GitHub Action de deploy automático** | `on: push to main` → build → deploy a Pages. Esto elimina la causa raíz, no el síntoma. | 1 h |
-| 0.4 | **Añadir `LICENSE` (MIT)** | Lo prometes en el README y no está. Sin licencia, ninguna empresa puede tocarlo. | 5 min |
-| 0.5 | **`404.html` = `index.html`** | Prepara Pages para rutas profundas (bloquea toda la Fase 2). | 15 min |
-| 0.6 | **Analítica sin cookies** (Plausible / Umami / Cloudflare) | Sin datos vuelas a ciegas. Eventos: `first_command`, `lesson_started`, `lesson_completed`, `error_command`. | 1 h |
-| 0.7 | **Renderizar `FooterSection`** y borrar el import muerto | | 5 min |
-| 0.8 | **Unificar idioma a inglés** en `useAchievements.ts` y `useChallenges.ts` | | 30 min |
-| 0.9 | **Tests del motor** (Vitest) para `shell.ts` + `vfs.ts` + 10 comandos clave | Un intérprete sin tests se rompe en silencio. Empieza por los casos del issue #1 como regresión. | 3 h |
+| # | Estado | Acción | Detalle | Tiempo |
+|:--|:--|:---|:---|:---|
+| 0.1 | ⏳ Bloqueado | **`yarn deploy` AHORA** | Publica 12 meses de trabajo. Verificado: el build funciona (806 kB, 5,8 s). | 10 min |
+| 0.2 | ⏳ Bloqueado | **Cerrar issue #1** | Comenta que ya está corregido y desplegado, agradece a `@woolbros` y a `@Aj-vrod`. **Un mantenedor que responde convierte a un curioso en contribuidor.** | 10 min |
+| 0.3 | 🔀 Descartado | ~~**GitHub Action de deploy automático**~~ | **Decisión 2026-09-01: no hay CI.** Deploy manual con `yarn deploy` desde `gh-pages`. En su lugar, `predeploy` ejecuta lint + tests + build como puerta de calidad local. | — |
+| 0.4 | ✅ Hecho | **Añadir `LICENSE` (MIT)** | Lo prometes en el README y no está. Sin licencia, ninguna empresa puede tocarlo. | 5 min |
+| 0.5 | ✅ Hecho | **`404.html` = `index.html`** | Prepara Pages para rutas profundas (bloquea toda la Fase 2). | 15 min |
+| 0.6 | ⏳ Bloqueado | **Analítica sin cookies** (Plausible / Umami / Cloudflare) | Sin datos vuelas a ciegas. Eventos: `first_command`, `lesson_started`, `lesson_completed`, `error_command`. | 1 h |
+| 0.7 | ✅ Hecho | **Renderizar `FooterSection`** y borrar el import muerto | | 5 min |
+| 0.8 | ✅ Hecho | **Unificar idioma a inglés** en `useAchievements.ts` y `useChallenges.ts` | | 30 min |
+| 0.9 | ✅ Hecho | **Tests del motor** (Vitest) para `shell.ts` + `vfs.ts` + 10 comandos clave | Un intérprete sin tests se rompe en silencio. Empieza por los casos del issue #1 como regresión. | 3 h |
 
-**Criterio de salida:** producción == `main`, deploy automático, issue #1 cerrado, y datos entrando.
+**Criterio de salida:** producción == `main`, issue #1 cerrado, y datos entrando.
+
+#### Registro de avance — 2026-09-01
+
+Hecho en esta tanda (rama `main`, sin desplegar todavía):
+
+- **0.3 — Deploy: se mantiene manual, por decisión explícita.** Se descartó la GitHub Action para no gastar minutos de Actions. A cambio, la puerta de calidad se movió al propio script: `predeploy` ahora es `lint && test:run && build`, así que `yarn deploy` no publica nada si el lint falla o si un test se rompe. Sigue publicando `dist/` a la rama `gh-pages`, sin tocar la configuración de Pages.
+- **0.4 — `LICENSE`.** MIT, el que el README ya prometía. Añadido también `CONTRIBUTING.md` (P11), que el README enlazaba comentado.
+- **0.5 — `404.html`.** Plugin `spa-404-fallback` en `vite.config.ts` que copia `dist/index.html` a `dist/404.html` en cada build. Desbloquea las rutas profundas de la Fase 2 sin trabajo manual.
+- **0.7 — `FooterSection`.** Renderizado bajo `MainInterface` en `Index.tsx`.
+- **0.8 — Idioma.** `useAchievements.ts` y `useChallenges.ts` pasados a inglés (títulos, descripciones y pistas). Ya no queda texto en español en la UI.
+- **0.9 — Tests del motor.** Vitest + **107 tests** sobre `shell.ts` (21), `vfs.ts` (28) y `ShellSession.ts` (58), incluyendo la suite de regresión del issue #1. `yarn test` / `yarn test:run`.
+
+Bug encontrado y corregido gracias a los tests (no estaba en el plan):
+
+- **`&>` perdía stderr.** Con `&> f`, stdout y stderr apuntan al mismo `Redirect`; stderr se escribía primero y después el stdout vacío truncaba el archivo. El mismo fallo hacía que en un pipeline con `2> f` solo sobreviviera el stderr de la última etapa. `ShellSession.runPipeline` lleva ahora un registro de los ficheros ya escritos en el pipeline: la primera escritura trunca y las siguientes añaden. Cubierto por 4 tests nuevos.
+
+Extra: los 4 errores de ESLint preexistentes (`command.tsx`, `textarea.tsx`, `tailwind.config.ts`) estaban corregidos, porque el workflow bloquea el deploy si el lint falla. `yarn lint` → 0 errores.
+
+Pendiente, requiere una acción tuya:
+
+- **0.1 / 0.2** — el deploy y el cierre del issue #1 son acciones de cara al público sobre tu cuenta.
+- **0.6 — Analítica** — hay que elegir proveedor y crear la cuenta antes de poder insertar el snippet.
+- **0.13 — Dominio propio** — compra y DNS.
 
 ---
 
@@ -275,12 +298,12 @@ Puntuación de impacto y esfuerzo de 1 a 5. Prioridad = Impacto ÷ Esfuerzo.
 |:---:|:---|:---:|:---:|:---:|
 | 🔥 1 | Desplegar `main` a producción | 5 | 0,2 | 0 |
 | 🔥 2 | Cerrar issue #1 + responder a los comentarios | 4 | 0,2 | 0 |
-| 🔥 3 | GitHub Action de deploy | 5 | 0,5 | 0 |
-| 🔥 4 | LICENSE + 404.html + analítica | 4 | 0,5 | 0 |
+| 🔥 3 | ~~GitHub Action de deploy~~ 🔀 Descartado — deploy manual con puerta `predeploy` | 5 | 0,5 | 0 |
+| 🔥 4 | LICENSE ✅ + 404.html ✅ + analítica ⏳ | 4 | 0,5 | 0 |
 | 🔥 5 | Renderizar logros y retos diarios (ya escritos) | 4 | 0,5 | 1 |
 | ⭐ 6 | Motor de validación por estado | 5 | 3 | 1 |
 | ⭐ 7 | Onboarding de 60 s / terminal primero en la home | 5 | 2 | 1 |
-| ⭐ 8 | Tests del motor (Vitest) | 4 | 2 | 0 |
+| ⭐ 8 | ~~Tests del motor (Vitest)~~ ✅ 107 tests | 4 | 2 | 0 |
 | ⭐ 9 | Móvil usable + barra de teclas | 4 | 2 | 1 |
 | ⭐ 10 | Rutas por lección + estado compartible | 4 | 2 | 2 |
 | ✅ 11 | SEO programático (~65 páginas de comandos) | 5 | 3 | 2 |
@@ -405,7 +428,7 @@ Ordenado por relación resultado/esfuerzo:
 
 | Riesgo | Probabilidad | Mitigación |
 |:---|:---:|:---|
-| **Se acumula otra vez deuda de deploy** | Alta (ya pasó) | CI automático (0.3). Es la única mitigación real. |
+| **Se acumula otra vez deuda de deploy** | Alta (ya pasó) | Sin CI, la mitigación es disciplina: `yarn deploy` después de cada cambio visible para el usuario (documentado en `CONTRIBUTING.md`). El riesgo sigue vivo — reconsidera la Action si vuelve a pasar. |
 | El realismo de la simulación se queda corto y frustra | Media | Segmentar en principiantes; documentar límites explícitamente; mensaje honesto ante comandos no soportados con enlace a "solicitar comando". |
 | Mantener 65+ comandos en solitario no escala | Alta | Tests (0.9) + `CONTRIBUTING.md` + plantilla de "añadir un comando" en 15 min. Convierte usuarios en contribuidores. |
 | Killercoda/KodeKloud lanzan algo gratis y ligero | Baja | Su modelo de costes se lo impide. Tu foso es económico, no técnico. |
