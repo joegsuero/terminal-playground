@@ -61,3 +61,4 @@ htmlcov/
 *.tar.zst
 
 LLM_WIKI_SKILL.md
+session
