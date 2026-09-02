@@ -77,7 +77,7 @@ src/
 | P7 | **Idioma mezclado**: UI en inglés, logros/retos en español | `useAchievements.ts:16` "Primeros Pasos" vs. README en inglés | 🟠 Alto |
 | P8 | **Bundle 806 kB en un chunk**; ~35 de 49 componentes shadcn sin usar | Build output; `recharts`, `react-day-picker`, `embla`, `vaul`, `cmdk`, `react-hook-form`, `zod`, `date-fns` con 0 usos fuera de `ui/` | 🟡 Medio |
 | P9 | **Sin tests** en un producto cuyo núcleo es un intérprete | 0 archivos de test | 🟡 Medio |
-| P10 | **Sin analítica**: no sabes cuántos entran, qué comandos escriben ni dónde abandonan | — | 🟡 Medio |
+| P10 | **Sin analítica** — ◐ parcialmente resuelto 2026-09-02: ya sabrás cuántos entran; sigues sin saber qué escriben ni dónde abandonan | — | 🟡 Medio |
 | P11 | **Sin LICENSE ni CONTRIBUTING** pese a anunciarlos | `ls LICENSE*` → no existe | 🟡 Medio |
 | P12 | **`FooterSection` importado y nunca renderizado** | `Index.tsx:4` vs. JSX | 🟢 Bajo |
 | P13 | **SPA en GH Pages sin fallback 404.html**: cualquier deep link rompe | `BrowserRouter basename="/terminal-playground"` sin `404.html` | 🟢 Bajo (crítico cuando añadas rutas) |
@@ -179,7 +179,7 @@ Nada de esto es features. Es reparar la brecha entre tu código y tus usuarios.
 | 0.3 | 🔀 Descartado | ~~**GitHub Action de deploy automático**~~ | **Decisión 2026-09-01: no hay CI.** Deploy manual con `yarn deploy` desde `gh-pages`. En su lugar, `predeploy` ejecuta lint + tests + build como puerta de calidad local. | — |
 | 0.4 | ✅ Hecho | **Añadir `LICENSE` (MIT)** | Lo prometes en el README y no está. Sin licencia, ninguna empresa puede tocarlo. | 5 min |
 | 0.5 | ✅ Hecho | **`404.html` = `index.html`** | Prepara Pages para rutas profundas (bloquea toda la Fase 2). | 15 min |
-| 0.6 | ⬜ Pendiente | **Analítica sin cookies** (Plausible / Umami / Cloudflare) | Sin datos vuelas a ciegas. Eventos: `first_command`, `lesson_started`, `lesson_completed`, `error_command`. | 1 h |
+| 0.6 | ◐ Parcial | **Analítica sin cookies** — Cloudflare Web Analytics | **Cableado el 2026-09-02, falta el token.** Da visitas, referrers, países, dispositivos y Core Web Vitals. **No da los cuatro eventos del embudo**: Cloudflare no soporta eventos personalizados. Ver nota abajo. | 1 h |
 | 0.7 | ✅ Hecho | **Renderizar `FooterSection`** y borrar el import muerto | | 5 min |
 | 0.8 | ✅ Hecho | **Unificar idioma a inglés** en `useAchievements.ts` y `useChallenges.ts` | | 30 min |
 | 0.9 | ✅ Hecho | **Tests del motor** (Vitest) para `shell.ts` + `vfs.ts` + 10 comandos clave | Un intérprete sin tests se rompe en silencio. Empieza por los casos del issue #1 como regresión. | 3 h |
@@ -218,7 +218,19 @@ Pendiente:
 
 **Criterio de salida de la Fase 0: cumplido a medias.** Producción == `main` ✅. Faltan el issue cerrado y los datos entrando.
 
-#### Registro de avance — 2026-09-02 (Fase 1.2: activar lo que ya existe)
+#### Registro de avance — 2026-09-02 (b): analítica
+
+**0.6 — Cloudflare Web Analytics cableado.** Elegido por gratuito, sin cookies y sin banner de consentimiento. El beacon se inyecta desde `CloudflareAnalytics.tsx` y **solo si `VITE_CF_BEACON_TOKEN` está definido**; sin token no se inyecta nada y, comprobado, el minificador ni siquiera incluye el código en el bundle. Dev, tests y forks no envían nada.
+
+**Razón para hacerlo ahora y no después del rediseño:** sin línea base no se puede saber si un rediseño funcionó. Instrumentar después convierte el resultado en opinión.
+
+**Límite que hay que tener presente:** Cloudflare Web Analytics **no soporta eventos personalizados**, así que los cuatro eventos que pide este plan (`first_command`, `lesson_started`, `lesson_completed`, `error_command`) **no se están midiendo**. Se obtienen visitas, referrers, países, dispositivos y Core Web Vitals — suficiente para saber si entra gente y de dónde, insuficiente para saber dónde abandonan. Cuando el embudo importe, hay que pasar a Umami o Plausible; el cambio está aislado en `src/lib/analytics.ts`.
+
+**Pendiente tuyo:** crear el sitio en el panel de Cloudflare (Analytics & Logs → Web Analytics → Add a site), copiar el token a `.env.local`, y desplegar. Sin ese paso la analítica está cableada pero apagada.
+
+Extra: `.gitignore` no cubría `.env.local` ni `.env.*.local`. Corregido.
+
+#### Registro de avance — 2026-09-02 (a) — Fase 1.2: activar lo que ya existe
 
 **🔥 5 — Logros y retos diarios, renderizados.** P6 resuelto. Los dos hooks tenían 0 imports fuera de `hooks/`: estaban escritos y muertos. Ahora están vivos y, sobre todo, **conectados a una fuente de datos** — que era el agujero real: `updateStats`, `unlockAchievement` y `updateStreak` del store tampoco se llamaban nunca desde ninguna parte, así que los 9 logros eran inalcanzables por construcción.
 
@@ -324,7 +336,7 @@ Puntuación de impacto y esfuerzo de 1 a 5. Prioridad = Impacto ÷ Esfuerzo.
 | 🔥 1 | ~~Desplegar `main` a producción~~ ✅ 2026-09-01 | 5 | 0,2 | 0 |
 | 🔥 2 | Cerrar issue #1 + responder a los comentarios 🫵 | 4 | 0,2 | 0 |
 | 🔥 3 | ~~GitHub Action de deploy~~ 🔀 Descartado — deploy manual con puerta `predeploy` | 5 | 0,5 | 0 |
-| 🔥 4 | LICENSE ✅ + 404.html ✅ + analítica ⏳ | 4 | 0,5 | 0 |
+| 🔥 4 | LICENSE ✅ + 404.html ✅ + analítica ◐ | 4 | 0,5 | 0 |
 | 🔥 5 | ~~Renderizar logros y retos diarios (ya escritos)~~ ✅ 2026-09-02 | 4 | 0,5 | 1 |
 | ⭐ 6 | Motor de validación por estado | 5 | 3 | 1 |
 | ⭐ 7 | Onboarding de 60 s / terminal primero en la home | 5 | 2 | 1 |
