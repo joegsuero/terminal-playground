@@ -45,9 +45,25 @@ This project eliminates those friction points by providing:
 ```bash
 git clone https://github.com/joegsuero/terminal-playground.git
 cd terminal-playground
-npm install
-npm run dev
+yarn install
+yarn dev
 ```
+
+| Command | What it does |
+|:---|:---|
+| `yarn dev` | Dev server at http://localhost:8080 |
+| `yarn test` | Engine tests (Vitest, watch mode) |
+| `yarn lint` | ESLint |
+| `yarn build` | Production build into `dist/` |
+
+Deploying is a manual step, run from an up-to-date `main`:
+
+```bash
+yarn deploy
+```
+
+That runs lint, the test suite and the production build first, and only
+publishes `dist/` to the `gh-pages` branch if all three pass.
 
 ## 🌟 Contributing
 
@@ -86,7 +102,7 @@ We welcome and value all contributions. Focus areas include:
    - Relevant tests
    - Updated documentation
 
-<!-- See our detailed [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and workflow. -->
+See our detailed [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and workflow.
 
 ## 📬 Contact
 
@@ -98,4 +114,4 @@ Connect with me on [LinkedIn](https://www.linkedin.com/in/joegsuero) for:
 
 ## License
 
-MIT © [José Daniel García](https://github.com/joegsuero)
+MIT © [José Daniel García](https://github.com/joegsuero) — see [LICENSE](LICENSE).
