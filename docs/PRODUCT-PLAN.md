@@ -73,7 +73,7 @@ src/
 | P3 | **Deploy manual** (`npm run deploy` con `gh-pages`), sin CI | No existe `.github/workflows/` | 🔴 Causa raíz de P1 — *mitigado, no eliminado: ver Registro de avance* |
 | P4 | **Las lecciones no validan nada** | `TutorialBase.tsx:44-58`: `Next` → `completeLesson()` sin comprobación | 🟠 Alto |
 | P5 | **"Try This Command" escribe por el usuario** | `LessonAccordion.tsx:33`: `setCommandToExecute(...)` | 🟠 Alto |
-| P6 | **Gamificación muerta** (logros + retos diarios sin renderizar) | `grep` de `useAchievements`/`useChallenges` fuera de `hooks/`: 0 resultados | 🟠 Alto |
+| P6 | ~~**Gamificación muerta**~~ ✅ Resuelto 2026-09-02 | `grep` de `useAchievements`/`useChallenges` fuera de `hooks/`: 0 resultados | 🟠 Alto |
 | P7 | **Idioma mezclado**: UI en inglés, logros/retos en español | `useAchievements.ts:16` "Primeros Pasos" vs. README en inglés | 🟠 Alto |
 | P8 | **Bundle 806 kB en un chunk**; ~35 de 49 componentes shadcn sin usar | Build output; `recharts`, `react-day-picker`, `embla`, `vaul`, `cmdk`, `react-hook-form`, `zod`, `date-fns` con 0 usos fuera de `ui/` | 🟡 Medio |
 | P9 | **Sin tests** en un producto cuyo núcleo es un intérprete | 0 archivos de test | 🟡 Medio |
@@ -218,6 +218,22 @@ Pendiente:
 
 **Criterio de salida de la Fase 0: cumplido a medias.** Producción == `main` ✅. Faltan el issue cerrado y los datos entrando.
 
+#### Registro de avance — 2026-09-02 (Fase 1.2: activar lo que ya existe)
+
+**🔥 5 — Logros y retos diarios, renderizados.** P6 resuelto. Los dos hooks tenían 0 imports fuera de `hooks/`: estaban escritos y muertos. Ahora están vivos y, sobre todo, **conectados a una fuente de datos** — que era el agujero real: `updateStats`, `unlockAchievement` y `updateStreak` del store tampoco se llamaban nunca desde ninguna parte, así que los 9 logros eran inalcanzables por construcción.
+
+Lo hecho:
+
+- **Núcleo puro nuevo** en `src/lib/achievements.ts` y `src/lib/challenges.ts`: catálogo, reglas de desbloqueo y selección del reto del día, sin React ni almacenamiento. Respeta la regla de que `src/lib/` no importa React, y por eso es testeable.
+- **`commandStatDeltas` usa el parser real** (`parseCommandLine`) en vez de expresiones regulares, así que `echo "a | b"` no cuenta como pipe y `echo "a > b"` no cuenta como archivo creado.
+- **Reto diario de verdad.** `challengeForDay` es determinista por fecha: mismo día, mismo reto para todo el mundo, y avanza uno por día sin repetir hasta agotar el catálogo. Antes era un índice en memoria que se reiniciaba en cada recarga.
+- **Una sola fuente de verdad.** Los tres `localStorage` paralelos (`terminal-achievements`, `terminal-challenges` y `terminal-storage`) son ahora solo el store de Zustand, con `version: 1` y una migración que recupera los logros de un usuario que vuelva, desde ambos formatos antiguos.
+- **Cableado**: `ReadlineShell` expone `onCommand(line, success, cwd)` → `TmuxTerminal` → `recordCommand` del store. Sirve para Linux y Docker, porque ambos comparten el mismo multiplexor.
+- **UI**: `AchievementToaster` (toasts vía `sonner`, escalonados) montado en `App.tsx`, y `DailyChallengeCard` (reto + pistas progresivas + rejilla de logros + racha) sobre la rejilla principal en `MainInterface`.
+- **59 tests nuevos** (total **166**): `achievements.test.ts` (25), `challenges.test.ts` (10) y `terminalStore.test.ts` (24), este último cubriendo la migración, que es la parte cuyo fallo sería silencioso.
+
+**No verificado en navegador.** La extensión de Chrome no estaba conectada en esta sesión, así que el comportamiento visual (que el toast aparezca, que la tarjeta se vea bien) está cubierto por tests de estado y por `tsc` + build, pero **no por una comprobación visual**. Conviene abrirlo con `yarn dev` antes de desplegar.
+
 ---
 
 ### Fase 1 — "Que el aprendizaje sea real" (Semanas 2-5)
@@ -309,7 +325,7 @@ Puntuación de impacto y esfuerzo de 1 a 5. Prioridad = Impacto ÷ Esfuerzo.
 | 🔥 2 | Cerrar issue #1 + responder a los comentarios 🫵 | 4 | 0,2 | 0 |
 | 🔥 3 | ~~GitHub Action de deploy~~ 🔀 Descartado — deploy manual con puerta `predeploy` | 5 | 0,5 | 0 |
 | 🔥 4 | LICENSE ✅ + 404.html ✅ + analítica ⏳ | 4 | 0,5 | 0 |
-| 🔥 5 | Renderizar logros y retos diarios (ya escritos) | 4 | 0,5 | 1 |
+| 🔥 5 | ~~Renderizar logros y retos diarios (ya escritos)~~ ✅ 2026-09-02 | 4 | 0,5 | 1 |
 | ⭐ 6 | Motor de validación por estado | 5 | 3 | 1 |
 | ⭐ 7 | Onboarding de 60 s / terminal primero en la home | 5 | 2 | 1 |
 | ⭐ 8 | ~~Tests del motor (Vitest)~~ ✅ 107 tests | 4 | 2 | 0 |
