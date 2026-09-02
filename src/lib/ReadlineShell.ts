@@ -12,6 +12,12 @@ interface ReadlineOptions {
   onEditor: (req: EditorRequest) => void;
   onExit: () => void;
   onUpdate: () => void; // after each command (refresh status bar + persist)
+  /**
+   * After each executed line, with whether it ended without errors and the
+   * cwd it left the session in. Used for progress tracking; optional so the
+   * editor stays usable without it.
+   */
+  onCommand?: (line: string, success: boolean, cwd?: string) => void;
 }
 
 export class ReadlineShell {
@@ -404,6 +410,12 @@ export class ReadlineShell {
     }
 
     const res = this.session.execute(line);
+
+    this.opts.onCommand?.(
+      line,
+      !res.lines.some((l) => l.type === "error"),
+      this.session.currentPath
+    );
 
     if (res.echo && res.echo !== line) {
       this.term.write(res.echo + "\r\n");

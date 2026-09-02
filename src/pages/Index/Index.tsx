@@ -1,15 +1,20 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Header } from "./Header";
 import { HeroSection } from "./HeroSection";
 import { MainInterface } from "./MainInterface";
 import { FooterSection } from "./FooterSection";
 import { TrainingMode } from "@/types/types";
+import { useTerminalStore } from "@/store/terminalStore";
 
 const Index = () => {
   const [suggestedCommand, setSuggestedCommand] = useState<
     string | undefined
   >();
   const [mode, setMode] = useState<TrainingMode>("linux");
+
+  // One visit per calendar day feeds the return streak.
+  const updateStreak = useTerminalStore((s) => s.updateStreak);
+  useEffect(() => updateStreak(), [updateStreak]);
 
   const handleCommandSuggest = (command: string) => {
     setSuggestedCommand(command);

@@ -31,6 +31,8 @@ export interface CompletionResult {
 export interface ReplSession {
   /** Raw command history, newest last. The line editor reads/writes this. */
   commandHistory: string[];
+  /** Current working directory, for backends that have one. */
+  readonly currentPath?: string;
   /** Run a line and return its rendered output / control signals. */
   execute(input: string): ExecResult;
   /** ANSI-coloured prompt string. */

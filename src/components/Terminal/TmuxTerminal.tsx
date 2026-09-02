@@ -74,8 +74,15 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     onEditor: (paneId: string, req: EditorRequest) => void;
     onExit: (paneId: string) => void;
     onUpdate: () => void;
+    onCommand: (line: string, success: boolean, cwd?: string) => void;
     onPrefixKey: (paneId: string, e: KeyboardEvent) => boolean;
-  }>({ onEditor: () => {}, onExit: () => {}, onUpdate: () => {}, onPrefixKey: () => true });
+  }>({
+    onEditor: () => {},
+    onExit: () => {},
+    onUpdate: () => {},
+    onCommand: () => {},
+    onPrefixKey: () => true,
+  });
 
   const themeRef = useRef(themeMode);
   themeRef.current = themeMode;
@@ -88,6 +95,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const [statusTick, setStatusTick] = useState(0);
 
   const { commandToExecute, clearCommand } = useTerminalStore();
+  const recordCommand = useTerminalStore((s) => s.recordCommand);
 
   // ---- Persistence --------------------------------------------------------
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -129,6 +137,8 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       onEditor: (req) => handlersRef.current.onEditor(id, req),
       onExit: () => handlersRef.current.onExit(id),
       onUpdate: () => handlersRef.current.onUpdate(),
+      onCommand: (line, success, cwd) =>
+        handlersRef.current.onCommand(line, success, cwd),
     });
 
     term.attachCustomKeyEventHandler((e) => {
@@ -309,6 +319,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     persist();
     setStatusTick((t) => t + 1);
   };
+  handlersRef.current.onCommand = recordCommand;
 
   const closeEditor = useCallback(
     (result: { saved: boolean; content: string }) => {
