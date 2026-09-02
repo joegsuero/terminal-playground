@@ -7,7 +7,7 @@
 
 ## 0. TL;DR — las cinco cosas que importan
 
-1. **🔴 CRÍTICO: el producto que la gente usa no es tu código.** El sitio en GitHub Pages está construido desde el **11 de agosto de 2025**. `main` está en **5 de julio de 2026**. Hay **~12 meses de trabajo invisible** para los usuarios: la reescritura completa del motor de shell, xterm.js, tmux, editores, y las correcciones de bugs. El único issue abierto (#1, "echo no crea archivos") **ya está arreglado en el código** (`ShellSession.writeRedirect`, `src/lib/ShellSession.ts:387`) pero sigue roto en producción desde febrero. Un usuario ya te lo señaló públicamente el 20 de agosto: *"deployment to gh_pages is behind 😢 could we expect a rollout soon?"*. **Esto es un `yarn deploy`. Es la acción de mayor ROI de todo el documento y cuesta 10 minutos.**
+1. **~~🔴 CRÍTICO: el producto que la gente usa no es tu código.~~ ✅ RESUELTO el 2026-09-01 — desplegado. Se conserva el diagnóstico original por su valor histórico.** El sitio en GitHub Pages está construido desde el **11 de agosto de 2025**. `main` está en **5 de julio de 2026**. Hay **~12 meses de trabajo invisible** para los usuarios: la reescritura completa del motor de shell, xterm.js, tmux, editores, y las correcciones de bugs. El único issue abierto (#1, "echo no crea archivos") **ya está arreglado en el código** (`ShellSession.writeRedirect`, `src/lib/ShellSession.ts:387`) pero sigue roto en producción desde febrero. Un usuario ya te lo señaló públicamente el 20 de agosto: *"deployment to gh_pages is behind 😢 could we expect a rollout soon?"*. **Esto es un `yarn deploy`. Es la acción de mayor ROI de todo el documento y cuesta 10 minutos.**
 2. **El activo real no es la web, es el motor.** Tienes ~13.400 líneas de TypeScript que implementan un shell POSIX-ish funcional (pipes, redirecciones, globs, expansión de llaves, sustitución de comandos, aliases, VFS, tmux, vim/nano) que corre **100% en el cliente, sin servidor, coste marginal cero**. Killercoda, KodeKloud, Play with Docker y Labex hacen esto con contenedores reales y pagan infraestructura por cada sesión. Tú no. Eso es un posicionamiento defendible y monetizable.
 3. **El bucle de aprendizaje no valida nada.** Las lecciones tienen un botón "Try This Command" que **escribe el comando por el usuario** y un botón "Next" que marca la lección como completada sin comprobar nada (`TutorialBase.tsx:44-58`). El usuario puede "completar" todo el curso sin escribir una sola tecla. Sin validación no hay aprendizaje, sin aprendizaje no hay retención, y sin retención no hay producto que monetizar.
 4. **Hay producto muerto en el repo.** `useAchievements.ts` (171 líneas, 9 logros) y `useChallenges.ts` (187 líneas, retos diarios con pistas y dificultad) **no están importados en ningún componente**. Están escritos, funcionan, y no se renderizan. `FooterSection` se importa en `Index.tsx` pero nunca se renderiza. Tienes gamificación completa a un `import` de distancia.
@@ -174,12 +174,12 @@ Nada de esto es features. Es reparar la brecha entre tu código y tus usuarios.
 
 | # | Estado | Acción | Detalle | Tiempo |
 |:--|:--|:---|:---|:---|
-| 0.1 | ⏳ Bloqueado | **`yarn deploy` AHORA** | Publica 12 meses de trabajo. Verificado: el build funciona (806 kB, 5,8 s). | 10 min |
-| 0.2 | ⏳ Bloqueado | **Cerrar issue #1** | Comenta que ya está corregido y desplegado, agradece a `@woolbros` y a `@Aj-vrod`. **Un mantenedor que responde convierte a un curioso en contribuidor.** | 10 min |
+| 0.1 | ✅ Hecho | **`yarn deploy` AHORA** | **Desplegado el 2026-09-01.** `gh-pages` pasó de 2025-08-11 a hoy. Verificado contra el remoto: bundle nuevo, `404.html` y `.nojekyll` publicados. | 10 min |
+| 0.2 | 🫵 Tuyo | **Cerrar issue #1** | Comenta que ya está corregido y desplegado, agradece a `@woolbros` y a `@Aj-vrod`. **Un mantenedor que responde convierte a un curioso en contribuidor.** | 10 min |
 | 0.3 | 🔀 Descartado | ~~**GitHub Action de deploy automático**~~ | **Decisión 2026-09-01: no hay CI.** Deploy manual con `yarn deploy` desde `gh-pages`. En su lugar, `predeploy` ejecuta lint + tests + build como puerta de calidad local. | — |
 | 0.4 | ✅ Hecho | **Añadir `LICENSE` (MIT)** | Lo prometes en el README y no está. Sin licencia, ninguna empresa puede tocarlo. | 5 min |
 | 0.5 | ✅ Hecho | **`404.html` = `index.html`** | Prepara Pages para rutas profundas (bloquea toda la Fase 2). | 15 min |
-| 0.6 | ⏳ Bloqueado | **Analítica sin cookies** (Plausible / Umami / Cloudflare) | Sin datos vuelas a ciegas. Eventos: `first_command`, `lesson_started`, `lesson_completed`, `error_command`. | 1 h |
+| 0.6 | ⬜ Pendiente | **Analítica sin cookies** (Plausible / Umami / Cloudflare) | Sin datos vuelas a ciegas. Eventos: `first_command`, `lesson_started`, `lesson_completed`, `error_command`. | 1 h |
 | 0.7 | ✅ Hecho | **Renderizar `FooterSection`** y borrar el import muerto | | 5 min |
 | 0.8 | ✅ Hecho | **Unificar idioma a inglés** en `useAchievements.ts` y `useChallenges.ts` | | 30 min |
 | 0.9 | ✅ Hecho | **Tests del motor** (Vitest) para `shell.ts` + `vfs.ts` + 10 comandos clave | Un intérprete sin tests se rompe en silencio. Empieza por los casos del issue #1 como regresión. | 3 h |
@@ -188,8 +188,13 @@ Nada de esto es features. Es reparar la brecha entre tu código y tus usuarios.
 
 #### Registro de avance — 2026-09-01
 
-Hecho en esta tanda (rama `main`, sin desplegar todavía):
+Cuatro commits en `main` (`318989f`, `113ea56`, `e7a30f0`, `7eaa9e6`), pusheados a `origin/main` y desplegados a producción.
 
+**Estado de las tres puntas: `main` local == `origin/main` == lo que sirve `gh-pages`.** Es la primera vez desde agosto de 2025 que coinciden.
+
+Hecho en esta tanda:
+
+- **0.1 — Desplegado.** Se acabaron los ~12 meses de desfase. El fix del issue #1 (`writeRedirect`) está por fin en producción, igual que el motor reescrito, xterm.js, tmux y los editores. Comprobado en el remoto, no solo en la salida del comando: `origin/gh-pages` contiene el bundle nuevo, `404.html` e `.nojekyll`.
 - **0.3 — Deploy: se mantiene manual, por decisión explícita.** Se descartó la GitHub Action para no gastar minutos de Actions. A cambio, la puerta de calidad se movió al propio script: `predeploy` ahora es `lint && test:run && build`, así que `yarn deploy` no publica nada si el lint falla o si un test se rompe. Sigue publicando `dist/` a la rama `gh-pages`, sin tocar la configuración de Pages.
 - **0.4 — `LICENSE`.** MIT, el que el README ya prometía. Añadido también `CONTRIBUTING.md` (P11), que el README enlazaba comentado.
 - **0.5 — `404.html`.** Plugin `spa-404-fallback` en `vite.config.ts` que copia `dist/index.html` a `dist/404.html` en cada build. Desbloquea las rutas profundas de la Fase 2 sin trabajo manual.
@@ -201,13 +206,17 @@ Bug encontrado y corregido gracias a los tests (no estaba en el plan):
 
 - **`&>` perdía stderr.** Con `&> f`, stdout y stderr apuntan al mismo `Redirect`; stderr se escribía primero y después el stdout vacío truncaba el archivo. El mismo fallo hacía que en un pipeline con `2> f` solo sobreviviera el stderr de la última etapa. `ShellSession.runPipeline` lleva ahora un registro de los ficheros ya escritos en el pipeline: la primera escritura trunca y las siguientes añaden. Cubierto por 4 tests nuevos.
 
-Extra: los 4 errores de ESLint preexistentes (`command.tsx`, `textarea.tsx`, `tailwind.config.ts`) estaban corregidos, porque el workflow bloquea el deploy si el lint falla. `yarn lint` → 0 errores.
+Extra: corregidos los 4 errores de ESLint preexistentes (`command.tsx`, `textarea.tsx`, `tailwind.config.ts`), necesarios para que `predeploy` pueda usar el lint como puerta. `yarn lint` → 0 errores, 7 warnings.
 
-Pendiente, requiere una acción tuya:
+La puerta funcionó en el deploy real: lint + 107 tests + build corrieron antes de publicar.
 
-- **0.1 / 0.2** — el deploy y el cierre del issue #1 son acciones de cara al público sobre tu cuenta.
+Pendiente:
+
+- **0.2 — Cerrar issue #1** — lo respondes tú; es un mensaje público desde tu cuenta y ahí tu voz vale más. Ya es cierto que está *corregido y desplegado*. Nota para el comentario: además del `echo > archivo` original, hoy se corrigió que `&>` perdía stderr.
 - **0.6 — Analítica** — hay que elegir proveedor y crear la cuenta antes de poder insertar el snippet.
 - **0.13 — Dominio propio** — compra y DNS.
+
+**Criterio de salida de la Fase 0: cumplido a medias.** Producción == `main` ✅. Faltan el issue cerrado y los datos entrando.
 
 ---
 
@@ -296,8 +305,8 @@ Puntuación de impacto y esfuerzo de 1 a 5. Prioridad = Impacto ÷ Esfuerzo.
 
 | Prioridad | Tarea | Impacto | Esfuerzo | Fase |
 |:---:|:---|:---:|:---:|:---:|
-| 🔥 1 | Desplegar `main` a producción | 5 | 0,2 | 0 |
-| 🔥 2 | Cerrar issue #1 + responder a los comentarios | 4 | 0,2 | 0 |
+| 🔥 1 | ~~Desplegar `main` a producción~~ ✅ 2026-09-01 | 5 | 0,2 | 0 |
+| 🔥 2 | Cerrar issue #1 + responder a los comentarios 🫵 | 4 | 0,2 | 0 |
 | 🔥 3 | ~~GitHub Action de deploy~~ 🔀 Descartado — deploy manual con puerta `predeploy` | 5 | 0,5 | 0 |
 | 🔥 4 | LICENSE ✅ + 404.html ✅ + analítica ⏳ | 4 | 0,5 | 0 |
 | 🔥 5 | Renderizar logros y retos diarios (ya escritos) | 4 | 0,5 | 1 |
