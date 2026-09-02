@@ -303,6 +303,10 @@ export class ShellSession implements ReplSession {
 
     let success = true;
     let lastStdout = "";
+    // Files this pipeline already wrote to. `&>` points stdout and stderr at
+    // the same target, and every stage can emit stderr, so only the first
+    // write truncates -- the rest append instead of clobbering each other.
+    const written = new Set<string>();
 
     for (let s = 0; s < pl.stages.length; s++) {
       const argv = this.buildArgv(pl.stages[s].words);
@@ -364,7 +368,12 @@ export class ShellSession implements ReplSession {
       // stderr handling for every stage.
       if (errParts.length > 0) {
         if (errR && errR.file) {
-          this.writeRedirect(errR, errParts.map((l) => l.content).join("\n"));
+          this.writeRedirect(
+            errR,
+            errParts.map((l) => l.content).join("\n"),
+            written.has(errR.file)
+          );
+          written.add(errR.file);
         } else {
           out.push(...errParts);
         }
@@ -374,7 +383,8 @@ export class ShellSession implements ReplSession {
         // stdout of the final stage: file or screen.
         const stageLines = result.filter((l) => l.type !== "error" || mergeErr);
         if (outR && outR.file) {
-          this.writeRedirect(outR, lastStdout);
+          this.writeRedirect(outR, lastStdout, written.has(outR.file));
+          written.add(outR.file);
         } else {
           out.push(...stageLines);
         }
@@ -384,11 +394,20 @@ export class ShellSession implements ReplSession {
     return { lines: out, success };
   }
 
-  private writeRedirect(r: Redirect, content: string): void {
+  /**
+   * @param alreadyWritten true when this pipeline already wrote to r.file, in
+   * which case we append even for a truncating redirect (see runPipeline).
+   */
+  private writeRedirect(r: Redirect, content: string, alreadyWritten = false): void {
     if (!r.file) return;
     if (r.file === "/dev/null") return;
-    const append = r.type === "append" || r.type === "errappend" || r.type === "bothappend";
+    const append =
+      alreadyWritten ||
+      r.type === "append" ||
+      r.type === "errappend" ||
+      r.type === "bothappend";
     if (append) {
+      if (!content) return; // nothing to add; keep what is already there
       const prev = this.getFile(r.file)?.content ?? "";
       this.createFile(r.file, prev ? prev + "\n" + content : content);
     } else {
