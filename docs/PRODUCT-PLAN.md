@@ -264,6 +264,24 @@ Propuesta de diseño en `design/redesign/index.html` (tablero local, sin depende
 
 Verificado en Chrome headless vía DevTools Protocol, tecleando: lección 1 completa, cambio de entorno, tema claro, About, bienvenida (Enter, Esc, ambos botones, recarga) y móvil con teclas táctiles. 182 tests, lint sin errores, build OK.
 
+#### Registro de avance — 2026-12-21 (b): issues y simulador de Docker
+
+Revisadas las issues de GitHub (las dos venían de versiones anteriores):
+
+- **#1** «echo command does not create a file»: ya estaba resuelta y en producción desde el 1 de septiembre. Comentada y cerrada.
+- **#5** «ping localhost»: era cierta. La lección 7 prometía «respuestas continuas (Ctrl+C para parar)» y el simulador daba siempre 3. Además `ping -c 4 google.com` tomaba `-c` como host, y todo resolvía a 127.0.0.1. Ahora `ping` entiende `-c N`, `-cN`, `-q`, IPs y dominios (resolución estable), da los errores reales y, sin `-c`, imprime 4 respuestas y una nota atenuada. La lección enseña `ping -c 4 localhost`. 8 tests.
+
+**Simulador de Docker reescrito** para cerrar el hallazgo del rediseño (15 pasos con comandos sin implementar). Ahora las 12 lecciones se ejecutan de punta a punta sin un solo error sobre un daemon vacío, y `src/lib/docker.test.ts` lo fija junto con 30 comportamientos más. Detalle en `.context/logic/docker-commands.md`. Lo principal:
+
+- Daemon vacío al empezar (antes traía `my-nginx` y `my-db` de demo, que chocaban con la lección 3). La clave pasa a `docker-engine-v2`.
+- Comandos nuevos: `info`, `inspect` (`-f`), `stats`, `volume`, `network`, `rmi`, `tag`, `commit`, `save`, `load`, `create`, `restart`, `kill`, `port`, `system df|prune`, `container …`, `image …`, y `$(…)`, `&&` y `;` en el host.
+- **Shell dentro del contenedor:** `docker run -it ubuntu bash` cambia el prompt a `root@<id>:/#`. Dentro funcionan `cat /etc/os-release`, `ls`, `cd`… `exit` o Ctrl+D vuelven al host; con `run` el contenedor se para, con `exec` no.
+- Errores reales que enseñan: nombre en uso, puerto ocupado, imagen en uso al hacer `rmi`, *pull access denied*, Alpine sin `bash`, postgres sin contraseña.
+- Las lecciones 5, 6, 7, 11 y 12 se reescribieron para que cada paso funcione y explique algo verdadero. Por ejemplo, la 6 ahora entra y sale de los contenedores, y la 12 ya no depende de lo que borra la 11.
+- Las notas del simulador («un Docker real esperaría a Ctrl+C aquí») se pintan atenuadas, aparte de la salida del programa.
+
+Verificado en Chrome headless tecleando en la terminal: ping, entrada y salida de un contenedor con Ctrl+D (el panel no se cierra) y nota de `stats`. 222 tests, lint sin errores, build OK.
+
 ### Fase 1 — "Que el aprendizaje sea real" (Semanas 2-5)
 
 Aquí se arregla P4/P5/P6: hoy el usuario **mira** una lección; debe **hacerla**.
