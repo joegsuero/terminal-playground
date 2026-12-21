@@ -1,41 +1,50 @@
-import { DockerContainer, DockerImage } from "@/types/types";
-import { handleBuildCommand } from "./build";
-import { handleExecCommand } from "./exec";
-import { handleImagesCommand } from "./images";
-import { handleLogsCommand } from "./logs";
-import { handleOtherCommands } from "./others";
-import { handlePsCommand } from "./ps";
-import { handlePullCommand } from "./pull";
-import { handleRmCommand } from "./rm";
-import { handleRunCommand } from "./run";
-import { handleStartCommand } from "./start";
-import { handleStopCommand } from "./stop";
+/**
+ * The simulated Docker CLI: every `docker SUBCOMMAND` the playground knows.
+ * Handlers take the words after the subcommand and the shared DockerEngine.
+ */
+import {
+  commit,
+  containerPrune,
+  create,
+  exec,
+  kill,
+  logs,
+  port,
+  ps,
+  restart,
+  rm,
+  run,
+  start,
+  stats,
+  stop,
+} from "./containers";
+import { build, imagePrune, images, load, pull, rmi, save, tag } from "./images";
+import { network, volume } from "./objects";
+import { help, info, inspect, system, version } from "./system";
+import { DockerCommandFunction, group } from "./util";
 
-export type DockerCommandFunction = (
-  args: string[],
-  setContainers: React.Dispatch<React.SetStateAction<DockerContainer[]>>,
-  setImages: React.Dispatch<React.SetStateAction<DockerImage[]>>,
-  containers: DockerContainer[],
-  images: DockerImage[]
-) => string;
+export type { DockerCommandFunction, DockerOutput } from "./util";
+export { DockerError } from "./util";
+
+const typed =
+  (type: string): DockerCommandFunction =>
+  (args, engine) =>
+    inspect(["--type", type, ...args], engine);
+
+const container = group("container", {
+  commit, create, exec, inspect: typed("container"), kill, logs, ls: ps, port,
+  prune: containerPrune, restart, rm, run, start, stats, stop,
+}, { list: "ls", ps: "ls", remove: "rm" });
+
+const image = group("image", {
+  build, inspect: typed("image"), load, ls: images, prune: imagePrune, pull, rm: rmi, save, tag,
+}, { list: "ls", remove: "rm" });
 
 export const commands: Record<string, DockerCommandFunction> = {
-  ps: handlePsCommand,
-  images: handleImagesCommand,
-  pull: handlePullCommand,
-  run: handleRunCommand,
-  stop: handleStopCommand,
-  start: handleStartCommand,
-  rm: handleRmCommand,
-  logs: handleLogsCommand,
-  exec: handleExecCommand,
-  build: handleBuildCommand,
-  version: handleOtherCommands,
-  docker: handleOtherCommands,
-  "--help": handleOtherCommands,
-  system: handleOtherCommands,
-  network: handleOtherCommands,
-  volume: handleOtherCommands,
-  ls: handleOtherCommands,
+  build, commit, container, create, exec, help, image, images, info, inspect, kill, load, logs,
+  network, port, ps, pull, restart, rm, rmi, run, save, start, stats, stop, system, tag, version,
+  volume,
 };
 
+/** Subcommands offered by tab completion after `docker `. */
+export const SUBCOMMANDS = Object.keys(commands).filter((c) => c !== "help").concat(["--help", "--version"]);

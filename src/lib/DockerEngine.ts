@@ -1,42 +1,62 @@
 /**
- * Framework-agnostic Docker daemon state (containers + images), shared across
- * all tmux panes. The existing command handlers in src/commands/docker mutate
- * it through React-style setter shims, so they are reused unchanged.
+ * Framework-agnostic state of the simulated Docker daemon: containers,
+ * images, volumes, networks and the archives written by `docker save`.
+ * Shared by every tmux pane and persisted to localStorage.
+ *
+ * A new engine starts like a fresh Docker install: no containers, no images,
+ * only the three built-in networks. The Docker lessons build everything up
+ * from there, so their steps match what the learner sees.
  */
 import { DockerContainer, DockerImage } from "@/types/types";
 
-const defaultContainers = (): DockerContainer[] => [
-  {
-    id: "c1a2b3c4d5e6",
-    name: "my-nginx",
-    image: "nginx:latest",
-    status: "running",
-    ports: ["80:8080"],
-    created: "2 hours ago",
-  },
-  {
-    id: "f7g8h9i0j1k2",
-    name: "my-db",
-    image: "postgres:13",
-    status: "stopped",
-    ports: ["5432:5432"],
-    created: "1 day ago",
-  },
-];
+export interface DockerVolume {
+  name: string;
+  driver: string;
+  createdAt: string;
+}
 
-const defaultImages = (): DockerImage[] => [
-  { id: "sha256:abcd1234", repository: "nginx", tag: "latest", size: "133MB", created: "2 weeks ago" },
-  { id: "sha256:efgh5678", repository: "postgres", tag: "13", size: "314MB", created: "3 weeks ago" },
-  { id: "sha256:ijkl9012", repository: "node", tag: "16-alpine", size: "110MB", created: "1 week ago" },
-];
+export interface DockerNetwork {
+  id: string;
+  name: string;
+  driver: string;
+  createdAt: string;
+  /** bridge, host and none: always present, cannot be removed. */
+  builtin?: boolean;
+}
 
-export class DockerEngine {
+export interface DockerEngineData {
   containers: DockerContainer[];
   images: DockerImage[];
+  volumes: DockerVolume[];
+  networks: DockerNetwork[];
+  /** File name -> images written to it by `docker save`. */
+  archives: Record<string, DockerImage[]>;
+}
 
-  constructor(data?: { containers: DockerContainer[]; images: DockerImage[] }) {
-    this.containers = data?.containers ?? defaultContainers();
-    this.images = data?.images ?? defaultImages();
+const BOOT = "2026-01-01T00:00:00.000Z";
+
+export const builtinNetworks = (): DockerNetwork[] => [
+  { id: "8d1f0b6e47a2c93155e0b7d2a1f9c8e43b6d05a7e2c1f98b4d3a6e0c7b25f914", name: "bridge", driver: "bridge", createdAt: BOOT, builtin: true },
+  { id: "f3a92c71d0e8b45a6c1d9e2f7b38a04c5e6d1f2a9b0c7e83d4f5a6b1c2e9d0f7", name: "host", driver: "host", createdAt: BOOT, builtin: true },
+  { id: "5b7e0d94a1c3f2e86d0b9a7c4e1f3d2a8b6c5e0f9d7a3b1c2e4f6a8d0c9b7e15", name: "none", driver: "null", createdAt: BOOT, builtin: true },
+];
+
+export class DockerEngine implements DockerEngineData {
+  containers: DockerContainer[];
+  images: DockerImage[];
+  volumes: DockerVolume[];
+  networks: DockerNetwork[];
+  archives: Record<string, DockerImage[]>;
+
+  constructor(data?: Partial<DockerEngineData>) {
+    this.containers = data?.containers ?? [];
+    this.images = data?.images ?? [];
+    this.volumes = data?.volumes ?? [];
+    this.archives = data?.archives ?? {};
+    // Saves from before networks existed get the built-in ones.
+    const nets = data?.networks ?? [];
+    const missing = builtinNetworks().filter((b) => !nets.some((n) => n.name === b.name));
+    this.networks = [...missing, ...nets];
   }
 
   setContainers(next: DockerContainer[]): void {
@@ -48,7 +68,14 @@ export class DockerEngine {
   }
 
   serialize(): string {
-    return JSON.stringify({ containers: this.containers, images: this.images });
+    const data: DockerEngineData = {
+      containers: this.containers,
+      images: this.images,
+      volumes: this.volumes,
+      networks: this.networks,
+      archives: this.archives,
+    };
+    return JSON.stringify(data);
   }
 
   static deserialize(json: string): DockerEngine {
@@ -58,7 +85,7 @@ export class DockerEngine {
         return new DockerEngine(parsed);
       }
     } catch {
-      /* fall through to defaults */
+      /* fall through to a fresh engine */
     }
     return new DockerEngine();
   }

@@ -1,26 +1,96 @@
 /**
- * A Docker shell session implementing ReplSession. It dispatches to the
- * existing docker command handlers (reused as-is) against a shared DockerEngine,
- * and renders their string output as terminal lines.
+ * A Docker shell session implementing ReplSession. On the host it runs the
+ * simulated docker CLI (plus a few shell basics: ls, cat, $(...), &&, ;).
+ * After `docker run -it` or `docker exec -it` it is attached to a shell
+ * inside the container until `exit`.
  */
-import type { Dispatch, SetStateAction } from "react";
 import { DockerEngine } from "./DockerEngine";
-import { commands, DockerCommandFunction } from "@/commands/docker";
+import { commands, DockerError, DockerOutput, SUBCOMMANDS } from "@/commands/docker";
+import { containerPrompt, runInContainer, SHELL_COMMANDS, splitWords } from "@/commands/docker/containerShell";
+import { stopContainer } from "@/commands/docker/containers";
+import { HELP, usageFor, VERSION_LINE } from "@/commands/docker/system";
+import { refString } from "@/commands/docker/util";
 import { ReplSession, ExecResult, CompletionResult } from "./repl";
-import { TerminalLine, DockerContainer, DockerImage } from "@/types/types";
+import { TerminalLine } from "@/types/types";
 import { generateId } from "./terminalUtils";
 import { ANSI } from "./ansi";
 
-const SUBCOMMANDS = [
-  "ps", "images", "pull", "run", "stop", "start", "rm", "logs", "exec",
-  "build", "version", "system", "network", "volume", "--help", "--version",
-];
+/** Files in the host folder the Docker pane starts in. */
+const APP_FILES: Record<string, string> = {
+  Dockerfile: `FROM node:16-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+COPY . .
+EXPOSE 3000
+CMD ["npm", "start"]`,
+  "package.json": `{
+  "name": "app",
+  "version": "1.0.0",
+  "scripts": { "start": "node server.js" }
+}`,
+  "server.js": `const http = require("http");
+http.createServer((req, res) => res.end("Hello from my-app!")).listen(3000);
+console.log("Server listening on port 3000");`,
+};
 
-const CONTAINER_SUBS = ["stop", "start", "rm", "logs", "exec"];
+const HOST_COMMANDS = ["docker", "clear", "exit", "help", "ls", "cat", "pwd", "echo", "rm"];
+
+/** Subcommands whose next word is a container. */
+const CONTAINER_ARG = ["start", "stop", "restart", "kill", "rm", "logs", "exec", "inspect", "stats", "port", "commit"];
+/** Subcommands whose next word is an image. */
+const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save"];
+
+interface Attached {
+  containerId: string;
+  stopOnExit: boolean;
+  cwd: string;
+}
+
+interface Reply extends DockerOutput {
+  clear?: boolean;
+  exit?: boolean;
+}
+
+/** Split on && and ; outside quotes and $( ). */
+const splitCommands = (line: string): { text: string; and: boolean }[] => {
+  const parts: { text: string; and: boolean }[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let cur = "";
+  let and = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      cur += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      cur += ch;
+    } else if (ch === "$" && line[i + 1] === "(") {
+      depth++;
+      cur += "$(";
+      i++;
+    } else if (ch === ")" && depth > 0) {
+      depth--;
+      cur += ch;
+    } else if (depth === 0 && (ch === ";" || (ch === "&" && line[i + 1] === "&"))) {
+      parts.push({ text: cur, and });
+      and = ch === "&";
+      if (and) i++;
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  parts.push({ text: cur, and });
+  return parts.filter((p) => p.text.trim());
+};
 
 export class DockerSession implements ReplSession {
   engine: DockerEngine;
   commandHistory: string[] = [];
+  private attached: Attached | null = null;
 
   constructor(engine: DockerEngine) {
     this.engine = engine;
@@ -30,67 +100,204 @@ export class DockerSession implements ReplSession {
     return { id: generateId(), type, content, timestamp: new Date() };
   }
 
-  private get setContainers(): Dispatch<SetStateAction<DockerContainer[]>> {
-    return (u) =>
-      this.engine.setContainers(
-        typeof u === "function" ? (u as (p: DockerContainer[]) => DockerContainer[])(this.engine.containers) : u
-      );
+  private render(r: Reply): TerminalLine[] {
+    const lines: TerminalLine[] = [];
+    if (r.out) lines.push(this.line("output", r.out));
+    if (r.err) lines.push(this.line("error", r.err));
+    if (r.note) lines.push({ ...this.line("output", r.note), segments: [{ text: r.note, color: "note" }] });
+    return lines;
   }
 
-  private get setImages(): Dispatch<SetStateAction<DockerImage[]>> {
-    return (u) =>
-      this.engine.setImages(
-        typeof u === "function" ? (u as (p: DockerImage[]) => DockerImage[])(this.engine.images) : u
-      );
-  }
-
-  private call(handler: DockerCommandFunction, args: string[]): string {
-    return handler(args, this.setContainers, this.setImages, this.engine.containers, this.engine.images);
+  private get container() {
+    return this.attached ? this.engine.containers.find((c) => c.id === this.attached!.containerId) : undefined;
   }
 
   execute(input: string): ExecResult {
     const trimmed = input.trim();
     if (!trimmed) return { lines: [] };
-
     this.commandHistory.push(trimmed);
     if (trimmed.startsWith("#")) return { lines: [] };
 
-    const args = trimmed.split(/\s+/);
-    const isDocker = args[0] === "docker";
-    const subcommand = isDocker ? args[1] : args[0];
+    if (this.attached) return this.executeInContainer(trimmed);
 
-    if (args[0] === "clear" || subcommand === "clear") return { lines: [], clear: true };
-    if (args[0] === "exit") return { lines: [], exit: true };
-    if (args[0] === "help") {
-      return { lines: [this.line("output", this.call(commands["docker"], ["docker", "--help"]))] };
+    const lines: TerminalLine[] = [];
+    let ok = true;
+    for (const part of splitCommands(trimmed)) {
+      if (part.and && !ok) break;
+      const r = this.runHost(part.text);
+      if (r.clear) return { lines: [], clear: true };
+      if (r.exit) return { lines, exit: true };
+      lines.push(...this.render(r));
+      ok = !r.err;
+      if (r.attach) {
+        this.attached = { ...r.attach, cwd: "/" };
+        break;
+      }
     }
+    return { lines };
+  }
 
-    let result = "";
-    if (isDocker && (!subcommand || subcommand === "--help" || subcommand === "help")) {
-      result = this.call(commands["docker"], ["docker", "--help"]);
-    } else if (isDocker && (subcommand === "--version" || subcommand === "version")) {
-      result = this.call(commands["docker"], ["docker", "--version"]);
-    } else {
-      const handler = commands[subcommand];
-      if (handler) {
-        result = this.call(handler, args);
+  private executeInContainer(line: string): ExecResult {
+    const c = this.container;
+    if (!c || c.status !== "running") {
+      this.attached = null;
+      return { lines: this.render({ note: "(the container is no longer running — you are back on the host)" }) };
+    }
+    if (line === "clear") return { lines: [], clear: true };
+    const r = runInContainer(this.engine, c, line, this.attached!.cwd);
+    this.attached!.cwd = r.cwd;
+    if (r.exit) {
+      if (this.attached!.stopOnExit) stopContainer(this.engine, c.id);
+      this.attached = null;
+      return { lines: [] };
+    }
+    return { lines: this.render(r) };
+  }
+
+  /** Replace $(cmd) and `cmd` with what cmd prints, the way a shell does. */
+  private substitute(text: string): { text: string; err?: string } {
+    let err: string | undefined;
+    const run = (inner: string) => {
+      const r = this.runHost(inner);
+      if (r.err) err = r.err;
+      return (r.out ?? "").split(/\s+/).filter(Boolean).join(" ");
+    };
+    let out = "";
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "$" && text[i + 1] === "(") {
+        let depth = 1;
+        let j = i + 2;
+        while (j < text.length && depth > 0) {
+          if (text[j] === "(") depth++;
+          else if (text[j] === ")") depth--;
+          j++;
+        }
+        if (depth > 0) return { text, err: "bash: syntax error: unexpected end of file" };
+        out += run(text.slice(i + 2, j - 1));
+        i = j - 1;
+      } else if (text[i] === "`") {
+        const end = text.indexOf("`", i + 1);
+        if (end === -1) return { text, err: "bash: unexpected EOF while looking for matching ``'" };
+        out += run(text.slice(i + 1, end));
+        i = end;
+      } else if (text[i] === "'") {
+        const end = text.indexOf("'", i + 1);
+        const stop = end === -1 ? text.length : end + 1;
+        out += text.slice(i, stop);
+        i = stop - 1;
       } else {
-        result = isDocker
-          ? `docker: '${subcommand}' is not a docker command.\nSee 'docker --help'`
-          : `${subcommand}: command not found`;
+        out += text[i];
+      }
+    }
+    return { text: out, err };
+  }
+
+  private runHost(raw: string): Reply {
+    const sub = this.substitute(raw.trim());
+    let words = splitWords(sub.text);
+    if (!words.length) return { err: sub.err };
+
+    // `docker save img > file.tar` and `docker load < file.tar`.
+    const redirect = words.findIndex((w) => w === ">" || w === "<" || w === "|");
+    if (redirect !== -1) {
+      const [op, file] = [words[redirect], words[redirect + 1]];
+      const isSave = words[1] === "save" || (words[1] === "image" && words[2] === "save");
+      const isLoad = words[1] === "load" || (words[1] === "image" && words[2] === "load");
+      if (op === ">" && isSave && file) words = [...words.slice(0, redirect), "-o", file];
+      else if (op === "<" && isLoad && file) words = [...words.slice(0, redirect), "-i", file];
+      else {
+        return {
+          err: `${op === "|" ? "pipes" : "redirects"} are not available in the Docker pane`,
+          note: "(this pane simulates the docker CLI only — the Linux environment has the full shell)",
+        };
       }
     }
 
-    if (!result) return { lines: [] };
+    const result = this.runWords(words);
+    return sub.err && !result.err ? { ...result, err: sub.err } : result;
+  }
 
-    const isError = /^Error\b|is not a (docker|valid)|command not found|requires|No such/.test(result);
-    return { lines: [this.line(isError ? "error" : "output", result)] };
+  private runWords(words: string[]): Reply {
+    const [cmd, ...args] = words;
+    switch (cmd) {
+      case "clear":
+        return { clear: true };
+      case "exit":
+        return { exit: true };
+      case "help":
+        return { out: HELP };
+      case "pwd":
+        return { out: "/home/user/app" };
+      case "echo":
+        return { out: args.join(" ") };
+      case "ls": {
+        const names = [...Object.keys(APP_FILES), ...Object.keys(this.engine.archives)].sort();
+        return { out: names.join("  ") };
+      }
+      case "cat": {
+        if (!args.length) return { err: "cat: missing file operand" };
+        const out: string[] = [];
+        const err: string[] = [];
+        for (const f of args) {
+          if (APP_FILES[f]) out.push(APP_FILES[f]);
+          else if (this.engine.archives[f]) {
+            out.push(`(${f} is a tar archive of ${this.engine.archives[f].map(refString).join(", ")} — load it with docker load -i ${f})`);
+          } else err.push(`cat: ${f}: No such file or directory`);
+        }
+        return { out: out.join("\n") || undefined, err: err.join("\n") || undefined };
+      }
+      case "rm": {
+        const files = args.filter((a) => !a.startsWith("-"));
+        if (!files.length) return { err: "rm: missing operand" };
+        const err: string[] = [];
+        for (const f of files) {
+          if (this.engine.archives[f]) {
+            const rest = { ...this.engine.archives };
+            delete rest[f];
+            this.engine.archives = rest;
+          } else if (APP_FILES[f]) err.push(`rm: cannot remove '${f}': the sample app is read-only here`);
+          else err.push(`rm: cannot remove '${f}': No such file or directory`);
+        }
+        return { err: err.join("\n") || undefined };
+      }
+      case "docker":
+        return this.runDocker(args);
+      default:
+        return {
+          err: `bash: ${cmd}: command not found`,
+          note: "(this pane simulates the docker CLI — switch to the Linux environment for other commands)",
+        };
+    }
+  }
+
+  private runDocker(args: string[]): Reply {
+    const [sub, ...rest] = args;
+    if (!sub || sub === "--help" || sub === "-h") return { out: HELP };
+    if (sub === "--version" || sub === "-v") return { out: VERSION_LINE };
+    // `docker run IMAGE CMD --help` passes --help to CMD, not to docker.
+    if (rest[0] === "--help" || (rest.includes("--help") && !["exec", "run", "create"].includes(sub))) {
+      const usage = usageFor(sub);
+      if (usage) return { out: usage };
+    }
+    const handler = commands[sub];
+    if (!handler) return { err: `docker: '${sub}' is not a docker command.\nSee 'docker --help'` };
+    try {
+      const r = handler(rest, this.engine);
+      return typeof r === "string" ? { out: r || undefined } : r;
+    } catch (e) {
+      if (e instanceof DockerError) return { err: e.message };
+      throw e;
+    }
   }
 
   prompt(): string {
+    const c = this.container;
+    if (this.attached && c) {
+      return ANSI.bold + containerPrompt(this.engine, c, this.attached.cwd) + ANSI.reset;
+    }
     return (
       ANSI.bold + ANSI.brightCyan + "user@docker-playground" + ANSI.reset +
-      ":" + ANSI.bold + ANSI.brightBlue + "~" + ANSI.reset + "$ "
+      ":" + ANSI.bold + ANSI.brightBlue + "~/app" + ANSI.reset + "$ "
     );
   }
 
@@ -106,7 +313,9 @@ export class DockerSession implements ReplSession {
   }
 
   getStatus(): string {
-    const running = this.engine.containers.filter((c) => c.status === "running").length;
+    const c = this.container;
+    if (this.attached && c) return `inside ${c.name}`;
+    const running = this.engine.containers.filter((x) => x.status === "running").length;
     return `${running}/${this.engine.containers.length} running`;
   }
 
@@ -114,28 +323,34 @@ export class DockerSession implements ReplSession {
     const word = before.endsWith(" ") ? "" : before.split(/\s+/).pop() ?? "";
     const segs = before.replace(/^\s+/, "").split(/\s+/).filter(Boolean);
     const prior = before.endsWith(" ") ? segs : segs.slice(0, -1);
-
+    const e = this.engine;
     let options: string[] = [];
 
-    if (prior.length === 0) {
-      options = ["docker", "clear", "exit", "help"];
+    if (this.attached) {
+      options = prior.length === 0 ? SHELL_COMMANDS : [];
+    } else if (prior.length === 0) {
+      options = HOST_COMMANDS;
+    } else if (prior[0] === "cat" || prior[0] === "rm") {
+      options = [...Object.keys(APP_FILES), ...Object.keys(e.archives)];
     } else if (prior[0] === "docker") {
-      if (prior.length === 1) {
-        options = SUBCOMMANDS;
-      } else if (prior.length === 2) {
-        const sub = prior[1];
-        if (CONTAINER_SUBS.includes(sub)) {
-          options = this.engine.containers.map((c) => c.name);
-        } else if (sub === "system") {
-          options = ["prune", "df", "--help"];
-        } else if (sub === "network" || sub === "volume") {
-          options = ["ls"];
-        } else if (sub === "pull" || sub === "run") {
-          options = this.engine.images.map((i) => `${i.repository}:${i.tag}`);
+      const sub = prior[1];
+      const positional = prior.slice(2).filter((w) => !w.startsWith("-"));
+      if (prior.length === 1) options = SUBCOMMANDS;
+      else if (CONTAINER_ARG.includes(sub)) options = e.containers.map((c) => c.name);
+      else if (IMAGE_ARG.includes(sub)) {
+        options = positional.length === 0 ? e.images.filter((i) => i.repository !== "<none>").map(refString) : [];
+      } else if (sub === "system") options = prior.length === 2 ? ["df", "info", "prune"] : [];
+      else if (sub === "volume") {
+        options =
+          prior.length === 2 ? ["create", "inspect", "ls", "prune", "rm"] : ["inspect", "rm"].includes(prior[2]) ? e.volumes.map((v) => v.name) : [];
+      } else if (sub === "network") {
+        if (prior.length === 2) options = ["connect", "create", "disconnect", "inspect", "ls", "prune", "rm"];
+        else if (["inspect", "rm", "connect", "disconnect"].includes(prior[2])) {
+          options = positional.length <= 1 ? e.networks.map((n) => n.name) : e.containers.map((c) => c.name);
         }
-      }
+      } else if (sub === "load") options = Object.keys(e.archives);
     }
 
-    return { word, options: options.filter((o) => o.startsWith(word)).sort() };
+    return { word, options: [...new Set(options)].filter((o) => o.startsWith(word)).sort() };
   }
 }

@@ -128,9 +128,12 @@ export class ReadlineShell {
           this.prompt();
           break;
         case "\x04": // Ctrl+D
+          // Runs `exit` through the session, so inside a container it leaves
+          // the container instead of closing the pane.
           if (this.buffer.length === 0) {
-            this.term.write("exit\r\n");
-            this.opts.onExit();
+            this.term.write("exit");
+            this.buffer = "exit";
+            this.acceptLine();
           }
           break;
         case "\x01": // Ctrl+A -> start of line

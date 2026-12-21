@@ -31,8 +31,8 @@ Nada actualmente. Wiki LLM recién inicializada.
 ---
 
 ## 🐛 Bugs Abiertos
-- [ ] `docker run` sin `-d` debería mantener foreground simulado — Prioridad: Media — Archivo: [[DockerTerminal.tsx]]
-- [ ] `tail -f` no simula follow real (output estático) — Prioridad: Baja — Archivo: [[tail.ts]]
+- [ ] Sin salida en streaming: `docker run` en primer plano, `docker logs -f`, `docker stats`, `ping` sin `-c` y `tail -f` imprimen una vez y avisan con una nota atenuada. Arreglarlo exige comandos asíncronos en el motor — Prioridad: Media — Archivos: [[repl.ts]], [[ReadlineShell.ts]]
+- [x] ~~`ping` ignoraba sus opciones y prometía salida continua~~ — issue #5, resuelto 2026-12-21
 - [ ] `vim` no implementa modos ni comandos internos — Prioridad: Baja — Archivo: [[vim.ts]]
 
 ---

@@ -38,21 +38,16 @@ commands/
 │   ├── ssh.ts             # Conexión SSH simulada 🔒 STABLE
 │   ├── [40+ más...]        # Comandos adicionales Linux 🔒 STABLE
 │   └── types.ts             # Tipos base para comandos 🔒 STABLE
-├── docker/
-│   ├── index.ts           # Exporta comandos Docker
-│   ├── run.ts             # docker run simulado 🔒 STABLE
-│   ├── ps.ts              # Listar contenedores 🔒 STABLE
-│   ├── images.ts          # Listar imágenes 🔒 STABLE
-│   ├── exec.ts            # Ejecutar en contenedor 🔒 STABLE
-│   ├── logs.ts            # Ver logs simulados 🔒 STABLE
-│   ├── build.ts           # docker build 🔒 STABLE
-│   ├── compose.ts         # docker-compose 🔒 STABLE
-│   ├── stop.ts            # Detener contenedores 🔒 STABLE
-│   ├── rm.ts              # Eliminar contenedores 🔒 STABLE
-│   ├── rmi.ts             # Eliminar imágenes 🔒 STABLE
-│   └── pull.ts            # Descargar imágenes 🔒 STABLE
-├── useLinuxCommands.ts    # Hook para acceso a comandos Linux 🔒 STABLE
-└── useDockerCommands.ts   # Hook para acceso a comandos Docker 🔒 STABLE
+├── docker/                # CLI de Docker simulado (ver logic/docker-commands.md) ⚠️ CORE
+│   ├── index.ts           # Registro: subcomando → handler; grupos container/image
+│   ├── util.ts            # Contrato de handlers, DockerError, parseOptions, refs, tablas, tiempos
+│   ├── catalog.ts         # Cómo se comporta cada imagen conocida (service/task/shell, logs, SO)
+│   ├── containers.ts      # run, create, ps, start, stop, restart, kill, rm, logs, exec, inspect, stats, port, commit
+│   ├── images.ts          # pull, images, rmi, tag, build, save, load, image prune
+│   ├── objects.ts         # volume …, network …
+│   ├── system.ts          # --help, version, info, system df/prune, inspect genérico (-f)
+│   └── containerShell.ts  # Shell de solo lectura dentro de un contenedor (run -it / exec -it)
+└── linux/ping.ts          # ping con -c, -q y resolución de host (issue #5)
 ```
 
 ### components/
@@ -152,6 +147,9 @@ Motor y lógica pura (sin React).
 lib/
 ├── environments.ts          # Registro de entornos (Linux, Docker, Git/K8s soon) y acentos ⚠️ CORE
 ├── lessonCheck.ts           # ¿El comando ejecutado es el que pide el paso? (vía el parser)
+├── DockerEngine.ts          # Estado del daemon: contenedores, imágenes, volúmenes, redes, tars ⚠️ CORE
+├── DockerSession.ts         # REPL de Docker: host (docker, ls, cat, $(), &&, ;) o shell del contenedor ⚠️ CORE
+├── docker.test.ts           # Lecciones Docker de punta a punta + comportamiento del CLI
 ├── utils.ts                 # Funciones utilitarias (cn, etc.) 🔒 STABLE
 └── [otros...]
 ```

@@ -3,122 +3,42 @@ tipo: logica
 modulo: commands-docker
 status: stable
 tags: [#commands, #docker, #containers]
-ultima_sincronizacion: 2025-04-27
+ultima_sincronizacion: 2026-12-21
 ---
 
 # Flujo: Docker Commands
 
 ## Descripción
-Simulación de Docker CLI con contenedores e imágenes virtuales. Permite practicar comandos Docker sin necesidad de Docker real instalado.
+CLI de Docker simulado en memoria (ver [[decisions/ADR-002-docker-simulation.md]]). Un daemon nuevo empieza **vacío**, como una instalación recién hecha: sin contenedores ni imágenes, solo las redes `bridge`, `host` y `none`. Las 12 lecciones construyen todo desde ahí y `src/lib/docker.test.ts` las ejecuta en orden: si un paso falla en el simulador, el test falla.
 
-## Paso a Paso
+## Piezas
 
-### 1. Entidades Docker Virtualizadas
-
-```typescript
-interface DockerContainer {
-  id: string;           // Hash corto (ab12cd34)
-  name: string;         // Nombre asignado o generado
-  image: string;        // Imagen base
-  status: "running" | "stopped" | "created";
-  ports: string[];      // Mapeos "host:container"
-  created: string;      // Timestamp legible
-}
-
-interface DockerImage {
-  id: string;           // Hash completo
-  repository: string;   // Nombre (nginx, ubuntu)
-  tag: string;          // Versión (latest, 1.0)
-  size: string;         // Tamaño legible ("133MB")
-  created: string;      // Timestamp
-}
-
-interface DockerVolume {
-  name: string;
-  mountPoint: string;
-}
-```
-
-### 2. Comandos Implementados
-
-#### Gestión de Contenedores
-| Comando | Flags | Descripción |
-|:---|:---|:---|
-| `docker run` | `-d`, `-p`, `-v`, `-e`, `--name` | Crea e inicia contenedor |
-| `docker ps` | `-a` | Lista contenedores activos/todos |
-| `docker stop` | - | Detiene contenedor running |
-| `docker start` | - | Inicia contenedor stopped |
-| `docker rm` | `-f` | Elimina contenedor |
-| `docker exec` | `-it` | Ejecuta comando en contenedor |
-| `docker logs` | `-f` | Muestra logs simulados |
-
-#### Gestión de Imágenes
-| Comando | Flags | Descripción |
-|:---|:---|:---|
-| `docker images` | - | Lista imágenes descargadas |
-| `docker pull` | - | Descarga imagen (simulado) |
-| `docker rmi` | - | Elimina imagen |
-| `docker build` | `-t` | Build de Dockerfile (simulado) |
-
-#### Docker Compose
-| Comando | Descripción |
+| Archivo | Rol |
 |:---|:---|
-| `docker-compose up` | Inicia servicios definidos |
-| `docker-compose down` | Detiene y elimina servicios |
-| `docker-compose ps` | Estado de servicios |
-| `docker-compose logs` | Logs de servicios |
-| `docker-compose build` | Build de imágenes |
+| `lib/DockerEngine.ts` | Estado: `containers`, `images`, `volumes`, `networks`, `archives` (tars de `docker save`). Se serializa en `localStorage["docker-engine-v2"]`; `v1` se borra al montar (tenía contenedores de demo que chocaban con las lecciones). |
+| `lib/DockerSession.ts` | El REPL. En el host entiende `docker …`, `ls`, `cat`, `pwd`, `echo`, `rm` (solo tars), `$(…)` y backticks, `&&` y `;`, y `> file` / `< file` solo para `save`/`load`. Tras `run -it` o `exec -it` queda **adjunto** a un contenedor hasta `exit` o Ctrl+D. |
+| `commands/docker/util.ts` | Contrato `(args, engine) => DockerOutput \| string`, `DockerError` (se lanza con `fail()`), `parseOptions` (flags combinados `-it`, `-aq`, `--x=y`, `stopAtPositional`), refs de imagen, búsquedas, `table()`, tiempos relativos, `confirm()` para prune. |
+| `commands/docker/catalog.ts` | Qué hace cada imagen conocida: `service` (sigue corriendo: nginx, postgres, node…), `task` (termina: hello-world) o `shell` (ubuntu, alpine…), tamaño, comando, SO y logs. Una imagen hecha con `build` se comporta como app de Node; una hecha con `commit`/`tag` hereda el comportamiento de su `base`. |
+| `commands/docker/containerShell.ts` | Shell de solo lectura dentro del contenedor: `ls`, `cd`, `cat`, `echo`, `env`, `ps`, `hostname`, `uname`… Árbol de ficheros por SO + ficheros del catálogo + puntos de montaje. `docker` dentro da *command not found* y una nota. |
 
-### 3. Flujo de `docker run`
+`DockerOutput = { out?, err?, note?, attach? }`. `err` se pinta en rojo y hace que la lección vea la ejecución como fallida; `note` se pinta atenuada: es una aclaración del simulador, no salida del programa.
 
-1. Parsear flags (`-d`, `-p`, `-v`, `-e`, `--name`)
-2. Verificar que imagen existe (si no, error sugerente)
-3. Generar ID único (8 chars hex)
-4. Asignar nombre (flag o `/romantic_wozniak`)
-5. Parsear mapeos de puertos y volúmenes
-6. Añadir a lista de contenedores con status "running"
-7. Output: ID largo del contenedor
+## Comandos
 
-### 4. Flujo de `docker exec`
+- **Contenedores:** `run`, `create`, `ps` (`-a -q -l -n -f status=/name=/ancestor= --no-trunc`), `start`, `stop`, `restart`, `kill`, `rm` (`-f`), `logs` (`-f -t -n`), `exec` (`-it`), `inspect` (`-f` con `{{.A.B}}`, `{{json .X}}` y `{{range}}`), `stats` (`--no-stream`), `port`, `commit`, `container …`.
+- **Imágenes:** `pull`, `images` (`-q`, filtro por repo, `dangling=true`), `rmi` (`-f`), `tag`, `build` (`-t`, `-f`, `--no-cache`), `save`, `load`, `image …`.
+- **Volúmenes y redes:** `volume create|ls|inspect|rm|prune`, `network create|ls|inspect|rm|connect|disconnect|prune`.
+- **Sistema:** `--help`, `COMMAND --help`, `--version`, `version`, `info`, `system df|info|prune`.
 
-1. Buscar contenedor por ID o nombre
-2. Verificar status = "running"
-3. Si `-it` → simula shell interactivo
-4. Ejecutar comando "dentro" del contexto del contenedor
-5. Retornar output simulado según imagen base
+## Comportamientos que enseñan algo (y están en tests)
 
-### 5. Imágenes Pre-disponibles
+- `run` descarga la imagen si falta (`Unable to find image … locally`). Las imágenes que no están en el «Docker Hub» simulado (las tuyas, `my-registry/…`) dan *pull access denied*.
+- `run -d` de una imagen `shell` termina al momento (Exited (0)), como en Docker real. Sin `-d`, un `service` imprime sus logs y una nota: el Docker real ocuparía la terminal hasta Ctrl+C.
+- Nombre repetido → *Conflict*. Puerto de host ocupado → *port is already allocated* y el contenedor queda `Created`.
+- `exit` en `run -it` para el contenedor; en `exec -it`, no. `--rm` borra al parar. Alpine/busybox no tienen `bash`.
+- `rmi` se niega si un contenedor usa la imagen, o si se borra por ID una imagen con dos nombres; quitar un nombre de varios solo hace *Untagged*. Reconstruir un tag deja la imagen vieja como `<none>` (dangling).
+- `prune` sin `-f` responde «y» por ti y lo dice en una nota.
 
-- `hello-world` — Contenedor de prueba básico
-- `nginx` — Web server (simula respuestas HTTP)
-- `ubuntu` — Shell bash disponible
-- `node` — Entorno Node.js
-- `python` — Entorno Python
-- `redis` — Simula operaciones Redis básicas
-- `mysql` — Simula queries básicas
-- `postgres` — Simula conexión PostgreSQL
+## Lo que no simula
 
-### 6. Estados de Contenedor
-
-```
-created → running → stopped → removed
-   ↑___________|
-```
-
-- Transiciones automáticas según comandos
-- `docker rm -f` permite eliminar running directamente
-
-## Archivos Involucrados
-- [[commands/docker/index.ts]] — Barrel export
-- [[useDockerCommands.ts]] — Hook con registry Docker
-- [[useDockerFileSystem.ts]] — Estado de containers/images
-
-## Decisiones Relevantes
-- Ver [[decisions/ADR-002-docker-simulation.md]] — Por qué no usamos Docker real
-
-## Advertencias y Casos de Borde
-- ⚠️ Imágenes grandes tardan "simulado" tiempo en pull (experiencia realista)
-- ⚠️ Logs son generados aleatoriamente, no reflejan actividad real
-- ⚠️ `docker build` simula el proceso sin analizar Dockerfile real
-- ⚠️ Networking entre contenedores no está implementada
-- ⚠️ Volúmenes persisten datos simulados, no comparten con filesystem real
+Streaming (`logs -f`, `stats`, `run` en primer plano: se imprime una vez y se avisa), escritura de ficheros dentro de contenedores, pipes y redirecciones generales, Docker Compose, registros/`push`, y la lectura real del Dockerfile (`build` siempre produce la app de ejemplo).

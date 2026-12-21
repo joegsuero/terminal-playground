@@ -1,0 +1,300 @@
+/**
+ * Shared plumbing for the simulated Docker CLI: the handler contract, errors,
+ * option parsing, image references, lookups and table rendering.
+ */
+import type { DockerEngine } from "@/lib/DockerEngine";
+import type { DockerContainer, DockerImage } from "@/types/types";
+import { imageInfo } from "./catalog";
+
+// ---- Handler contract -------------------------------------------------------
+
+/** Enter a shell inside a container (`docker run -it`, `docker exec -it`). */
+export interface Attach {
+  containerId: string;
+  /** `docker run -it`: leaving the shell stops the container. `exec`: it does not. */
+  stopOnExit: boolean;
+}
+
+export interface DockerOutput {
+  out?: string;
+  /** Printed as an error line, after `out`. */
+  err?: string;
+  /** A dimmed aside from the simulator (what real Docker would do differently). */
+  note?: string;
+  attach?: Attach;
+}
+
+/** `args` are the words after the subcommand: for `docker run -d nginx`, ["-d", "nginx"]. */
+export type DockerCommandFunction = (args: string[], engine: DockerEngine) => DockerOutput | string;
+
+/** Thrown by handlers; the session prints the message as an error line. */
+export class DockerError extends Error {}
+
+export const fail = (message: string): never => {
+  throw new DockerError(message);
+};
+
+/** Dispatch a management command: `docker volume SUB`, `docker container SUB`… */
+export const group =
+  (name: string, cmds: Record<string, DockerCommandFunction>, aliases: Record<string, string> = {}): DockerCommandFunction =>
+  (args, engine) => {
+    const [sub, ...rest] = args;
+    if (!sub || sub === "--help") {
+      return (
+        `Usage:  docker ${name} COMMAND\n\nManage ${name}s\n\nCommands:\n` +
+        Object.keys(cmds).map((c) => `  ${c}`).join("\n") +
+        `\n\nRun 'docker ${name} COMMAND --help' for more information on a command.`
+      );
+    }
+    const fn = cmds[aliases[sub] ?? sub] ?? fail(`docker: '${name} ${sub}' is not a docker command.\nSee 'docker ${name} --help'`);
+    return fn(rest, engine);
+  };
+
+// ---- Option parsing ---------------------------------------------------------
+
+export interface OptionSpec {
+  /** Flags without a value, e.g. ["-d", "--detach", "-a"]. Single letters combine: -it, -aq. */
+  bool?: string[];
+  /** Flags that take a value, e.g. ["--name", "-p"]. */
+  value?: string[];
+  /** Stop at the first positional (run, exec: the rest is the container command). */
+  stopAtPositional?: boolean;
+}
+
+export interface ParsedOptions {
+  has: (...names: string[]) => boolean;
+  /** Every value given for any of the names, in order. */
+  all: (...names: string[]) => string[];
+  /** The last value given for any of the names. */
+  get: (...names: string[]) => string | undefined;
+  positional: string[];
+}
+
+export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): ParsedOptions => {
+  const bool = new Set(spec.bool ?? []);
+  const value = new Set(spec.value ?? []);
+  const seen: [string, string | true][] = [];
+  const positional: string[] = [];
+
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (positional.length > 0 && spec.stopAtPositional) {
+      positional.push(a);
+      continue;
+    }
+    if (a === "--") {
+      positional.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq === -1 ? a : a.slice(0, eq);
+      if (value.has(name)) {
+        const v = eq === -1 ? args[++i] : a.slice(eq + 1);
+        if (v === undefined) fail(`flag needs an argument: ${name}\nSee 'docker ${cmd} --help'.`);
+        seen.push([name, v]);
+      } else if (bool.has(name)) {
+        seen.push([name, true]);
+      } else {
+        fail(`unknown flag: ${name}\nSee 'docker ${cmd} --help'.`);
+      }
+    } else if (a.startsWith("-") && a.length > 1) {
+      // -p 8080:80, -p8080:80, -it, -aq, -dit
+      for (let j = 1; j < a.length; j++) {
+        const name = `-${a[j]}`;
+        if (value.has(name)) {
+          const rest = a.slice(j + 1);
+          const v = rest !== "" ? rest : args[++i];
+          if (v === undefined) fail(`flag needs an argument: '${a[j]}' in ${name}\nSee 'docker ${cmd} --help'.`);
+          seen.push([name, v]);
+          break;
+        } else if (bool.has(name)) {
+          seen.push([name, true]);
+        } else {
+          fail(`unknown shorthand flag: '${a[j]}' in ${a}\nSee 'docker ${cmd} --help'.`);
+        }
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+
+  return {
+    has: (...names) => seen.some(([n]) => names.includes(n)),
+    all: (...names) => seen.filter(([n, v]) => names.includes(n) && v !== true).map(([, v]) => v as string),
+    get: (...names) => {
+      const vals = seen.filter(([n, v]) => names.includes(n) && v !== true);
+      return vals.length ? (vals[vals.length - 1][1] as string) : undefined;
+    },
+    positional,
+  };
+};
+
+// ---- References and lookups -------------------------------------------------
+
+export interface ImageRef {
+  repository: string;
+  tag: string;
+}
+
+/** "nginx" -> nginx:latest, "node:16-alpine", "my-registry/nginx" -> latest. */
+export const parseRef = (ref: string): ImageRef => {
+  const slash = ref.lastIndexOf("/");
+  const colon = ref.lastIndexOf(":");
+  if (colon > slash) return { repository: ref.slice(0, colon), tag: ref.slice(colon + 1) || "latest" };
+  return { repository: ref, tag: "latest" };
+};
+
+export const refString = (r: ImageRef) => `${r.repository}:${r.tag}`;
+
+/** 12-character id as Docker shows it. */
+export const shortId = (id: string) => id.replace(/^sha256:/, "").slice(0, 12);
+
+const HEX = "0123456789abcdef";
+export const newId = () => Array.from({ length: 64 }, () => HEX[Math.floor(Math.random() * 16)]).join("");
+/** 64 hex characters that are always the same for the same seed. */
+export const stableId = (seed: string) =>
+  Array.from({ length: 64 }, (_, i) => HEX[Math.floor(noise(`${seed}#${i}`) * 16)]).join("");
+
+/** "187MB" -> bytes. */
+export const parseSize = (size: string): number => {
+  const m = /^([\d.]+)\s*([kMG]?B)$/.exec(size);
+  if (!m) return 0;
+  const unit = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 }[m[2] as "B" | "kB" | "MB" | "GB"];
+  return Math.round(parseFloat(m[1]) * unit);
+};
+
+/** bytes -> "187MB", the way Docker prints sizes. */
+export const formatSize = (bytes: number): string => {
+  if (bytes >= 1e9) return `${+(bytes / 1e9).toFixed(2)}GB`;
+  if (bytes >= 1e6) return `${+(bytes / 1e6).toFixed(1)}MB`;
+  if (bytes >= 1e3) return `${+(bytes / 1e3).toFixed(1)}kB`;
+  return `${bytes}B`;
+};
+
+/** Every arg must be present: `"docker stop" requires at least 1 argument.` */
+export const requireArgs = (cmd: string, args: string[], min: number, usage: string, exact = false) => {
+  if (args.length < min || (exact && args.length !== min)) {
+    const what = exact ? `exactly ${min}` : `at least ${min}`;
+    fail(
+      `"docker ${cmd}" requires ${what} argument${min === 1 ? "" : "s"}.\n` +
+        `See 'docker ${cmd} --help'.\n\nUsage:  ${usage}`
+    );
+  }
+};
+
+/** Prune and friends ask first; the simulator answers yes for you and says so. */
+export const confirm = (force: boolean, warning: string) =>
+  force
+    ? { prefix: "", note: undefined }
+    : {
+        prefix: `${warning}\nAre you sure you want to continue? [y/N] y\n`,
+        note: "(simulated: answered y for you. Real Docker waits for your answer; -f skips the question)",
+      };
+
+export const findContainer = (engine: DockerEngine, ref: string): DockerContainer | undefined =>
+  engine.containers.find((c) => c.name === ref || c.name === ref.replace(/^\//, "")) ??
+  (ref.length >= 3 && /^[0-9a-f]+$/.test(ref)
+    ? engine.containers.find((c) => c.id.startsWith(ref))
+    : undefined);
+
+/** By repository[:tag] or by (short) image id. */
+export const findImage = (engine: DockerEngine, ref: string): DockerImage | undefined => {
+  const r = parseRef(ref);
+  return (
+    engine.images.find((i) => i.repository === r.repository && i.tag === r.tag) ??
+    (/^(sha256:)?[0-9a-f]{3,}$/.test(ref)
+      ? engine.images.find((i) => shortId(i.id).startsWith(shortId(ref)) || i.id === ref)
+      : undefined)
+  );
+};
+
+export const requireContainer = (engine: DockerEngine, ref: string) =>
+  findContainer(engine, ref) ?? fail(`Error response from daemon: No such container: ${ref}`);
+
+const ADJECTIVES = ["admiring", "bold", "brave", "clever", "eager", "focused", "gifted", "happy", "jolly", "keen", "loving", "nifty", "quirky", "relaxed", "serene", "vibrant", "wizardly", "zealous"];
+const NAMES = ["babbage", "curie", "darwin", "einstein", "feynman", "hopper", "kepler", "lovelace", "noether", "pascal", "ritchie", "shannon", "tesla", "thompson", "torvalds", "turing", "wozniak"];
+
+export const randomName = (engine: DockerEngine): string => {
+  for (;;) {
+    const n = `${ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)]}_${NAMES[Math.floor(Math.random() * NAMES.length)]}`;
+    if (!engine.containers.some((c) => c.name === n)) return n;
+  }
+};
+
+// ---- Rendering ----------------------------------------------------------------
+
+/** Columns separated by three spaces, padded like the Docker CLI. */
+export const table = (header: string[], rows: string[][]): string => {
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
+  const fmt = (r: string[]) =>
+    r.map((c, i) => (i === r.length - 1 ? c : (c ?? "").padEnd(widths[i]))).join("   ").trimEnd();
+  return [fmt(header), ...rows.map(fmt)].join("\n");
+};
+
+/** "3 minutes", "About an hour", "2 days" from an ISO time; older labels pass through. */
+export const humanSince = (iso: string | undefined, now = Date.now()): string | null => {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 1) return "Less than a second";
+  if (s < 60) return `${s} second${s === 1 ? "" : "s"}`;
+  const m = Math.round(s / 60);
+  if (m === 1) return "About a minute";
+  if (m < 60) return `${m} minutes`;
+  const h = Math.round(m / 60);
+  if (h === 1) return "About an hour";
+  if (h < 48) return `${h} hours`;
+  return `${Math.round(h / 24)} days`;
+};
+
+export const ago = (iso: string): string => {
+  const since = humanSince(iso);
+  return since ? `${since} ago` : iso;
+};
+
+/** Deterministic pseudo-random number in [0, 1) from a string. */
+export const noise = (s: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  // Final avalanche (murmur3 fmix32): seeds that differ only at the end
+  // ("x#1", "x#2") must still land far apart.
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
+
+/** "8080:80" -> "0.0.0.0:8080->80/tcp". */
+export const portString = (p: string) => {
+  const [host, container] = p.includes(":") ? p.split(":") : [p, p];
+  return `0.0.0.0:${host}->${container}/tcp`;
+};
+
+/** 172.17 for the default bridge, 172.18, 172.19… for networks the learner creates. */
+export const subnetOf = (engine: DockerEngine, network: string): string | null => {
+  const bridges = engine.networks.filter((n) => n.driver === "bridge");
+  const i = bridges.findIndex((n) => n.name === network);
+  return i === -1 ? null : `172.${17 + i}`;
+};
+
+/** A stable IP for a running container on its network ("" when it has none). */
+export const containerIp = (engine: DockerEngine, c: DockerContainer): string => {
+  if (c.status !== "running") return "";
+  const net = subnetOf(engine, c.network ?? "bridge");
+  if (!net) return "";
+  const peers = engine.containers.filter((o) => (o.network ?? "bridge") === (c.network ?? "bridge"));
+  return `${net}.0.${2 + peers.indexOf(c)}`;
+};
+
+/** How a container's or image's image behaves, following commit/tag/load back to a catalog image. */
+export const infoForImage = (engine: DockerEngine, ref: string, imageId?: string) => {
+  const img = (imageId && engine.images.find((i) => i.id === imageId)) || findImage(engine, ref);
+  return imageInfo(img?.base ?? (img ? img.repository : parseRef(ref).repository));
+};
