@@ -37,5 +37,16 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // Split the big, rarely-changing libraries into their own chunks so a
+        // deploy that only touches app code keeps them cached in the browser.
+        manualChunks: {
+          react: ["react", "react-dom", "react-router-dom"],
+          xterm: ["@xterm/xterm", "@xterm/addon-fit"],
+          ui: ["@radix-ui/react-dialog", "@radix-ui/react-dropdown-menu", "@radix-ui/react-tooltip", "lucide-react", "sonner"],
+        },
+      },
+    },
   },
 });

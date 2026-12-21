@@ -1,5 +1,5 @@
 import { Command, TerminalSegment, TerminalLine } from "@/types/types";
-import { FileSystemItem } from "@/hooks/useLinuxFileSystem";
+import { FileSystemItem } from "@/lib/vfs";
 import { formatDateForLs } from "@/lib/terminalUtils";
 
 const humanSize = (bytes: number): string => {
