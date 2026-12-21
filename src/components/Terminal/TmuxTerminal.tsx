@@ -156,9 +156,19 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
 
     term.onData(() => handlersRef.current.onInput());
 
+    // A key the tmux prefix consumed (the "o" of Ctrl+B o) still produces a
+    // keypress, which xterm would type into the prompt: drop that one too.
+    let swallowKeypress = false;
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === "keypress") {
+        const swallow = swallowKeypress;
+        swallowKeypress = false;
+        return !swallow;
+      }
       if (e.type !== "keydown") return true;
-      return handlersRef.current.onPrefixKey(id, e);
+      const pass = handlersRef.current.onPrefixKey(id, e);
+      swallowKeypress = !pass;
+      return pass;
     });
 
     runtimes.current.set(id, { term, fit, shell, session });
