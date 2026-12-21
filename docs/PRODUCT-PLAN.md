@@ -71,8 +71,8 @@ src/
 | P1 | **Producto desplegado 12 meses desfasado** | `gh-pages` = 2025-08-11; `main` = 2026-07-05 | 🔴 Crítico |
 | P2 | **Issue #1 arreglado pero no entregado** | `writeRedirect` existe en `ShellSession.ts:387`; issue abierto desde 2026-02-18 | 🔴 Crítico |
 | P3 | **Deploy manual** (`npm run deploy` con `gh-pages`), sin CI | No existe `.github/workflows/` | 🔴 Causa raíz de P1 — *mitigado, no eliminado: ver Registro de avance* |
-| P4 | **Las lecciones no validan nada** | `TutorialBase.tsx:44-58`: `Next` → `completeLesson()` sin comprobación | 🟠 Alto |
-| P5 | **"Try This Command" escribe por el usuario** | `LessonAccordion.tsx:33`: `setCommandToExecute(...)` | 🟠 Alto |
+| P4 | ◐ **Las lecciones no validan nada** — 2026-12-21: se valida el comando ejecutado; falta validar el estado (§1.1) | `TutorialBase.tsx:44-58`: `Next` → `completeLesson()` sin comprobación | 🟠 Alto |
+| P5 | ~~**"Try This Command" escribe por el usuario**~~ ✅ Resuelto 2026-12-21 | `LessonAccordion.tsx:33`: `setCommandToExecute(...)` | 🟠 Alto |
 | P6 | ~~**Gamificación muerta**~~ ✅ Resuelto 2026-09-02 | `grep` de `useAchievements`/`useChallenges` fuera de `hooks/`: 0 resultados | 🟠 Alto |
 | P7 | **Idioma mezclado**: UI en inglés, logros/retos en español | `useAchievements.ts:16` "Primeros Pasos" vs. README en inglés | 🟠 Alto |
 | P8 | **Bundle 806 kB en un chunk**; ~35 de 49 componentes shadcn sin usar | Build output; `recharts`, `react-day-picker`, `embla`, `vaul`, `cmdk`, `react-hook-form`, `zod`, `date-fns` con 0 usos fuera de `ui/` | 🟡 Medio |
@@ -247,6 +247,22 @@ Lo hecho:
 **No verificado en navegador.** La extensión de Chrome no estaba conectada en esta sesión, así que el comportamiento visual (que el toast aparezca, que la tarjeta se vea bien) está cubierto por tests de estado y por `tsc` + build, pero **no por una comprobación visual**. Conviene abrirlo con `yarn dev` antes de desplegar.
 
 ---
+
+#### Registro de avance — 2026-12-21: rediseño «terminal first» (§4.1, §1.1 parcial, §1.3, §1.4)
+
+Propuesta de diseño en `design/redesign/index.html` (tablero local, sin dependencias): diagnóstico, principios, tres direcciones (Workbench, Focus, Course) y la elegida —**Workbench**— pantalla a pantalla, con tokens. Implementada en la app:
+
+- **La terminal es el héroe.** Pantalla completa (`100dvh`), foco al cargar, sin hero ni tarjetas de features. El mensaje de valor vive en el MOTD de cada sesión. Fuera `Header`, `HeroSection`, `FooterSection`, `MainInterface`, `ModeSelector`, `Tutorial/*` y `DailyChallengeCard`.
+- **Bienvenida de primera visita** (`WelcomeDialog`): una tarjeta sobre la terminal visible, tres puntos y dos salidas — *Start typing* (Enter) o *Follow the first lesson*. Solo para quien nunca ejecutó un comando; `introSeen` en el store. En móvil, hoja inferior.
+- **Entornos, no modos.** `src/lib/environments.ts` es el registro único (Linux, Docker; Git y Kubernetes como *soon*). El acento de cada entorno se aplica en tiempo de ejecución a `--primary`/`--ring` y al cursor de xterm. Añadir un CLI = una entrada + su motor.
+- **Las lecciones validan (P5 resuelto, P4 a medias).** Nada se escribe por el usuario. `useLessonRunner` compara cada línea ejecutada con la del paso mediante `lessonCheck.commandMatches`, que pasa ambas por el parser real (comillas, espacios y barra final no importan). *Skip* avanza pero la lección no cuenta como completada. Los pasos validados se persisten en `lessonCursor`, así que recargar no los pierde. Sigue siendo validación del **comando**, no del **estado** (§1.1 pendiente).
+- **Guía** plegable (Alt+G) con Learn · Daily · Progress. El reto diario se marca solo al ejecutar sus comandos.
+- **Móvil** (§1.4): fila de teclas en pantallas táctiles (Tab, ^C, Esc, flechas, `|`, `>`, `-`, `/`, `~`), coach de una línea y guía como hoja. Quitado `user-scalable=no`.
+- **Tokens nuevos** en `src/index.css`: neutros grafito, UI en sans del sistema, terminal en mono, color solo con significado. Sin fuentes web.
+
+**Hallazgo: 15 pasos de Docker usan comandos que el motor no implementa** (`docker info`, `inspect`, `stats`, `volume create/inspect`, `network create/inspect`, `rmi`, `commit`, `save`, `load`, `tag`, y `$(...)` dentro de `docker`). Ya pasaba antes; no se notaba porque nada se validaba. Mitigado: un comando correcto cuenta aunque el simulador responda con error, y la guía lo dice. Las 10 lecciones de Linux se ejecutan enteras sin errores, y hay un test que lo fija.
+
+Verificado en Chrome headless vía DevTools Protocol, tecleando: lección 1 completa, cambio de entorno, tema claro, About, bienvenida (Enter, Esc, ambos botones, recarga) y móvil con teclas táctiles. 182 tests, lint sin errores, build OK.
 
 ### Fase 1 — "Que el aprendizaje sea real" (Semanas 2-5)
 
