@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Terminal Playground — Rediseño v1 (terminal first)</title>
+<!--
+  Tablero de diseño local. Sin dependencias, sin red: ábrelo con doble clic.
+  Los artboards se generan con el script del final a partir de piezas comunes
+  (topbar, terminal, guía, barra de teclas) para que todas las pantallas
+  compartan exactamente los mismos tokens.
+-->
+<style>
+  :root {
+    /* ---- Tokens (dark, por defecto) ---- */
+    --bg: #0e1014;
+    --surface: #14171c;
+    --surface-2: #1a1e25;
+    --surface-3: #222731;
+    --border: #262b34;
+    --border-strong: #353b47;
+    --text: #e7e9ee;
+    --text-muted: #9098a6;
+    --text-faint: #5f6775;
+    --term-bg: #0a0c10;
+    --term-fg: #d7dbe2;
+
+    --linux: #3ddc84;
+    --docker: #4ea1ff;
+    --git: #f26b3a;
+    --k8s: #9b87ff;
+
+    --success: #3ddc84;
+    --warning: #f2c14e;
+    --error: #ff6b6b;
+    --info: #59c2ff;
+
+    --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
+
+    --r-sm: 4px; --r-md: 6px; --r-lg: 10px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #08090c;
+    color: var(--text);
+    font: 14px/1.55 var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------------- Board chrome ---------------- */
+  .board { max-width: 1440px; margin: 0 auto; padding: 56px 40px 120px; }
+  .eyebrow { font: 600 11px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint); }
+  h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.02em; margin: 12px 0 12px; font-weight: 650; }
+  h1 em { font-style: normal; color: var(--linux); }
+  h2 { font-size: 22px; letter-spacing: -.01em; margin: 0 0 6px; font-weight: 620; }
+  h3 { font-size: 15px; margin: 0 0 6px; font-weight: 600; }
+  p.lead { color: var(--text-muted); max-width: 760px; font-size: 16px; margin: 0; }
+  section.block { margin-top: 72px; }
+  .section-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
+  .section-head .num { font: 600 12px var(--font-mono); color: var(--text-faint); }
+  .muted { color: var(--text-muted); }
+  code, .mono { font-family: var(--font-mono); font-size: .92em; }
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+    padding: 18px 20px;
+  }
+  .card p { margin: 0; color: var(--text-muted); font-size: 13.5px; }
+  .tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 600 10.5px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+    padding: 5px 8px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-muted);
+  }
+  .tag.rec { color: var(--linux); border-color: color-mix(in srgb, var(--linux) 45%, transparent); background: color-mix(in srgb, var(--linux) 8%, transparent); }
+  .problem { border-left: 2px solid var(--error); }
+  .problem .ref { font: 12px var(--font-mono); color: var(--text-faint); margin-top: 8px; display: block; }
+  ul.clean { list-style: none; padding: 0; margin: 10px 0 0; }
+  ul.clean li { padding-left: 16px; position: relative; color: var(--text-muted); font-size: 13.5px; margin: 4px 0; }
+  ul.clean li::before { content: "›"; position: absolute; left: 0; color: var(--text-faint); font-family: var(--font-mono); }
+  ul.pros li::before { content: "+"; color: var(--success); }
+  ul.cons li::before { content: "−"; color: var(--error); }
+
+  /* ---------------- Artboards ---------------- */
+  .artboard-wrap { position: relative; }
+  .artboard-label { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; }
+  .artboard-label b { font-weight: 600; font-size: 13.5px; }
+  .artboard-label span { font: 12px var(--font-mono); color: var(--text-faint); }
+  .frame {
+    --s: .5;
+    width: calc(var(--w) * var(--s) * 1px);
+    height: calc(var(--h) * var(--s) * 1px);
+    border-radius: 12px; overflow: hidden;
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 30px 80px -30px rgba(0,0,0,.7);
+    background: var(--bg);
+  }
+  .frame > .screen {
+    width: calc(var(--w) * 1px); height: calc(var(--h) * 1px);
+    transform: scale(var(--s)); transform-origin: 0 0;
+  }
+  .note {
+    margin-top: 12px; font-size: 13px; color: var(--text-muted);
+  }
+  .note ol { margin: 6px 0 0; padding-left: 18px; }
+  .note li { margin: 3px 0; }
+
+  /* ---------------- App UI (dentro de artboards) ---------------- */
+  .app { height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-ui); }
+  .app.light {
+    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f1f3f6; --surface-3: #e8ebf0;
+    --border: #e2e6ec; --border-strong: #cfd5de; --text: #14171c; --text-muted: #5a6372; --text-faint: #8a93a2;
+    --term-bg: #fbfcfd; --term-fg: #1d222b;
+    --linux: #14a35a; --docker: #1f7fe0; --success: #14a35a;
+  }
+  .topbar {
+    height: 48px; flex: none; display: flex; align-items: center; gap: 18px;
+    padding: 0 14px 0 16px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font: 600 14px var(--font-mono); letter-spacing: -.01em; white-space: nowrap; }
+  .brand .glyph {
+    width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
+    background: var(--accent); color: var(--bg); font: 800 13px var(--font-mono);
+  }
+  .brand .dim { color: var(--text-faint); font-weight: 500; }
+  .envs { display: flex; align-items: stretch; height: 100%; gap: 2px; margin-left: 6px; }
+  .env {
+    display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px; color: var(--text-muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
+  }
+  .env .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); opacity: .9; }
+  .env.active { color: var(--text); border-bottom-color: var(--c); }
+  .env.soon { color: var(--text-faint); }
+  .env.soon .dot { background: transparent; border: 1px dashed var(--text-faint); }
+  .env .soon-pill { font: 600 9.5px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); border: 1px solid var(--border-strong); padding: 2px 5px; border-radius: 4px; }
+  .spacer { flex: 1; }
+  .tb-actions { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: var(--r-md);
+    font: 500 12.5px var(--font-ui); color: var(--text-muted); border: 1px solid var(--border); background: transparent; white-space: nowrap;
+  }
+  .btn.icon { width: 30px; padding: 0; justify-content: center; }
+  .btn.on { color: var(--text); background: var(--surface-3); border-color: var(--border-strong); }
+  .btn.primary { background: var(--accent); color: var(--bg); border-color: transparent; font-weight: 600; }
+  .btn.ghost { border-color: transparent; }
+  kbd {
+    font: 500 10.5px var(--font-mono); color: var(--text-faint); border: 1px solid var(--border-strong);
+    border-bottom-width: 2px; padding: 1px 5px; border-radius: 4px; background: var(--surface-2);
+  }
+  .streak { font: 600 12px var(--font-mono); color: var(--warning); display: inline-flex; gap: 5px; align-items: center; padding: 0 6px; }
+
+  .main { flex: 1; min-height: 0; display: flex; }
+  .term-col { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px; gap: 0; }
+  .term {
+    flex: 1; min-height: 0; background: var(--term-bg); border: 1px solid var(--border); border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding: 16px 18px; font: 14px/1.6 var(--font-mono); color: var(--term-fg); position: relative; overflow: hidden;
+  }
+  .term .p { color: var(--accent); }
+  .term .path { color: var(--info); }
+  .term .dim { color: var(--text-faint); }
+  .term .ok { color: var(--success); }
+  .term .err { color: var(--error); }
+  .term .dir { color: var(--info); font-weight: 600; }
+  .term .warn { color: var(--warning); }
+  .cursor { display: inline-block; width: 8px; height: 17px; background: var(--accent); vertical-align: -3px; }
+  .tmux {
+    height: 24px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+    border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg);
+    background: var(--surface-2); font: 12px var(--font-mono); color: var(--text-muted);
+  }
+  .tmux .sess { color: var(--bg); background: var(--accent); padding: 0 6px; border-radius: 3px; font-weight: 600; }
+  .tmux .win.active { color: var(--text); }
+  .tmux .right { margin-left: auto; display: flex; gap: 14px; }
+
+  .hint-chip {
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--border-strong); font: 13px var(--font-ui); color: var(--text-muted);
+    box-shadow: 0 10px 30px -10px rgba(0,0,0,.6);
+  }
+  .hint-chip code { color: var(--accent); font-weight: 600; }
+
+  /* Guide panel */
+  .guide {
+    width: 380px; flex: none; border-left: 1px solid var(--border); background: var(--surface);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .guide-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border); height: 42px; align-items: stretch; flex: none; }
+  .gtab { display: flex; align-items: center; gap: 7px; padding: 0 10px; font-size: 13px; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .gtab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .gtab .count { font: 600 10.5px var(--font-mono); color: var(--text-faint); }
+  .guide-body { flex: 1; min-height: 0; overflow: hidden; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+  .lesson-head .crumb { font: 12px var(--font-mono); color: var(--text-faint); }
+  .lesson-head h4 { margin: 4px 0 4px; font-size: 17px; font-weight: 620; letter-spacing: -.01em; }
+  .lesson-head p { margin: 0; font-size: 13px; color: var(--text-muted); }
+  .steps { display: flex; gap: 4px; }
+  .steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); }
+  .steps i.done { background: var(--success); }
+  .steps i.now { background: var(--accent); opacity: .55; }
+  .step-card { border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface-2); padding: 14px; }
+  .step-card.done { border-color: color-mix(in srgb, var(--success) 55%, transparent); background: color-mix(in srgb, var(--success) 7%, var(--surface-2)); }
+  .step-kicker { display: flex; justify-content: space-between; font: 600 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
+  .step-card .goal { font-size: 14px; margin: 8px 0 12px; color: var(--text); }
+  .cmd {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md);
+    background: var(--term-bg); border: 1px solid var(--border); font: 14px var(--font-mono);
+  }
+  .cmd .p { color: var(--accent); }
+  .cmd .typed { color: var(--term-fg); }
+  .cmd .copy { margin-left: auto; font: 11px var(--font-ui); color: var(--text-faint); }
+  .status { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; color: var(--text-muted); }
+  .status .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warning) 20%, transparent); }
+  .status.ok { color: var(--success); }
+  .status.ok .pulse { background: var(--success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 20%, transparent); }
+  .why { font-size: 13px; color: var(--text-muted); border-left: 2px solid var(--border-strong); padding-left: 12px; }
+  .why b { color: var(--text); font-weight: 600; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .lesson-list { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; }
+  .lesson-list .li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; font-size: 13px; color: var(--text-muted); }
+  .lesson-list .li .n { font: 12px var(--font-mono); color: var(--text-faint); width: 18px; }
+  .lesson-list .li.done .n { color: var(--success); }
+  .lesson-list .li.cur { color: var(--text); }
+  .lesson-list .li.cur .n { color: var(--accent); }
+  .lesson-list .li .meta { margin-left: auto; font: 11px var(--font-mono); color: var(--text-faint); }
+
+  /* Env switcher popover */
+  .popover {
+    position: absolute; top: 52px; left: 210px; width: 420px; background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: var(--r-lg); box-shadow: 0 30px 60px -20px rgba(0,0,0,.8); padding: 8px; z-index: 5;
+  }
+  .popover .item { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; padding: 10px; border-radius: var(--r-md); }
+  .popover .item.active { background: var(--surface-3); }
+  .popover .item .ico { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; font: 700 13px var(--font-mono); color: var(--bg); background: var(--c); }
+  .popover .item.soon .ico { background: transparent; color: var(--c); border: 1px dashed var(--c); }
+  .popover .item b { font-weight: 600; font-size: 13.5px; display: block; }
+  .popover .item span { font-size: 12px; color: var(--text-muted); }
+  .popover .item .meta { font: 11px var(--font-mono); color: var(--text-faint); }
+  .popover .sep { height: 1px; background: var(--border); margin: 6px 4px; }
+  .popover .foot { padding: 8px 10px 4px; font-size: 12px; color: var(--text-faint); }
+
+  .toast {
+    position: absolute; right: 400px; bottom: 44px; width: 330px; display: flex; gap: 12px; align-items: flex-start;
+    background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-lg); padding: 12px 14px;
+    box-shadow: 0 20px 50px -20px rgba(0,0,0,.8);
+  }
+  .toast .emoji { font-size: 20px; line-height: 1; }
+  .toast b { display: block; font-size: 13px; }
+  .toast span { font-size: 12.5px; color: var(--text-muted); }
+
+  /* Mobile */
+  .m-top { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex: none; }
+  .m-env { display: inline-flex; gap: 7px; align-items: center; height: 32px; padding: 0 10px; border-radius: 999px; background: var(--surface-3); font-size: 13px; }
+  .m-env .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .m-term { flex: 1; min-height: 0; background: var(--term-bg); padding: 12px; font: 13px/1.6 var(--font-mono); color: var(--term-fg); position: relative; overflow: hidden; }
+  .m-term .p { color: var(--accent); } .m-term .dir { color: var(--info); font-weight: 600; } .m-term .dim { color: var(--text-faint); }
+  .m-coach { flex: none; border-top: 1px solid var(--border); background: var(--surface); padding: 12px 14px; }
+  .m-coach .k { font: 600 10.5px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; color: var(--text-faint); display: flex; justify-content: space-between; }
+  .m-coach .g { font-size: 14px; margin: 6px 0 0; }
+  .keys { flex: none; display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; padding: 8px; background: var(--surface-2); border-top: 1px solid var(--border); }
+  .keys span { height: 38px; border-radius: 7px; background: var(--surface-3); display: grid; place-items: center; font: 600 13px var(--font-mono); color: var(--text); border-bottom: 2px solid var(--border-strong); }
+  .keys span.mod { color: var(--accent); }
+  .kbd-fake { flex: none; height: 230px; background: #1c1f26; display: grid; place-items: center; color: #4b5260; font: 12px var(--font-mono); }
+  .app.light .kbd-fake { background: #d4d8de; color: #7d8592; }
+
+  /* Direction thumbnails */
+  .thumb { height: 230px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .thumb .t-top { height: 16px; border-radius: 4px; background: var(--surface-3); flex: none; display: flex; gap: 4px; padding: 4px; }
+  .thumb .t-top i { width: 28px; border-radius: 2px; background: var(--border-strong); }
+  .thumb .t-top i.a { background: var(--linux); width: 34px; }
+  .thumb .t-body { flex: 1; display: flex; gap: 6px; min-height: 0; }
+  .thumb .t-term { flex: 1; border-radius: 5px; background: var(--term-bg); border: 1px solid var(--border); position: relative; padding: 8px; }
+  .thumb .t-term::before { content: "$ ls ▍"; font: 10px var(--font-mono); color: var(--linux); }
+  .thumb .t-side { border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); }
+  .thumb .t-float { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; width: 62%; height: 46px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border-strong); }
+  .thumb .t-rail { width: 18px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); flex: none; }
+  .thumb .t-status { height: 8px; border-radius: 3px; background: var(--surface-2); flex: none; }
+
+  /* Tokens */
+  .swatch { border-radius: 10px; border: 1px solid var(--border); overflow: hidden; }
+  .swatch .chip { height: 64px; }
+  .swatch .meta { padding: 10px 12px; font-size: 12px; }
+  .swatch .meta b { display: block; font-size: 13px; }
+  .swatch .meta span { font-family: var(--font-mono); color: var(--text-faint); }
+  .type-row { display: grid; grid-template-columns: 160px 1fr; gap: 20px; padding: 14px 0; border-top: 1px solid var(--border); align-items: baseline; }
+  .type-row .lbl { font: 12px var(--font-mono); color: var(--text-faint); }
+  table.map { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.map th, table.map td { text-align: left; padding: 10px 12px; border-top: 1px solid var(--border); vertical-align: top; }
+  table.map th { font: 600 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); }
+  table.map td:first-child { font-family: var(--font-mono); font-size: 12.5px; color: var(--text-muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="board">
+
+  <div class="eyebrow">Terminal Playground · Rediseño v1 · 2026-12-16</div>
+  <h1>La terminal es el <em>producto</em>.<br/>Todo lo demás la acompaña.</h1>
+  <p class="lead">
+    Propuesta de rediseño centrada en usabilidad. Objetivo: que el primer comando se escriba en menos de 3 segundos,
+    que las lecciones enseñen haciendo (no mirando) y que la estructura escale de Linux a Docker, Git, Kubernetes
+    y cualquier CLI futura sin rediseñar otra vez.
+  </p>
+
+  <!-- 01 Diagnóstico -->
+  <section class="block">
+    <div class="section-head"><span class="num">01</span><h2>Diagnóstico</h2></div>
+    <div class="grid g4">
+      <div class="card problem">
+        <h3>La terminal está bajo el pliegue</h3>
+        <p>Hero a pantalla completa con scroll-snap y seis tarjetas de features antes de poder teclear. Después, una tarjeta de reto diario. La terminal aparece en tercer lugar.</p>
+        <span class="ref">pages/Index/Index.tsx · HeroSection.tsx</span>
+      </div>
+      <div class="card problem">
+        <h3>Las lecciones se miran, no se hacen</h3>
+        <p>«Try This Command» escribe el comando por el usuario y «Next» completa la lección sin comprobar nada. Se puede terminar el curso sin teclear una letra.</p>
+        <span class="ref">Tutorial/TutorialBase/LessonAccordion.tsx</span>
+      </div>
+      <div class="card problem">
+        <h3>El modo no escala</h3>
+        <p>Un desplegable de dos opciones escondido junto al tema. Añadir Git o Kubernetes implica tocar Header, ModeSelector, MainInterface, tipos y CSS.</p>
+        <span class="ref">ModeSelector.tsx · types.ts · index.css</span>
+      </div>
+      <div class="card problem">
+        <h3>Ruido visual y móvil roto</h3>
+        <p>Todo el texto en verde fósforo, tres semáforos de ventana decorativos, terminal con alto máximo de 34rem. En móvil no hay forma de pulsar Tab, Ctrl o flechas.</p>
+        <span class="ref">index.css · TerminalBase.tsx · index.html (user-scalable=no)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 Principios -->
+  <section class="block">
+    <div class="section-head"><span class="num">02</span><h2>Principios</h2></div>
+    <div class="grid g3">
+      <div class="card"><h3>1 · Terminal first</h3><p>Al cargar, el cursor parpadea con foco. Sin scroll, sin hero. La propuesta de valor va en el MOTD de la propia terminal.</p></div>
+      <div class="card"><h3>2 · La guía acompaña</h3><p>Lecciones, reto diario y progreso viven en un panel lateral plegable. Nunca empujan la terminal fuera de la pantalla.</p></div>
+      <div class="card"><h3>3 · Se aprende tecleando</h3><p>La lección muestra el objetivo y el comando, pero no lo escribe. El paso se valida solo cuando lo ejecutas: ✓ en vivo, sin botón «Next».</p></div>
+      <div class="card"><h3>4 · Entornos, no modos</h3><p>Linux, Docker, Git, Kubernetes… son pestañas de un registro de entornos. Mismo sistema visual, un acento de color por dominio.</p></div>
+      <div class="card"><h3>5 · Calma tipográfica</h3><p>UI en sans neutra, terminal en mono. El color se reserva para significado: acento de dominio, éxito, error. Nada de verde fósforo en todo.</p></div>
+      <div class="card"><h3>6 · Móvil real</h3><p>Terminal a pantalla completa, coach compacto y fila de teclas especiales (Tab, Ctrl+C, ↑, |, &gt;, -, /, ~) sobre el teclado virtual.</p></div>
+    </div>
+  </section>
+
+  <!-- 03 Direcciones -->
+  <section class="block">
+    <div class="section-head"><span class="num">03</span><h2>Tres direcciones</h2><span class="muted">Misma información, tres maneras de repartir la pantalla.</span></div>
+    <div class="grid g3">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">A · Workbench</h3><span class="tag rec">Recomendada</span></div>
+        <div class="thumb"><div class="t-top"><i class="a"></i><i></i><i></i><i></i></div><div class="t-body"><div class="t-term"></div><div class="t-side" style="width:30%"></div></div></div>
+        <p style="margin-top:12px">Pestañas de entorno arriba, terminal ocupando todo el centro, guía plegable a la derecha.</p>
+        <ul class="clean pros"><li>La terminal siempre es lo más grande</li><li>Las pestañas escalan a N dominios de forma natural</li><li>Reutiliza el store y los componentes actuales</li></ul>
+        <ul class="clean cons"><li>En pantallas de 1280px la guía resta ~30% de ancho (se pliega)</li></ul>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">B · Focus</h3><span class="tag">Alternativa</span></div>
+        <div class="thumb"><div class="t-top"><i class="a"></i><i></i></div><div class="t-body"><div class="t-term"><div class="t-float"></div></div></div></div>
+        <p style="margin-top:12px">Terminal a pantalla completa. La lección es un «coach» flotante sobre la parte inferior, estilo HUD.</p>
+        <ul class="clean pros"><li>Máxima inmersión</li><li>Idéntico en escritorio y móvil</li></ul>
+        <ul class="clean cons"><li>El coach tapa salida de la terminal</li><li>Poco espacio para lista de lecciones, retos y logros</li></ul>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px"><h3 style="margin:0">C · Course</h3><span class="tag">Alternativa</span></div>
+        <div class="thumb"><div class="t-top"><i class="a"></i><i></i></div><div class="t-body"><div class="t-rail"></div><div class="t-side" style="width:30%"></div><div class="t-term"></div></div></div>
+        <p style="margin-top:12px">Rail de entornos a la izquierda, temario fijo, terminal a la derecha. Estilo plataforma de cursos.</p>
+        <ul class="clean pros"><li>Temario siempre visible</li><li>Familiar para quien viene de MOOCs</li></ul>
+        <ul class="clean cons"><li>Vuelve a poner el contenido antes que la terminal</li><li>Es casi el layout actual con otro estilo</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 Dirección A en detalle -->
+  <section class="block">
+    <div class="section-head"><span class="num">04</span><h2>Dirección A · Workbench, pantalla a pantalla</h2></div>
+    <div id="screens" class="grid" style="gap:56px"></div>
+  </section>
+
+  <!-- 05 Tokens -->
+  <section class="block">
+    <div class="section-head"><span class="num">05</span><h2>Tokens</h2><span class="muted">Se trasladan 1:1 a <code>src/index.css</code> como variables HSL.</span></div>
+    <h3 style="margin-bottom:12px">Superficies (dark)</h3>
+    <div class="grid g4" id="sw-base"></div>
+    <h3 style="margin:28px 0 12px">Acentos por dominio · semánticos</h3>
+    <div class="grid g4" id="sw-accent"></div>
+    <h3 style="margin:28px 0 4px">Tipografía</h3>
+    <div>
+      <div class="type-row"><span class="lbl">UI · 14/1.5 sans</span><span style="font-size:14px">Navigate the file system. Use <code>cd</code> to move into Documents.</span></div>
+      <div class="type-row"><span class="lbl">Título lección · 17/620</span><span style="font-size:17px;font-weight:620;letter-spacing:-.01em">Navigation Basics</span></div>
+      <div class="type-row"><span class="lbl">Terminal · 14/1.6 mono</span><span style="font:14px/1.6 var(--font-mono)"><span style="color:var(--linux)">user@playground</span>:<span style="color:var(--info)">~</span>$ ls -la | grep notes</span></div>
+      <div class="type-row"><span class="lbl">Kicker · 11 mono caps</span><span class="eyebrow">Step 3 of 7</span></div>
+    </div>
+    <p class="note">Sin fuentes web: pila del sistema (<code>system-ui</code> / <code>ui-monospace</code>). Cero peticiones extra y funciona offline. Radios 4/6/10 px; espaciado en múltiplos de 4.</p>
+  </section>
+
+  <!-- 06 Plan -->
+  <section class="block">
+    <div class="section-head"><span class="num">06</span><h2>Cómo se traslada al código</h2></div>
+    <div class="card" style="padding:4px 8px">
+      <table class="map">
+        <tr><th>Archivo</th><th>Cambio</th></tr>
+        <tr><td>src/lib/environments.ts</td><td>Nuevo registro de entornos (id, nombre, acento, estado ready/soon, lecciones). Añadir Git o K8s = una entrada.</td></tr>
+        <tr><td>src/pages/Index/*</td><td>Layout a pantalla completa (<code>100dvh</code>, sin scroll de página). Se retiran Hero y la rejilla de features; su texto pasa al MOTD y a un diálogo «About».</td></tr>
+        <tr><td>components/Workbench/TopBar.tsx</td><td>Marca, pestañas de entorno (con «soon»), racha, toggle de guía, tema, GitHub.</td></tr>
+        <tr><td>components/Guide/*</td><td>Panel con pestañas Learn · Daily · Progress. Paso actual con validación en vivo, lista de lecciones compacta.</td></tr>
+        <tr><td>src/lib/lessonCheck.ts</td><td>Comparación normalizada del comando ejecutado con el esperado (espacios, comillas, barras finales). Puro y testeado.</td></tr>
+        <tr><td>store/terminalStore.ts</td><td><code>lastRun</code> (línea, éxito, cwd, n) para que la guía reaccione a cada ejecución sin acoplarse a xterm.</td></tr>
+        <tr><td>Terminal/TmuxTerminal.tsx</td><td>Tema xterm desde tokens + acento del entorno. Barra tmux sobria. Fila de teclas en pantallas táctiles.</td></tr>
+        <tr><td>src/index.css</td><td>Tokens nuevos; <code>[data-env]</code> fija <code>--accent</code> por dominio. Fuera <code>.docker-theme</code> duplicado.</td></tr>
+      </table>
+    </div>
+    <p class="note">Fuera de este rediseño, ya previsto en <code>docs/PRODUCT-PLAN.md</code>: validación por <em>estado</em> del VFS (§1.1), rutas por lección (Fase 2) y paleta de comandos.</p>
+  </section>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ */
+/* Piezas reutilizables                                                */
+/* ------------------------------------------------------------------ */
+const ENVS = [
+  { id: "linux", name: "Linux", c: "var(--linux)" },
+  { id: "docker", name: "Docker", c: "var(--docker)" },
+  { id: "git", name: "Git", c: "var(--git)", soon: true },
+  { id: "k8s", name: "Kubernetes", c: "var(--k8s)", soon: true },
+];
+
+const topbar = (env, { guide = true, streak = 3 } = {}) => `
+  <div class="topbar">
+    <div class="brand"><span class="glyph">&gt;_</span>terminal<span class="dim">-playground</span></div>
+    <div class="envs">
+      ${ENVS.map(e => `<div class="env ${e.id === env ? "active" : ""} ${e.soon ? "soon" : ""}" style="--c:${e.c}">
+        <span class="dot"></span>${e.name}${e.soon ? `<span class="soon-pill">soon</span>` : ""}</div>`).join("")}
+    </div>
+    <div class="spacer"></div>
+    <div class="tb-actions">
+      ${streak ? `<span class="streak">🔥 ${streak}</span>` : ""}
+      <span class="btn ${guide ? "on" : ""}">▤ Guide <kbd>Alt G</kbd></span>
+      <span class="btn icon">◐</span>
+      <span class="btn icon">?</span>
+      <span class="btn icon">⌥</span>
+    </div>
+  </div>`;
+
+const tmux = (label, cwd) => `
+  <div class="tmux"><span class="sess">${label}</span><span class="win active">0:bash*</span>
+  <span class="right"><span>${cwd}</span><span>14:32</span></span></div>`;
+
+const term = (html, extra = "") => `<div class="term">${html}${extra}</div>`;
+
+const P = (cwd = "~", user = "user@playground") =>
+  `<span class="p">${user}</span>:<span class="path">${cwd}</span>$ `;
+
+const motd = `
+<span class="dim">Terminal Playground — Linux sandbox. Nothing you do here can break anything.</span>
+<span class="dim">Type <span class="p">help</span> for commands · <span class="p">Ctrl+B %</span> splits the pane · progress saves in this browser.</span>
+`;
+
+const LINUX_LIST = [["01","Navigation Basics"],["02","File Operations",6],["03","File Content Management",6],["04","Text Processing",6],["05","System Information",5]];
+const DOCKER_LIST = [["01","Docker Basics",3],["02","Working with Images",5],["03","Running Containers"],["04","Container Management",6],["05","Logs and Inspection",4]];
+const guide = ({ step = 2, total = 7, state = "wait", tab = "learn", env = "linux" } = {}) => {
+  const d = env === "docker" ? {
+    crumb: "Docker · Lesson 3", title: "Running Containers", desc: "Start containers in the background and publish ports.",
+    goal: "List the containers that are running right now.", cmd: "docker ps",
+    why: "<b>docker ps</b> — running containers only. Add <code>-a</code> to include stopped ones.",
+    okMsg: "Nice — one container running: web.", list: DOCKER_LIST, cur: "03", count: "3/12",
+  } : {
+    crumb: "Linux · Lesson 1", title: "Navigation Basics", desc: "Find out where you are and move around the file system.",
+    goal: "Move into the <b>Documents</b> directory.", cmd: "cd Documents",
+    why: "<b>cd</b> — change directory. It prints nothing when it works; check with <code>pwd</code>.",
+    okMsg: "Nice — you're in /home/user/Documents. Next step in a moment…", list: LINUX_LIST, cur: "01", count: "1/10",
+  };
+  const steps = Array.from({ length: total }, (_, i) =>
+    `<i class="${i < step ? "done" : i === step ? "now" : ""}"></i>`).join("");
+  const isOk = state === "ok";
+  return `
+  <aside class="guide">
+    <div class="guide-tabs">
+      <div class="gtab ${tab === "learn" ? "active" : ""}">Learn <span class="count">${d.count}</span></div>
+      <div class="gtab ${tab === "daily" ? "active" : ""}">Daily</div>
+      <div class="gtab ${tab === "progress" ? "active" : ""}">Progress <span class="count">4/9</span></div>
+    </div>
+    <div class="guide-body">
+      <div class="lesson-head">
+        <div class="crumb">${d.crumb}</div>
+        <h4>${d.title}</h4>
+        <p>${d.desc}</p>
+      </div>
+      <div class="steps">${steps}</div>
+      <div class="step-card ${isOk ? "done" : ""}">
+        <div class="step-kicker"><span>Step ${step + 1} of ${total}</span><span>${isOk ? "✓ done" : "your turn"}</span></div>
+        <div class="goal">${d.goal}</div>
+        <div class="cmd"><span class="p">$</span><span class="typed">${d.cmd}</span><span class="copy">type it ↵</span></div>
+        <div class="status ${isOk ? "ok" : ""}"><span class="pulse"></span>${isOk
+          ? d.okMsg
+          : "Waiting for you to run it in the terminal"}</div>
+      </div>
+      <div class="why">${d.why}</div>
+      <div class="row"><span class="btn ghost">← Back</span><span class="spacer"></span><span class="btn">Skip step</span></div>
+      <div class="lesson-list">
+        ${d.list.map(([n, t, c]) => `<div class="li ${n === d.cur ? "cur" : n < d.cur ? "done" : ""}"><span class="n">${n < d.cur ? "✓" : n}</span>${t}<span class="meta">${n === d.cur ? step + "/" + total : c}</span></div>`).join("")}
+      </div>
+    </div>
+  </aside>`;
+};
+
+const desktop = (env, { mainHtml, guideHtml = "", overlay = "", cls = "", guideOn = true }) => `
+  <div class="app ${cls}" style="--accent:var(--${env})">
+    ${topbar(env, { guide: guideOn })}
+    <div class="main" style="position:relative">
+      <div class="term-col">${mainHtml}</div>
+      ${guideHtml}
+      ${overlay}
+    </div>
+  </div>`;
+
+const frame = (w, h, s, inner) =>
+  `<div class="frame" style="--w:${w};--h:${h};--s:${s}"><div class="screen">${inner}</div></div>`;
+
+/* ------------------------------------------------------------------ */
+/* Pantallas                                                           */
+/* ------------------------------------------------------------------ */
+const screens = [];
+
+// 1 · Primera visita
+screens.push({
+  title: "1 · Primera visita",
+  meta: "1440 × 900 · dark",
+  html: frame(1440, 900, 0.94, desktop("linux", {
+    guideOn: false,
+    mainHtml: term(`<pre style="margin:0;font:inherit;white-space:pre-wrap">${motd}
+${P()}<span class="cursor"></span></pre>`,
+      `<div class="hint-chip">New here? Type <code>ls</code> and press <kbd>Enter</kbd> · or open the <b style="color:var(--text)">Guide</b></div>`) +
+      tmux("linux", "~"),
+  })),
+  notes: [
+    "La terminal ocupa todo el viewport y tiene el foco al cargar. Sin hero, sin scroll.",
+    "El chip de pista desaparece con la primera tecla. La guía arranca plegada en la primera visita y abierta en las siguientes.",
+    "El texto de marketing pasa al MOTD (dos líneas) y a «?» (About).",
+  ],
+});
+
+// 2 · Lección en curso
+screens.push({
+  title: "2 · Lección en curso (esperando)",
+  meta: "1440 × 900 · guía abierta",
+  html: frame(1440, 900, 0.94, desktop("linux", {
+    mainHtml: term(`<pre style="margin:0;font:inherit;white-space:pre-wrap">${P()}pwd
+/home/user
+${P()}ls
+<span class="dir">Documents</span>  <span class="dir">Downloads</span>  <span class="dir">projects</span>  notes.txt  readme.md
+${P()}cd Doc<span class="cursor"></span></pre>`) + tmux("linux", "~"),
+    guideHtml: guide({ step: 2, state: "wait" }),
+  })),
+  notes: [
+    "El paso muestra objetivo + comando, pero no lo escribe: hay que teclearlo.",
+    "La barra segmentada sustituye a «Command 3 of 7» y al botón Next.",
+    "«Skip step» existe para no bloquear, pero el paso queda marcado como saltado (no cuenta como hecho).",
+  ],
+});
+
+// 3 · Paso validado + logro
+screens.push({
+  title: "3 · Paso validado + logro desbloqueado",
+  meta: "1440 × 900",
+  html: frame(1440, 900, 0.94, desktop("linux", {
+    mainHtml: term(`<pre style="margin:0;font:inherit;white-space:pre-wrap">${P()}pwd
+/home/user
+${P()}ls
+<span class="dir">Documents</span>  <span class="dir">Downloads</span>  <span class="dir">projects</span>  notes.txt  readme.md
+${P()}cd Documents
+${P("~/Documents")}<span class="cursor"></span></pre>`) + tmux("linux", "~/Documents"),
+    guideHtml: guide({ step: 3, state: "ok" }),
+    overlay: `<div class="toast"><span class="emoji">🧭</span><div><b>Achievement unlocked · Explorer</b><span>You visited 3 different directories.</span></div></div>`,
+  })),
+  notes: [
+    "Al ejecutar el comando correcto (con éxito), el paso se pone en verde y avanza solo tras ~1 s.",
+    "Los logros siguen saliendo como toast (sonner), ahora abajo a la derecha, lejos del prompt.",
+  ],
+});
+
+// 4 · Cambio de entorno
+screens.push({
+  title: "4 · Cambio de entorno (Docker) · Git y Kubernetes «soon»",
+  meta: "1440 × 900",
+  html: frame(1440, 900, 0.94, desktop("docker", {
+    mainHtml: term(`<pre style="margin:0;font:inherit;white-space:pre-wrap"><span class="dim">Docker sandbox — a simulated daemon. Pull, run and break containers freely.</span>
+
+${P("~", "user@docker")}docker run -d --name web -p 8080:80 nginx
+<span class="dim">Unable to find image 'nginx:latest' locally</span>
+latest: Pulling from library/nginx
+<span class="ok">Status: Downloaded newer image for nginx:latest</span>
+3f9a1c2b7e4d
+${P("~", "user@docker")}docker ps
+CONTAINER ID   IMAGE   COMMAND                  STATUS         PORTS                  NAMES
+3f9a1c2b7e4d   nginx   "nginx -g 'daemon of…"   Up 2 seconds   0.0.0.0:8080->80/tcp   web
+${P("~", "user@docker")}<span class="cursor"></span></pre>`) + tmux("docker", "2 running"),
+    guideHtml: guide({ step: 1, state: "wait", env: "docker" }),
+    overlay: `<div class="popover">
+      ${ENVS.map(e => `<div class="item ${e.id === "docker" ? "active" : ""} ${e.soon ? "soon" : ""}" style="--c:${e.c}">
+        <span class="ico">${e.name[0]}</span>
+        <div><b>${e.name}</b><span>${{
+          linux: "Shell, files, pipes, processes · 10 lessons",
+          docker: "Images, containers, volumes, networks · 12 lessons",
+          git: "Commits, branches, merges, remotes",
+          k8s: "Pods, deployments, services with kubectl",
+        }[e.id]}</span></div>
+        <span class="meta">${e.soon ? "soon" : e.id === "linux" ? "4/10" : "2/12"}</span></div>`).join("")}
+      <div class="sep"></div>
+      <div class="foot">Each environment keeps its own files, history and progress.</div>
+    </div>`,
+  })),
+  notes: [
+    "Cada entorno es una pestaña con su punto de color; el acento recolorea cursor, prompt, sesión tmux y botones.",
+    "Los entornos «soon» se ven pero no se abren: comunican la hoja de ruta sin prometer fechas.",
+    "El popover (clic en la marca o en el entorno activo en pantallas estrechas) da contexto: qué se aprende y progreso.",
+  ],
+});
+
+// 5 · Móvil
+const mobile = (light = false) => `
+  <div class="app ${light ? "light" : ""}" style="--accent:var(--linux)">
+    <div class="m-top">
+      <div class="brand"><span class="glyph">&gt;_</span></div>
+      <span class="m-env"><span class="dot"></span>Linux ▾</span>
+      <span class="spacer"></span>
+      <span class="streak">🔥 3</span>
+      <span class="btn icon">▤</span>
+    </div>
+    <div class="m-term"><pre style="margin:0;font:inherit;white-space:pre-wrap"><span class="dim">Linux sandbox — break anything.</span>
+<span class="p">user</span>:<span class="dir">~</span>$ ls
+<span class="dir">Documents</span>  <span class="dir">Downloads</span>
+<span class="dir">projects</span>   notes.txt
+<span class="p">user</span>:<span class="dir">~</span>$ cd Doc<span class="cursor"></span></pre></div>
+    <div class="m-coach">
+      <div class="k"><span>Lesson 1 · step 3/7</span><span>▴ open</span></div>
+      <div class="g">Move into the <b>Documents</b> directory: <code style="color:var(--accent)">cd Documents</code></div>
+    </div>
+    <div class="keys">
+      <span class="mod">Tab</span><span class="mod">^C</span><span>↑</span><span>↓</span><span>|</span><span>&gt;</span><span>-</span><span>/</span>
+    </div>
+    <div class="kbd-fake">teclado del sistema</div>
+  </div>`;
+
+screens.push({
+  title: "5 · Móvil — dark y light",
+  meta: "390 × 844",
+  html: `<div class="row" style="gap:28px;align-items:flex-start">
+    ${frame(390, 844, 0.72, mobile(false))}
+    ${frame(390, 844, 0.72, mobile(true))}
+    <div class="note" style="max-width:380px;margin-top:0">
+      <ol>
+        <li>Terminal a pantalla completa; la guía colapsa a un «coach» de una línea con el paso actual. Tocarlo abre la guía completa como hoja inferior.</li>
+        <li>Fila de teclas que el teclado virtual no tiene: <code>Tab</code> (autocompletar), <code>^C</code>, historial <code>↑ ↓</code> y los símbolos más usados en shell.</li>
+        <li>Se elimina <code>user-scalable=no</code> del viewport: bloquear el zoom es un problema de accesibilidad.</li>
+      </ol>
+    </div>
+  </div>`,
+});
+
+// 6 · Light desktop
+screens.push({
+  title: "6 · Tema claro",
+  meta: "1440 × 900 · light",
+  html: frame(1440, 900, 0.94, desktop("linux", {
+    cls: "light",
+    mainHtml: term(`<pre style="margin:0;font:inherit;white-space:pre-wrap">${motd}
+${P()}ls -l
+-rw-r--r-- 1 user user  128 Dec 16 14:20 notes.txt
+drwxr-xr-x 2 user user 4096 Dec 16 14:20 <span class="dir">projects</span>
+${P()}<span class="cursor"></span></pre>`) + tmux("linux", "~"),
+    guideHtml: guide({ step: 2, state: "wait" }),
+  })),
+  notes: ["Mismos componentes, solo cambian los tokens. El acento verde se oscurece para mantener contraste AA sobre blanco."],
+});
+
+document.getElementById("screens").innerHTML = screens.map(s => `
+  <div class="artboard-wrap">
+    <div class="artboard-label"><b>${s.title}</b><span>${s.meta}</span></div>
+    ${s.html}
+    ${s.notes ? `<div class="note"><ol>${s.notes.map(n => `<li>${n}</li>`).join("")}</ol></div>` : ""}
+  </div>`).join("");
+
+/* Swatches */
+const sw = (name, varName, hex) => `
+  <div class="swatch"><div class="chip" style="background:var(${varName})"></div>
+  <div class="meta"><b>${name}</b><span>${varName} · ${hex}</span></div></div>`;
+document.getElementById("sw-base").innerHTML = [
+  sw("Background", "--bg", "#0e1014"),
+  sw("Surface", "--surface", "#14171c"),
+  sw("Surface raised", "--surface-2", "#1a1e25"),
+  sw("Terminal", "--term-bg", "#0a0c10"),
+  sw("Border", "--border", "#262b34"),
+  sw("Text", "--text", "#e7e9ee"),
+  sw("Text muted", "--text-muted", "#9098a6"),
+  sw("Text faint", "--text-faint", "#5f6775"),
+].join("");
+document.getElementById("sw-accent").innerHTML = [
+  sw("Linux", "--linux", "#3ddc84"),
+  sw("Docker", "--docker", "#4ea1ff"),
+  sw("Git (soon)", "--git", "#f26b3a"),
+  sw("Kubernetes (soon)", "--k8s", "#9b87ff"),
+  sw("Success", "--success", "#3ddc84"),
+  sw("Warning", "--warning", "#f2c14e"),
+  sw("Error", "--error", "#ff6b6b"),
+  sw("Info / dirs", "--info", "#59c2ff"),
+].join("");
+</script>
+</body>
+</html>
