@@ -56,29 +56,32 @@ commands/
 ```
 
 ### components/
-UI desacoplada de la lógica de negocio.
+UI desacoplada de la lógica de negocio. Referencia visual: `design/redesign/index.html`.
 
 ```
 components/
+├── Workbench/
+│   ├── TopBar.tsx           # Marca, pestañas de entorno (soon incl.), racha, guía, tema ⚠️ CORE
+│   ├── AboutDialog.tsx      # Propuesta de valor + atajos de teclado
+│   └── FirstRunHint.tsx     # Chip "type ls" de primera visita
+├── Guide/
+│   ├── GuidePanel.tsx       # Pestañas Learn · Daily · Progress ⚠️ CORE
+│   ├── LearnTab.tsx         # Paso actual con validación en vivo + lista de lecciones
+│   ├── DailyTab.tsx         # Reto diario, validado al ejecutar sus comandos
+│   ├── ProgressTab.tsx      # Lecciones por entorno, estadísticas, logros
+│   └── MobileCoach.tsx      # Guía plegada en una línea (pantallas estrechas)
 ├── Terminal/
-│   ├── TerminalBase.tsx     # Componente base reutilizable 🚧 IN_PROGRESS
-│   ├── LinuxTerminal.tsx    # Terminal específica Linux ⚠️ CORE
-│   └── DockerTerminal.tsx   # Terminal específica Docker ⚠️ CORE
-├── Tutorial/
-│   ├── TutorialBase/        # Componentes base de tutoriales 🔒 STABLE
-│   │   ├── TutorialPanel.tsx
-│   │   ├── LessonCard.tsx
-│   │   ├── CommandHint.tsx
-│   │   └── ProgressBar.tsx
-│   ├── LinuxTutorial.tsx    # Tutorial específico Linux 🔒 STABLE
-│   └── DockerTutorial.tsx   # Tutorial específico Docker 🔒 STABLE
-├── ui/                      # Componentes Shadcn/ui (49 archivos) 🔒 STABLE
-│   ├── button.tsx
-│   ├── card.tsx
-│   ├── dialog.tsx
-│   ├── toast.tsx
-│   └── ...
-└── ModeSelector.tsx         # Selector Linux/Docker 🔒 STABLE
+│   ├── TerminalBase.tsx     # Marco mínimo de la terminal
+│   ├── TmuxTerminal.tsx     # xterm.js + paneles tmux + barra de estado ⚠️ CORE
+│   ├── xtermTheme.ts        # Paleta xterm (espejo de los tokens de index.css)
+│   ├── KeyBar.tsx           # Fila de teclas en pantallas táctiles
+│   ├── EditorOverlay.tsx    # vim/nano
+│   ├── types.ts             # Props comunes de las terminales de entorno
+│   ├── LinuxTerminal.tsx    # Terminal Linux ⚠️ CORE
+│   └── DockerTerminal.tsx   # Terminal Docker ⚠️ CORE
+├── Gamification/
+│   └── AchievementToaster.tsx # Toasts de logros
+└── ui/                      # Componentes Shadcn/ui 🔒 STABLE
 ```
 
 ### pages/
@@ -87,12 +90,7 @@ Páginas de la aplicación (SPA con React Router).
 ```
 pages/
 ├── Index/
-│   ├── Index.tsx            # Página principal ⚠️ CORE
-│   ├── Header.tsx           # Navegación y modo 🔒 STABLE
-│   ├── HeroSection.tsx      # Sección introductoria 🔒 STABLE
-│   ├── MainInterface.tsx    # Layout terminal + tutorial 🔒 STABLE
-│   ├── FooterSection.tsx    # Pie de página 🔒 STABLE
-│   └── features.ts          # Definición de características 🔒 STABLE
+│   └── Index.tsx            # Workbench: terminal a pantalla completa + guía ⚠️ CORE
 └── NotFound.tsx             # Página 404 🔒 STABLE
 ```
 
@@ -140,17 +138,20 @@ Custom hooks React.
 
 ```
 hooks/
-├── useAchievements.ts       # Lógica de desbloqueo de logros 🔒 STABLE
-├── useFileSystem.ts         # Filesystem virtual Linux 🔒 STABLE
-├── useDockerFileSystem.ts   # Filesystem/containers Docker 🔒 STABLE
+├── useLessonRunner.ts       # Lección/paso actual y validación de cada ejecución ⚠️ CORE
+├── useAchievements.ts       # Vista de logros sobre el store
+├── useChallenges.ts         # Vista del reto diario sobre el store
+├── useMediaQuery.ts         # Media query reactiva
 └── [otros...]
 ```
 
 ### lib/
-Utilidades y configuración.
+Motor y lógica pura (sin React).
 
 ```
 lib/
+├── environments.ts          # Registro de entornos (Linux, Docker, Git/K8s soon) y acentos ⚠️ CORE
+├── lessonCheck.ts           # ¿El comando ejecutado es el que pide el paso? (vía el parser)
 ├── utils.ts                 # Funciones utilitarias (cn, etc.) 🔒 STABLE
 └── [otros...]
 ```

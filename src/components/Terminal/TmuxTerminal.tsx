@@ -6,6 +6,8 @@ import { ReplSession, EditorRequest } from "@/lib/repl";
 import { ReadlineShell } from "@/lib/ReadlineShell";
 import { EditorOverlay } from "./EditorOverlay";
 import { useTerminalStore } from "@/store/terminalStore";
+import { xtermTheme as buildXtermTheme } from "./xtermTheme";
+import { KeyBar } from "./KeyBar";
 
 // ---- Pane layout tree -----------------------------------------------------
 
@@ -54,10 +56,12 @@ interface TmuxTerminalProps {
   serialize: () => string;
   /** localStorage key under which the engine state is persisted. */
   storageKey: string;
-  /** Accent colour for the status bar / active pane border. */
-  accent?: "green" | "cyan";
-  /** Label shown in the status bar (e.g. "playground", "docker"). */
+  /** Accent colour (hex) of the environment: cursor, session tag, active pane. */
+  accentHex: string;
+  /** Label shown in the status bar (e.g. "linux", "docker"). */
   label?: string;
+  /** Called on every key the user sends to a pane (first-visit hint uses it). */
+  onInput?: () => void;
 }
 
 export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
@@ -65,8 +69,9 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   createSession,
   serialize,
   storageKey,
-  accent = "green",
+  accentHex,
   label = "playground",
+  onInput,
 }) => {
   const runtimes = useRef<Map<string, PaneRuntime>>(new Map());
   const prefixMode = useRef(false);
@@ -76,12 +81,14 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     onUpdate: () => void;
     onCommand: (line: string, success: boolean, cwd?: string) => void;
     onPrefixKey: (paneId: string, e: KeyboardEvent) => boolean;
+    onInput: () => void;
   }>({
     onEditor: () => {},
     onExit: () => {},
     onUpdate: () => {},
     onCommand: () => {},
     onPrefixKey: () => true,
+    onInput: () => {},
   });
 
   const themeRef = useRef(themeMode);
@@ -96,6 +103,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
 
   const { commandToExecute, clearCommand } = useTerminalStore();
   const recordCommand = useTerminalStore((s) => s.recordCommand);
+  const noteRun = useTerminalStore((s) => s.noteRun);
 
   // ---- Persistence --------------------------------------------------------
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -112,20 +120,25 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
 
   // ---- Pane runtime creation ---------------------------------------------
   const xtermTheme = useMemo(
-    () =>
-      themeMode === "light"
-        ? { background: "#f5f7fa", foreground: "#1b2430", cursor: "#1b7f3b", selectionBackground: "#bcd9ff" }
-        : { background: "#0b1020", foreground: "#d6f5d6", cursor: "#43e07f", selectionBackground: "#1f4d2e" },
-    [themeMode]
+    () => buildXtermTheme(themeMode, accentHex),
+    [themeMode, accentHex]
   );
+
+  // Panes outlive theme changes: repaint the ones that already exist.
+  useEffect(() => {
+    runtimes.current.forEach((r) => {
+      r.term.options.theme = xtermTheme;
+    });
+  }, [xtermTheme]);
 
   const createPane = useCallback((): string => {
     const id = nextId("p");
     const term = new Terminal({
       convertEol: true,
       cursorBlink: true,
-      fontFamily: '"Fira Code", "Cascadia Code", Menlo, Consolas, monospace',
-      fontSize: 13,
+      fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace',
+      fontSize: window.innerWidth < 640 ? 13 : 14,
+      lineHeight: 1.2,
       theme: xtermTheme,
       scrollback: 2000,
     });
@@ -140,6 +153,8 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       onCommand: (line, success, cwd) =>
         handlersRef.current.onCommand(line, success, cwd),
     });
+
+    term.onData(() => handlersRef.current.onInput());
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
@@ -319,7 +334,11 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     persist();
     setStatusTick((t) => t + 1);
   };
-  handlersRef.current.onCommand = recordCommand;
+  handlersRef.current.onCommand = (line, success, cwd) => {
+    recordCommand(line, success, cwd);
+    noteRun(line, success, cwd);
+  };
+  handlersRef.current.onInput = () => onInput?.();
 
   const closeEditor = useCallback(
     (result: { saved: boolean; content: string }) => {
@@ -355,22 +374,8 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const activeWindow = windows.find((w) => w.id === activeWindowId);
   const activeStatus = runtimes.current.get(activePaneId)?.session.getStatus() ?? "";
 
-  const accentCls =
-    accent === "cyan"
-      ? {
-          bar: "bg-cyan-700",
-          tag: "bg-cyan-900 text-cyan-100",
-          activeBtn: "bg-black text-cyan-300",
-          hover: "hover:bg-cyan-600",
-          border: "border-cyan-400",
-        }
-      : {
-          bar: "bg-green-700",
-          tag: "bg-green-900 text-green-100",
-          activeBtn: "bg-black text-green-300",
-          hover: "hover:bg-green-600",
-          border: "border-green-500",
-        };
+  // Only mark the active pane when there is more than one to tell apart.
+  const multiPane = activeWindow ? collectLeaves(activeWindow.root).length > 1 : false;
 
   const renderNode = (node: PaneNode): React.ReactNode => {
     if (node.kind === "pane") {
@@ -378,8 +383,8 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         <PaneView
           key={node.id}
           paneId={node.id}
-          active={node.id === activePaneId}
-          activeBorder={accentCls.border}
+          active={multiPane && node.id === activePaneId}
+          focused={node.id === activePaneId}
           runtimes={runtimes}
           onFocus={focusPane}
         />
@@ -396,9 +401,14 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     );
   };
 
+  const sendKeys = (data: string) => {
+    const rt = runtimes.current.get(activePaneId);
+    rt?.term.input(data, true);
+  };
+
   return (
-    <div className="relative flex flex-col h-full min-h-0 bg-[#0b1020]">
-      <div className="flex flex-1 min-h-0 p-[2px] gap-[2px]">
+    <div className="relative flex flex-col h-full min-h-0 bg-terminal">
+      <div className="flex flex-1 min-h-0 p-2 pr-1 gap-[3px]">
         {activeWindow ? renderNode(activeWindow.root) : null}
       </div>
 
@@ -406,24 +416,32 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       {editor && <EditorOverlay request={editor.req} onClose={closeEditor} />}
 
       {/* tmux-style status bar */}
-      <div className={`flex items-center justify-between px-2 py-[2px] text-xs font-mono ${accentCls.bar} text-black select-none`}>
-        <span className="flex gap-2">
-          <span className={`${accentCls.tag} px-1 rounded-sm`}>[{label}]</span>
+      <div className="flex items-center justify-between gap-3 h-6 px-2 text-xs font-mono bg-secondary text-muted-foreground border-t select-none">
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="bg-primary text-primary-foreground font-semibold px-1.5 rounded-sm">
+            {label}
+          </span>
           {windows.map((w, i) => (
             <button
               key={w.id}
               onClick={() => selectWindow(i)}
-              className={`px-1 ${w.id === activeWindowId ? accentCls.activeBtn : accentCls.hover}`}
+              className={`px-1 rounded-sm transition-colors ${
+                w.id === activeWindowId
+                  ? "text-foreground"
+                  : "hover:text-foreground"
+              }`}
             >
               {i}:bash{w.id === activeWindowId ? "*" : ""}
             </button>
           ))}
         </span>
-        <span className="flex gap-3" data-tick={statusTick}>
-          <span className="hidden sm:inline">{activeStatus}</span>
+        <span className="flex gap-3 truncate" data-tick={statusTick}>
+          <span className="hidden sm:inline truncate">{activeStatus}</span>
           <span>{clock.toString().split(" ")[4]?.slice(0, 5)}</span>
         </span>
       </div>
+
+      <KeyBar onKey={sendKeys} />
     </div>
   );
 };
@@ -432,13 +450,15 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
 
 interface PaneViewProps {
   paneId: string;
+  /** Draw the active-pane marker (only when the window is split). */
   active: boolean;
-  activeBorder: string;
+  /** The pane that receives keys; focusTerminal() looks for it. */
+  focused: boolean;
   runtimes: React.MutableRefObject<Map<string, PaneRuntime>>;
   onFocus: (id: string) => void;
 }
 
-const PaneView: React.FC<PaneViewProps> = ({ paneId, active, activeBorder, runtimes, onFocus }) => {
+const PaneView: React.FC<PaneViewProps> = ({ paneId, active, focused, runtimes, onFocus }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -458,6 +478,11 @@ const PaneView: React.FC<PaneViewProps> = ({ paneId, active, activeBorder, runti
         if (!rt.started) {
           rt.started = true;
           rt.shell.start();
+          // Take the keyboard on load, unless a dialog (the first-visit
+          // welcome) already has it: stealing focus would send its keys here.
+          if (!document.querySelector('[role="dialog"][data-state="open"]')) {
+            rt.term.focus();
+          }
         }
       });
     } else if (rt.term.element.parentElement !== el) {
@@ -488,8 +513,9 @@ const PaneView: React.FC<PaneViewProps> = ({ paneId, active, activeBorder, runti
   return (
     <div
       onMouseDown={() => onFocus(paneId)}
-      className={`flex-1 min-h-0 min-w-0 overflow-hidden rounded-sm border ${
-        active ? activeBorder : "border-transparent"
+      data-pane-focused={focused || undefined}
+      className={`flex-1 min-h-0 min-w-0 overflow-hidden rounded-sm pl-1 border-l-2 ${
+        active ? "border-primary/60" : "border-transparent"
       }`}
     >
       <div ref={containerRef} className="w-full h-full" />

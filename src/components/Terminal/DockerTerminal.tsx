@@ -1,17 +1,17 @@
 import React, { useCallback, useRef } from "react";
 import { TerminalBase } from "./TerminalBase";
-import { Container } from "lucide-react";
 import { TmuxTerminal } from "./TmuxTerminal";
 import { DockerEngine } from "@/lib/DockerEngine";
 import { DockerSession } from "@/lib/DockerSession";
+import type { EnvironmentTerminalProps } from "./types";
 
 const STORAGE_KEY = "docker-engine-v1";
 
-interface DockerTerminalProps {
-  themeMode?: "light" | "dark";
-}
-
-export const DockerTerminal: React.FC<DockerTerminalProps> = ({ themeMode = "dark" }) => {
+export const DockerTerminal: React.FC<EnvironmentTerminalProps> = ({
+  themeMode,
+  accentHex,
+  onInput,
+}) => {
   // One Docker daemon state shared by every pane; persisted to localStorage.
   const engineRef = useRef<DockerEngine>();
   if (!engineRef.current) {
@@ -23,20 +23,15 @@ export const DockerTerminal: React.FC<DockerTerminalProps> = ({ themeMode = "dar
   const serialize = useCallback(() => engineRef.current!.serialize(), []);
 
   return (
-    <TerminalBase
-      title="Docker Terminal — tmux"
-      icon={<Container className="w-4 h-4" />}
-      theme="docker"
-      themeMode={themeMode}
-      noPadding
-    >
+    <TerminalBase label="Docker terminal">
       <TmuxTerminal
         themeMode={themeMode}
         createSession={createSession}
         serialize={serialize}
         storageKey={STORAGE_KEY}
-        accent="cyan"
+        accentHex={accentHex}
         label="docker"
+        onInput={onInput}
       />
     </TerminalBase>
   );

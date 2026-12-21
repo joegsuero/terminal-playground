@@ -96,9 +96,12 @@ export class DockerSession implements ReplSession {
 
   welcome(): string {
     return (
-      ANSI.brightCyan + "Welcome to Docker Terminal Playground" + ANSI.reset + "\r\n" +
-      ANSI.dim + "Type \"docker --help\". Multiplexing: Ctrl+B then % (vsplit), \" (hsplit), arrows, c, x." +
-      ANSI.reset + "\r\n\r\n"
+      ANSI.bold + "Docker sandbox" + ANSI.reset +
+      ANSI.dim + " — a simulated daemon. Pull, run and break containers freely." + ANSI.reset + "\r\n" +
+      ANSI.dim + "Type " + ANSI.reset + ANSI.brightCyan + "docker --help" + ANSI.reset +
+      ANSI.dim + " for commands · " + ANSI.reset + ANSI.brightCyan + "Ctrl+B %" + ANSI.reset +
+      ANSI.dim + " splits the pane." + ANSI.reset +
+      "\r\n\r\n"
     );
   }
 

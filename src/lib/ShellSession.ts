@@ -488,13 +488,11 @@ export class ShellSession implements ReplSession {
 
   welcome(): string {
     return (
-      ANSI.brightGreen +
-      "Welcome to Linux Terminal Playground" +
-      ANSI.reset +
-      "\r\n" +
-      ANSI.dim +
-      'Type "help". Multiplexing: Ctrl+B then % (vsplit), " (hsplit), arrows, c, x.' +
-      ANSI.reset +
+      ANSI.bold + "Linux sandbox" + ANSI.reset +
+      ANSI.dim + " — nothing you do here can break anything." + ANSI.reset + "\r\n" +
+      ANSI.dim + "Type " + ANSI.reset + ANSI.brightGreen + "help" + ANSI.reset +
+      ANSI.dim + " for commands · " + ANSI.reset + ANSI.brightGreen + "Ctrl+B %" + ANSI.reset +
+      ANSI.dim + " splits the pane · your files are saved in this browser." + ANSI.reset +
       "\r\n\r\n"
     );
   }

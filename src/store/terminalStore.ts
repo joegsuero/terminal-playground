@@ -30,6 +30,18 @@ interface TerminalState {
   completedChallenges: string[];
   streak: number;
   lastVisit: string;
+  /**
+   * The last command line run in any pane, so the guide can validate lesson
+   * steps without reaching into xterm. `seq` increases on every run; consumers
+   * compare it with the value they saw on mount. Not persisted.
+   */
+  lastRun: LastRun | null;
+  /** Where the learner is in each environment's lessons, to resume on reload. */
+  lessonCursor: Record<string, LessonCursor>;
+  /** Whether the guide panel is open (desktop). Null until the user decides. */
+  guideOpen: boolean | null;
+  /** The first-visit welcome has been shown and closed. */
+  introSeen: boolean;
   setCommandToExecute: (command: string) => void;
   clearCommand: () => void;
   addLinuxHistory: (line: TerminalLine) => void;
@@ -44,6 +56,24 @@ interface TerminalState {
   completeChallenge: (day?: string) => void;
   acknowledgeAchievements: () => void;
   updateStreak: () => void;
+  noteRun: (line: string, success: boolean, cwd?: string) => void;
+  setLessonCursor: (env: string, cursor: LessonCursor) => void;
+  setGuideOpen: (open: boolean) => void;
+  setIntroSeen: () => void;
+}
+
+export interface LastRun {
+  line: string;
+  success: boolean;
+  cwd?: string;
+  seq: number;
+}
+
+export interface LessonCursor {
+  lesson: number;
+  step: number;
+  /** Steps of this lesson already validated (not skipped). */
+  done: number[];
 }
 
 const gamificationDefaults = {
@@ -65,6 +95,10 @@ export const useTerminalStore = create<TerminalState>()(
       linuxProgress: [],
       dockerProgress: [],
       ...gamificationDefaults,
+      lastRun: null,
+      lessonCursor: {},
+      guideOpen: null,
+      introSeen: false,
       setCommandToExecute: (command) => set({ commandToExecute: command }),
       clearCommand: () => set({ commandToExecute: "" }),
       addLinuxHistory: (line) =>
@@ -93,6 +127,7 @@ export const useTerminalStore = create<TerminalState>()(
           dockerProgress: [],
           ...gamificationDefaults,
           stats: emptyStats(),
+          lessonCursor: {},
         }),
       recordCommand: (line, success, cwd) =>
         set((state) => {
@@ -134,10 +169,20 @@ export const useTerminalStore = create<TerminalState>()(
             lastVisit: today,
           };
         }),
+      noteRun: (line, success, cwd) =>
+        set((state) => ({
+          lastRun: { line, success, cwd, seq: (state.lastRun?.seq ?? 0) + 1 },
+        })),
+      setLessonCursor: (env, cursor) =>
+        set((state) => ({ lessonCursor: { ...state.lessonCursor, [env]: cursor } })),
+      setGuideOpen: (open) => set({ guideOpen: open }),
+      setIntroSeen: () => set({ introSeen: true }),
     }),
     {
       name: "terminal-storage",
       version: 1,
+      // lastRun is a live event, not progress: never restore a stale one.
+      partialize: ({ lastRun: _lastRun, commandToExecute: _cmd, ...rest }) => rest,
       // Wrapped rather than passed by name: the config object is built while
       // migrateTerminalState is still in its temporal dead zone below.
       migrate: (persisted, version) => migrateTerminalState(persisted, version),

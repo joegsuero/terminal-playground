@@ -1,18 +1,16 @@
 import React, { useCallback, useRef } from "react";
 import { TerminalBase } from "./TerminalBase";
-import { Terminal } from "lucide-react";
 import { TmuxTerminal } from "./TmuxTerminal";
 import { VirtualFileSystem } from "@/lib/vfs";
 import { ShellSession } from "@/lib/ShellSession";
+import type { EnvironmentTerminalProps } from "./types";
 
 const STORAGE_KEY = "linux-vfs-v1";
 
-interface LinuxTerminalProps {
-  themeMode?: "light" | "dark";
-}
-
-export const LinuxTerminal: React.FC<LinuxTerminalProps> = ({
-  themeMode = "dark",
+export const LinuxTerminal: React.FC<EnvironmentTerminalProps> = ({
+  themeMode,
+  accentHex,
+  onInput,
 }) => {
   // One VFS shared by every pane; loaded from localStorage if present.
   const vfsRef = useRef<VirtualFileSystem>();
@@ -25,20 +23,15 @@ export const LinuxTerminal: React.FC<LinuxTerminalProps> = ({
   const serialize = useCallback(() => vfsRef.current!.serialize(), []);
 
   return (
-    <TerminalBase
-      title="Linux Terminal — tmux"
-      icon={<Terminal className="w-4 h-4" />}
-      theme="linux"
-      themeMode={themeMode}
-      noPadding
-    >
+    <TerminalBase label="Linux terminal">
       <TmuxTerminal
         themeMode={themeMode}
         createSession={createSession}
         serialize={serialize}
         storageKey={STORAGE_KEY}
-        accent="green"
-        label="playground"
+        accentHex={accentHex}
+        label="linux"
+        onInput={onInput}
       />
     </TerminalBase>
   );

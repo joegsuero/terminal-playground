@@ -19,6 +19,10 @@ export default {
 			}
 		},
 		extend: {
+			fontFamily: {
+				sans: ['var(--font-ui)'],
+				mono: ['var(--font-mono)']
+			},
 			colors: {
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',
@@ -63,17 +67,12 @@ export default {
 					border: 'hsl(var(--sidebar-border))',
 					ring: 'hsl(var(--sidebar-ring))'
 				},
-				terminal: {
-					bg: 'hsl(var(--terminal-bg))',
-					text: 'hsl(var(--terminal-text))',
-					prompt: 'hsl(var(--terminal-prompt))',
-					cursor: 'hsl(var(--terminal-cursor))',
-					selection: 'hsl(var(--terminal-selection))',
-					error: 'hsl(var(--terminal-error))',
-					warning: 'hsl(var(--terminal-warning))',
-					info: 'hsl(var(--terminal-info))',
-					success: 'hsl(var(--terminal-success))'
-				}
+				faint: 'hsl(var(--faint))',
+				'border-strong': 'hsl(var(--border-strong))',
+				success: 'hsl(var(--success))',
+				warning: 'hsl(var(--warning))',
+				info: 'hsl(var(--info))',
+				terminal: 'hsl(var(--terminal-bg))'
 			},
 			borderRadius: {
 				lg: 'var(--radius)',
