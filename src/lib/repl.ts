@@ -3,7 +3,7 @@
  * Both the Linux ShellSession and the DockerSession implement ReplSession, so
  * the terminal emulator, line editor and multiplexer are backend-agnostic.
  */
-import { TerminalLine } from "@/types/types";
+import { CommandStream, TerminalLine } from "@/types/types";
 
 export interface EditorRequest {
   editor: "vim" | "nano";
@@ -19,6 +19,8 @@ export interface ExecResult {
   editor?: EditorRequest;
   /** When the input was rewritten (e.g. history expansion), the echoed line. */
   echo?: string;
+  /** The command keeps printing (ping, tail -f) until it ends or Ctrl+C. */
+  stream?: CommandStream;
 }
 
 export interface CompletionResult {

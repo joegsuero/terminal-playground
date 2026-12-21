@@ -31,7 +31,8 @@ Nada actualmente. Wiki LLM recién inicializada.
 ---
 
 ## 🐛 Bugs Abiertos
-- [ ] Sin salida en streaming: `docker run` en primer plano, `docker logs -f`, `docker stats`, `ping` sin `-c` y `tail -f` imprimen una vez y avisan con una nota atenuada. Arreglarlo exige comandos asíncronos en el motor — Prioridad: Media — Archivos: [[repl.ts]], [[ReadlineShell.ts]]
+- [ ] Docker sin salida en streaming: `docker run` en primer plano, `docker logs -f` y `docker stats` imprimen una vez y avisan con una nota. El motor ya lo permite (`CommandStream`, ver logic/command-engine.md); falta que `DockerSession` lo use — Prioridad: Baja — Archivo: [[DockerSession.ts]]
+- [x] ~~`ping` y `tail -f` no seguían imprimiendo~~ — resuelto 2026-12-21 con `Command.follow`
 - [x] ~~`ping` ignoraba sus opciones y prometía salida continua~~ — issue #5, resuelto 2026-12-21
 - [ ] `vim` no implementa modos ni comandos internos — Prioridad: Baja — Archivo: [[vim.ts]]
 

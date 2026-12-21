@@ -7,6 +7,9 @@
 import type { Terminal } from "@xterm/xterm";
 import { ReplSession, EditorRequest } from "./repl";
 import { lineToAnsi } from "./ansi";
+import type { CommandStream, TerminalLine } from "@/types/types";
+
+const CTRL_C = String.fromCharCode(3);
 
 interface ReadlineOptions {
   onEditor: (req: EditorRequest) => void;
@@ -34,6 +37,9 @@ export class ReadlineShell {
   private editorOpen = false;
   private disposed = false;
 
+  /** A command still printing (ping, tail -f): input waits for it, Ctrl+C stops it. */
+  private live: { stream: CommandStream; timer: ReturnType<typeof setTimeout> | null } | null = null;
+
   // Reverse search (Ctrl+R) state.
   private rsActive = false;
   private rsQuery = "";
@@ -57,6 +63,8 @@ export class ReadlineShell {
 
   dispose() {
     this.disposed = true;
+    if (this.live?.timer) clearTimeout(this.live.timer);
+    this.live = null;
     this.dataSub?.dispose();
   }
 
@@ -84,6 +92,12 @@ export class ReadlineShell {
 
   private onData(data: string) {
     if (this.disposed || this.editorOpen) return;
+
+    // While a command runs, the only key that matters is Ctrl+C.
+    if (this.live) {
+      if (data.includes(CTRL_C)) this.interruptStream();
+      return;
+    }
 
     let i = 0;
     while (i < data.length) {
@@ -442,11 +456,48 @@ export class ReadlineShell {
       return;
     }
 
-    if (res.lines.length > 0) {
-      const text = res.lines.map(lineToAnsi).join("\r\n");
-      this.term.write(text + "\r\n");
+    this.writeLines(res.lines);
+
+    if (res.stream) {
+      this.runStream(res.stream);
+      return;
     }
 
+    this.opts.onUpdate();
+    this.prompt();
+  }
+
+  private writeLines(lines: TerminalLine[]) {
+    if (lines.length > 0) this.term.write(lines.map(lineToAnsi).join("\r\n") + "\r\n");
+  }
+
+  // ---- Streaming commands (ping, tail -f) ---------------------------------
+
+  private runStream(stream: CommandStream) {
+    const live: NonNullable<ReadlineShell["live"]> = { stream, timer: null };
+    this.live = live;
+    const step = () => {
+      if (this.disposed || this.live !== live) return;
+      const { lines, next } = stream.tick();
+      this.writeLines(lines);
+      if (next === null) this.endStream();
+      else live.timer = setTimeout(step, next);
+    };
+    live.timer = setTimeout(step, stream.delay);
+  }
+
+  private interruptStream() {
+    const live = this.live;
+    if (!live) return;
+    if (live.timer) clearTimeout(live.timer);
+    this.term.write("^C\r\n");
+    this.writeLines(live.stream.interrupt());
+    this.endStream();
+  }
+
+  private endStream() {
+    if (this.live?.timer) clearTimeout(this.live.timer);
+    this.live = null;
     this.opts.onUpdate();
     this.prompt();
   }
@@ -455,6 +506,7 @@ export class ReadlineShell {
 
   /** Type a command into the prompt without running it. */
   setBuffer(cmd: string) {
+    if (this.live) return;
     this.buffer = cmd;
     this.cursor = cmd.length;
     this.histIndex = -1;

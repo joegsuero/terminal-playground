@@ -169,7 +169,7 @@ export const lessons: Lesson[] = [
       "Fetches JSON data from httpbin.org",
     ],
     expectedOutputs: [
-      "Four replies from 127.0.0.1, then a summary. Without -c, a real ping keeps going until you press Ctrl+C",
+      "Four replies from 127.0.0.1, one a second, then a summary. Without -c, ping keeps going until you press Ctrl+C",
       "List of network hops with response times to reach google.com",
       "Download progress and saved file confirmation (index.html)",
       "JSON response from httpbin.org with request details",

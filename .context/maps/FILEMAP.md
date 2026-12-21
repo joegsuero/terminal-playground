@@ -150,6 +150,7 @@ lib/
 ├── DockerEngine.ts          # Estado del daemon: contenedores, imágenes, volúmenes, redes, tars ⚠️ CORE
 ├── DockerSession.ts         # REPL de Docker: host (docker, ls, cat, $(), &&, ;) o shell del contenedor ⚠️ CORE
 ├── docker.test.ts           # Lecciones Docker de punta a punta + comportamiento del CLI
+├── streaming.test.ts        # ping / tail -f en directo: cuándo hay streaming, Ctrl+C, paneles
 ├── utils.ts                 # Funciones utilitarias (cn, etc.) 🔒 STABLE
 └── [otros...]
 ```

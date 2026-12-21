@@ -17,7 +17,7 @@ import {
 } from "./shell";
 import { matchPattern, generateId } from "./terminalUtils";
 import { commands } from "@/commands/linux";
-import { TerminalLine } from "@/types/types";
+import { CommandStream, TerminalLine } from "@/types/types";
 import { ReplSession, ExecResult, EditorRequest, CompletionResult } from "./repl";
 import { buildPrompt, prettyCwd, ANSI } from "./ansi";
 
@@ -284,7 +284,15 @@ export class ShellSession implements ReplSession {
     return { id: generateId(), type, content, timestamp: new Date() };
   }
 
-  private runPipeline(pl: ParsedPipeline, depth: number): { lines: TerminalLine[]; success: boolean; clear?: boolean; exit?: boolean; editor?: EditorRequest } {
+  /**
+   * @param canStream the pipeline is the last one on an interactive line, so a
+   * lone command writing to the screen may keep printing (ping, tail -f).
+   */
+  private runPipeline(
+    pl: ParsedPipeline,
+    depth: number,
+    canStream = false
+  ): { lines: TerminalLine[]; success: boolean; clear?: boolean; exit?: boolean; editor?: EditorRequest; stream?: CommandStream } {
     const out: TerminalLine[] = [];
 
     const find = (...types: Redirect["type"][]) => pl.redirects.find((r) => types.includes(r.type));
@@ -345,6 +353,17 @@ export class ShellSession implements ReplSession {
         success = false;
         lastStdout = "";
         break;
+      }
+
+      if (canStream && command.follow && pl.stages.length === 1 && pl.redirects.length === 0) {
+        const live = command.follow(cmdArgs, this);
+        if (live) {
+          return {
+            lines: live.lines,
+            success: !live.lines.some((l) => l.type === "error"),
+            stream: live.stream ?? undefined,
+          };
+        }
       }
 
       const stdin = s === 0 ? initialStdin : lastStdout;
@@ -430,6 +449,7 @@ export class ShellSession implements ReplSession {
     let clear = false;
     let exit = false;
     let editor: EditorRequest | undefined;
+    let stream: CommandStream | undefined;
 
     for (let i = 0; i < pipelines.length; i++) {
       if (i > 0) {
@@ -437,7 +457,9 @@ export class ShellSession implements ReplSession {
         if (connector === "&&" && !lastSuccess) continue;
         if (connector === "||" && lastSuccess) continue;
       }
-      const res = this.runPipeline(pipelines[i], depth);
+      // Only the last command of a typed line may stream: anything after it
+      // would have to wait for Ctrl+C, which a one-shot run cannot do.
+      const res = this.runPipeline(pipelines[i], depth, depth === 0 && i === pipelines.length - 1);
       if (res.clear) {
         clear = true;
         lastSuccess = true;
@@ -453,10 +475,11 @@ export class ShellSession implements ReplSession {
       }
       collected.push(...res.lines);
       lastSuccess = res.success;
+      stream = res.stream;
     }
 
     this.lastExit = lastSuccess ? 0 : 1;
-    return { lines: collected, clear, exit, editor };
+    return { lines: collected, clear, exit, editor, stream };
   }
 
   /** Public entry point: runs a line and records it in history. */

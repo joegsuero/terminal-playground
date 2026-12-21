@@ -53,6 +53,20 @@ export interface TerminalLine {
   timestamp: Date;
 }
 
+/**
+ * Output that keeps coming after the command starts (ping, tail -f). The line
+ * editor calls `tick` on a timer until it returns `next: null`, or calls
+ * `interrupt` when the user presses Ctrl+C.
+ */
+export interface CommandStream {
+  /** Milliseconds until the first tick. */
+  delay: number;
+  /** The next chunk of output, and the ms until the next tick (null: finished). */
+  tick: () => { lines: TerminalLine[]; next: number | null };
+  /** Ctrl+C: the last lines to print (ping's statistics), if any. */
+  interrupt: () => TerminalLine[];
+}
+
 export interface Command {
   name: string;
   description: string;
@@ -62,6 +76,12 @@ export interface Command {
     commandHistory?: string[],
     stdin?: string
   ) => TerminalLine[];
+  /**
+   * The live version of the command, used when it runs alone and straight to
+   * the screen (no pipe, no redirect, last on the line). Return null to fall
+   * back to `execute`: bad arguments, or nothing to follow.
+   */
+  follow?: (args: string[], fs: any) => { lines: TerminalLine[]; stream: CommandStream | null } | null;
 }
 
 export interface Lesson {

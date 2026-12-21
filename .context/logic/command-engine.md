@@ -54,8 +54,18 @@ Sistema de parsing, routing y ejecución de comandos. Soporta comandos simples y
     commandHistory?: string[], // Historial para `history`, `!!`
     stdin?: string       // Input de pipe anterior
   ) => TerminalLine[];   // Líneas de salida
+  follow?: (args, fs) => { lines; stream: CommandStream | null } | null; // versión en directo (opcional)
 }
 ```
+
+### Comandos en directo (`follow` + `CommandStream`)
+
+`ping` y `tail -f` siguen imprimiendo después de arrancar, como los reales. Un comando lo hace definiendo `follow`, que devuelve las líneas iniciales y un `CommandStream { delay, tick(), interrupt() }`.
+
+- `ShellSession.runPipeline` solo llama a `follow` cuando el comando va **solo, sin pipe ni redirección, es el último de la línea y no está dentro de `$(…)`**. En cualquier otro caso se usa `execute`, que termina siempre: `ping` sin `-c` da 4 respuestas y una nota, y `tail -f` se comporta como `tail`. Si `follow` devuelve `null` (argumentos erróneos, nada que seguir), también se usa `execute`.
+- `ExecResult.stream` lleva el stream hasta `ReadlineShell`, que llama a `tick()` con `setTimeout` (`tick` devuelve `next: ms` o `null` para terminar). Mientras corre, el teclado se ignora salvo **Ctrl+C**, que escribe `^C`, imprime `interrupt()` (las estadísticas de ping) y devuelve el prompt. Cerrar el panel (`dispose`) cancela el temporizador.
+- `tail -f` consulta el fichero cada 250 ms en la VFS compartida, así que un `echo x >> log` en otro panel aparece al instante. `-F` sigue el nombre: espera a que aparezca y avisa si desaparece. Si el contenido deja de empezar por lo ya visto, avisa *file truncated* y lo muestra entero.
+- Tests: `src/lib/streaming.test.ts` (qué líneas hacen streaming, `tail -f` entre paneles, el editor de línea con temporizadores falsos) y `src/commands/linux/ping.test.ts`.
 
 ## Registro de Comandos
 

@@ -282,6 +282,17 @@ Revisadas las issues de GitHub (las dos venían de versiones anteriores):
 
 Verificado en Chrome headless tecleando en la terminal: ping, entrada y salida de un contenedor con Ctrl+D (el panel no se cierra) y nota de `stats`. 222 tests, lint sin errores, build OK.
 
+#### Registro de avance — 2026-12-21 (c): salida en streaming
+
+`ping` y `tail -f` ya se comportan como los reales: siguen imprimiendo hasta terminar o hasta **Ctrl+C**. Era la limitación de fondo de la issue #5.
+
+- **`ping`**: una respuesta por segundo (`-i` cambia el intervalo). Con `-c N` se para solo tras N respuestas; sin `-c`, sigue hasta Ctrl+C, que imprime `^C` y las estadísticas de lo enviado.
+- **`tail -f`** muestra en directo lo que se añade al fichero, también desde otro panel (`Ctrl+B %`, y `echo … >> log.txt` en el segundo panel). `-F` espera a que el fichero exista y avisa si desaparece; si se trunca, lo dice. Antes, `tail -f x` intentaba abrir un fichero llamado `-f`.
+- **El motor**: nuevo `Command.follow` → `CommandStream { delay, tick, interrupt }`, que `ReadlineShell` ejecuta con temporizadores. Solo hay streaming si el comando va solo y hacia la pantalla: en un pipe, con redirección, dentro de `$(…)` o con algo detrás (`&&`), termina como antes. Detalle en `.context/logic/command-engine.md`.
+- **Arreglado de paso**: `Ctrl+B o` (y las demás teclas tras el prefijo de tmux) escribía además la letra en el prompt.
+
+Docker (`logs -f`, `stats`, `run` en primer plano) puede usar el mismo mecanismo; queda anotado en `STATE.md`. 19 tests nuevos (241 en total). Verificado en Chrome headless con dos paneles: `tail -f` en uno, `echo >>` en el otro, y `ping` cortado con Ctrl+C.
+
 ### Fase 1 — "Que el aprendizaje sea real" (Semanas 2-5)
 
 Aquí se arregla P4/P5/P6: hoy el usuario **mira** una lección; debe **hacerla**.
