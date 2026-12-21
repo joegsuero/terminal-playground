@@ -1,117 +1,152 @@
+<div align="center">
+
 # Terminal Playground
 
-**Learn Linux and Docker commands through a browser-based interactive environment—no local setup required.**
+**Learn the command line in your browser. Break things; nothing happens.**
 
-## 🚀 The Problem This Solves
+A simulated Linux shell and Docker CLI with guided lessons that check what you
+actually type. No install, no account, no server.
 
-Learning command-line tools presents a steep barrier for beginners:
+[**Try it live →**](https://joegsuero.github.io/terminal-playground/)
 
-- ⚠️ Complex local environment setup
-- ⚠️ Risk of system misconfiguration
-- ⚠️ Lack of structured learning paths
-- ⚠️ No safe space for experimentation
+[![Live demo](https://img.shields.io/badge/demo-live-3ddc84?style=flat-square)](https://joegsuero.github.io/terminal-playground/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.app.json)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-9b87ff?style=flat-square)](CONTRIBUTING.md)
 
-This project eliminates those friction points by providing:  
-✔️ Realistic terminal emulation in the browser  
-✔️ Pre-configured Linux/Docker environments  
-✔️ Guided lessons with immediate feedback  
-✔️ Zero-risk experimentation sandbox
+![Two terminal panes: tail -f follows a log file while the other pane appends to it and pings github.com](docs/images/workbench.png)
 
-## ✨ Key Features
+</div>
 
-- **📟 Interactive Terminals**  
-  Fully functional Linux shell and Docker CLI simulator
+## Why
 
-- **📚 Progressive Learning**  
-  Curriculum from `ls` to `docker compose`
+The hardest part of learning the terminal is often everything around it:
+installing a Linux VM or Docker, worrying that `rm -rf` will cost you a
+weekend, and tutorials that let you copy commands without understanding them.
 
-- **🆘 Contextual Help**  
-  Built-in command explanations and examples
+Terminal Playground removes all of that. Open a tab and you have a shell. It
+behaves like the real thing — pipes, redirects, globs, `tail -f`, `Ctrl+C` —
+but every file, process and container is simulated in your browser.
 
-- **🛡️ Safe Environment**  
-  Execute `rm -rf` without fear
+## Features
 
-## 🛠️ Technology Stack
+- **A real-feeling shell.** Over 60 commands (`ls`, `grep`, `sed`, `awk`,
+  `find`, `tar`, `xargs`, `vim`, `nano`, …) with pipes, `&&` / `||` / `;`,
+  redirects including `2>&1`, globs, brace expansion, `$(…)`, aliases,
+  environment variables and history expansion (`!!`).
+- **Live output.** `ping` replies once a second and `tail -f` follows a file
+  until you press `Ctrl+C`. Split the screen and watch one pane react to the
+  other.
+- **A Docker daemon you can't break.** `run`, `exec -it` into a container,
+  `ps`, `logs`, `inspect`, `build`, volumes, networks, `commit`, `save` /
+  `load`, `system prune`… The error messages are the real ones: name
+  conflicts, busy ports, images in use.
+- **Lessons that check your work.** 22 guided lessons (10 Linux, 12 Docker).
+  The guide never types for you: it watches the commands you run and moves on
+  when you get the step right.
+- **tmux built in.** Split panes and open windows with `Ctrl+B`, like the real
+  multiplexer.
+- **Progress that sticks.** Daily challenges, streaks and achievements, all
+  saved in your browser.
+- **Works on your phone.** An extra key row (Tab, Ctrl+C, arrows, `|`, `~`)
+  appears on touch screens.
 
-| Component        | Implementation      |
-| ---------------- | ------------------- |
-| Frontend         | React + TypeScript  |
-| State Management | Zustand             |
-| UI Components    | Shadcn/ui           |
-| Command Parsing  | Custom interpreters |
+<table>
+  <tr>
+    <td><img src="docs/images/lesson.png" alt="The guide open next to the terminal, on step 4 of the Navigation Basics lesson" /></td>
+    <td><img src="docs/images/docker.png" alt="The Docker environment: nginx running, then a shell inside an Ubuntu container" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Guided lessons check the command you ran</sub></td>
+    <td align="center"><sub>Run containers, then step inside one</sub></td>
+  </tr>
+</table>
 
-## 🏁 Getting Started
+## Keyboard shortcuts
+
+| Keys | Action |
+|:---|:---|
+| `Alt` `G` | Show or hide the guide |
+| `Tab` | Complete a command or path |
+| `↑` `↓` · `Ctrl` `R` | Walk or search the history |
+| `Ctrl` `C` | Stop a running command (`ping`, `tail -f`) |
+| `Ctrl` `D` | Leave a container shell |
+| `Ctrl` `B` then `%` / `"` | Split the pane side by side / top and bottom |
+| `Ctrl` `B` then `o` | Move to the next pane |
+| `Ctrl` `B` then `c` / `n` | New window / next window |
+
+## Running it locally
+
+You need [Node.js](https://nodejs.org/) 20 or newer and
+[Yarn](https://classic.yarnpkg.com/) 1.x.
 
 ```bash
 git clone https://github.com/joegsuero/terminal-playground.git
 cd terminal-playground
 yarn install
-yarn dev
+yarn dev          # http://localhost:8080/terminal-playground/
 ```
 
 | Command | What it does |
 |:---|:---|
-| `yarn dev` | Dev server at http://localhost:8080 |
-| `yarn test` | Engine tests (Vitest, watch mode) |
+| `yarn dev` | Development server with hot reload |
+| `yarn test` | Test suite in watch mode (`yarn test:run` runs it once) |
 | `yarn lint` | ESLint |
 | `yarn build` | Production build into `dist/` |
+| `yarn deploy` | Lint, test and build, then publish to GitHub Pages |
 
-Deploying is a manual step, run from an up-to-date `main`:
+## How it works
 
-```bash
-yarn deploy
+Everything runs client-side. The shell is a small interpreter written in
+TypeScript: a parser for bash syntax, a virtual file system shared by every
+pane, and one module per command. The Docker CLI is a simulation backed by an
+in-memory daemon. The engine has no React in it, so the whole of it is covered
+by tests that run in Node, including every lesson, executed step by step.
+
+```
+src/
+├── lib/          The engine: parser, sessions, virtual file system, Docker daemon
+├── commands/     One module per Linux command; the docker CLI
+├── components/   React UI: workbench, xterm.js terminal with tmux panes, guide
+├── data/         Lesson content
+└── store/        Progress, streaks and achievements (Zustand, saved locally)
 ```
 
-That runs lint, the test suite and the production build first, and only
-publishes `dist/` to the `gh-pages` branch if all three pass.
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the details, including
+how commands stream output and why Docker is simulated rather than real.
 
-## 🌟 Contributing
+**Built with** React 18, TypeScript, Vite, [xterm.js](https://xtermjs.org/),
+Zustand, Tailwind CSS, Radix UI and Vitest.
 
-We welcome and value all contributions. Focus areas include:
+## Roadmap
 
-### 🧩 Command Support
+- [x] Linux shell with pipes, redirects and live output
+- [x] Docker CLI with containers, images, volumes and networks
+- [x] Lessons that validate the commands you run
+- [ ] **Git** environment: commits, branches, merges and conflicts
+- [ ] **Kubernetes** environment: pods, deployments and services with `kubectl`
+- [ ] Lessons checked against the resulting state, so any valid solution counts
+- [ ] Live output for `docker logs -f` and `docker stats`
 
-- Add new Linux/Docker commands
-- Improve existing command interpretations
-- Expand error handling scenarios
+Ideas are welcome: [open an issue](https://github.com/joegsuero/terminal-playground/issues/new/choose).
 
-### 📖 Educational Content
+## Contributing
 
-- Develop new lesson modules
-- Enhance command explanations
-- Create practical examples
+Contributions of every size are welcome, from a missing flag in `ls` to a whole
+new environment. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, how to add
+a command, and the conventions the code follows.
 
-### ♿ Accessibility
+If a command prints something different from a real terminal, please
+[report it](https://github.com/joegsuero/terminal-playground/issues/new?template=command.yml):
+matching real output is the whole point.
 
-- Improve screen reader support
-- Add keyboard navigation
-- Enhance color contrast
+## Privacy
 
-### 🚀 Performance
-
-- Optimize terminal rendering
-- Reduce bundle size
-- Improve startup time
-
-**Process**:
-
-1. Open an issue to discuss your proposal
-2. Fork the repository
-3. Submit a pull request with:
-   - Clear description of changes
-   - Relevant tests
-   - Updated documentation
-
-See our detailed [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and workflow.
-
-## 📬 Contact
-
-Connect with me on [LinkedIn](https://www.linkedin.com/in/joegsuero) for:
-
-- Questions about the project
-- Professional networking
-- Collaboration opportunities
+No accounts and no cookies. Your files, progress and history stay in your
+browser's local storage. The public site counts page views with
+[Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/), which is
+cookie-free and does not track individuals.
 
 ## License
 
-MIT © [José Daniel García](https://github.com/joegsuero) — see [LICENSE](LICENSE).
+[MIT](LICENSE) © [José Daniel García Suero](https://github.com/joegsuero)

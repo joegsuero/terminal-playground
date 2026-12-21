@@ -1,0 +1,36 @@
+name: Command behaves differently
+description: A command is missing, or its output does not match the real tool.
+labels: ["command"]
+body:
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Linux
+        - Docker
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact line you typed.
+      placeholder: ping -c 4 localhost
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What the playground printed
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What a real terminal prints
+      description: Paste real output if you can, and say which OS or Docker version it came from.
+      render: text
+    validations:
+      required: true

@@ -32,16 +32,18 @@ update a dependency, and do not add a `package-lock.json`.
 src/
 ├── lib/          Framework-agnostic engine. No React in here.
 │   ├── shell.ts          Tokenizer, parser, brace expansion
-│   ├── ShellSession.ts   A session: cwd, env, aliases, pipeline execution
+│   ├── ShellSession.ts   Linux session: cwd, env, aliases, pipeline execution
+│   ├── DockerSession.ts  Docker session: host prompt or a shell inside a container
+│   ├── DockerEngine.ts   Simulated daemon state: containers, images, volumes, networks
 │   ├── vfs.ts            The virtual file system
-│   ├── ReadlineShell.ts  Line editing, history, completion
+│   ├── ReadlineShell.ts  Line editing, history, completion, Ctrl+C, live output
 │   └── repl.ts           The ReplSession contract shared by both backends
 ├── commands/
 │   ├── linux/    One module per Linux command
-│   └── docker/   One module per Docker subcommand
-├── components/   React UI (xterm.js terminal, tmux panes, editors, lessons)
+│   └── docker/   The docker CLI, grouped: containers, images, objects, system
+├── components/   React UI (workbench, xterm.js terminal, tmux panes, guide)
 ├── data/         Lesson content
-├── hooks/        React hooks
+├── hooks/        React hooks (lesson runner, achievements, challenges)
 └── store/        Zustand store (progress, stats, streak)
 ```
 
@@ -50,7 +52,8 @@ React or any browser-only API.** The engine is deliberately framework-agnostic
 so it can run in tests, in a worker, and eventually as a standalone package.
 Anything that needs the DOM belongs in `src/components/`.
 
-Background on the bigger design decisions lives in `.context/`.
+How the pieces fit together, and why Docker is simulated rather than real, is
+explained in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Adding a command
 
@@ -70,8 +73,12 @@ export const myCommand: Command = {
 };
 ```
 
-Then register it in the index of its family (`src/commands/linux/index.ts` or
-`src/commands/docker/index.ts`).
+Then register it in `src/commands/linux/index.ts`. Docker subcommands follow
+the same idea with an `(args, engine)` signature; see `src/commands/docker/`.
+
+A command that keeps printing until Ctrl+C (like `ping` or `tail -f`) also
+implements `follow`, which returns a `CommandStream`. See
+[Live output](docs/ARCHITECTURE.md#live-output).
 
 Guidelines:
 

@@ -1,0 +1,16 @@
+name: Idea or lesson request
+description: Suggest a feature, a lesson, or a new environment (Git, Kubernetes…).
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like to see, and who would it help?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Links, examples, or how you would approach it.

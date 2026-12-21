@@ -1,21 +1,11 @@
 # Dependencies
 node_modules/
 
-# Build artifacts
+# Build output
 dist/
-build/
-target/
+coverage/
 
-# Python
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-env/
-venv/
-.venv/
-.ENV
+# Environment (see .env.example)
 .env
 .env.local
 .env.*.local
@@ -23,44 +13,14 @@ venv/
 # Logs
 *.log
 
-# IDE
+# Editors and OS
 .vscode/
 .idea/
 *.swp
-*.swo
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Coverage
-coverage/
-htmlcov/
-.coverage
-
-# Compressed
-*.zip
-*.gz
+# Local archives (docker save output when testing, etc.)
 *.tar
 *.tgz
-*.bz2
-*.xz
-*.7z
-*.rar
-*.zst
-*.lz4
-*.lzh
-*.cab
-*.arj
-*.rpm
-*.deb
-*.Z
-*.lz
-*.lzo
-*.tar.gz
-*.tar.bz2
-*.tar.xz
-*.tar.zst
-
-LLM_WIKI_SKILL.md
-session
+*.zip
