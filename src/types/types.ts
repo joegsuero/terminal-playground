@@ -20,7 +20,8 @@ export interface DockerImage {
 
 export interface TerminalSegment {
   text: string;
-  color?: 'dir' | 'exec' | 'link' | 'compressed' | 'default';
+  /** "note" renders dimmed: asides from the simulator, not program output. */
+  color?: 'dir' | 'exec' | 'link' | 'compressed' | 'note' | 'default';
 }
 
 export interface TerminalLine {

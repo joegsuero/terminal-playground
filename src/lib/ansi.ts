@@ -29,6 +29,8 @@ const segmentColor = (color: TerminalSegment["color"]): string => {
       return ANSI.brightCyan;
     case "compressed":
       return ANSI.red;
+    case "note":
+      return ANSI.dim;
     default:
       return "";
   }

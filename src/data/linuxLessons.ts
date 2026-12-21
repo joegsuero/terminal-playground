@@ -157,19 +157,19 @@ export const lessons: Lesson[] = [
     title: "Network Commands",
     description: "Basic network troubleshooting and downloads",
     commands: [
-      "ping localhost",
+      "ping -c 4 localhost",
       "traceroute google.com",
       "wget http://example.com",
       "curl http://httpbin.org/json",
     ],
     commandExplanations: [
-      "Tests connectivity to local machine",
+      "Sends 4 echo requests to your own machine and stops (-c sets how many)",
       "Shows the network path to google.com",
       "Downloads a file from example.com",
       "Fetches JSON data from httpbin.org",
     ],
     expectedOutputs: [
-      "Continuous ping responses (press Ctrl+C to stop)",
+      "Four replies from 127.0.0.1, then a summary. Without -c, a real ping keeps going until you press Ctrl+C",
       "List of network hops with response times to reach google.com",
       "Download progress and saved file confirmation (index.html)",
       "JSON response from httpbin.org with request details",
