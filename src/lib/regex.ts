@@ -42,7 +42,7 @@ export const posixRegex = (src: string, { extended, flags = "" }: RegexOptions =
     return new RegExp(source, flags);
   } catch (e) {
     const message = String((e as Error).message);
-    if (/group|parenthes/i.test(message)) throw new Error("Unmatched ( or \\(");
+    if (/group|parenthes|missing \)/i.test(message)) throw new Error("Unmatched ( or \\(");
     if (/repeat|quantifier/i.test(message)) throw new Error("Invalid preceding regular expression");
     throw new Error("Invalid regular expression");
   }

@@ -1,0 +1,49 @@
+{
+  "files": {
+    "f": "one two\ntwo three\nthree four\nfour two two\n",
+    "c.ini": "# comment\nport=80\nhost=local\n\n[db]\nport=5432\n",
+    "names": "a b\nc\n'd e'\n",
+    "x1": "1\n",
+    "x2": "2\n",
+    "d/in": "in\n",
+    "d/sub/deep": "deep\n",
+    "n": "a\n\nb\n\n\nc\n"
+  },
+  "cases": [
+    {
+      "script": "sed 's/two/2/' f; sed 's/two/2/2' f; sed 's/two/2/g;s/o/0/' f; sed -n '2p' f; sed -n '2,3p' f; sed '2d' f; sed '/three/d' f; sed -n '/two/p' f; sed '$d' f; sed -n '$p' f; sed -n '$=' f; sed '1!d' f; sed -n '/two/,/four/p' f | head -3; sed '2,$d' f; sed -n '1~2p' f; sed -n '2,+1p' f; sed '0,/two/s//X/' f",
+      "output": "one 2\n2 three\nthree four\nfour 2 two\none two\ntwo three\nthree four\nfour two 2\n0ne 2\n2 three\nthree f0ur\nf0ur 2 2\ntwo three\ntwo three\nthree four\none two\nthree four\nfour two two\none two\nfour two two\none two\ntwo three\nfour two two\none two\ntwo three\nthree four\nfour two two\n4\none two\none two\ntwo three\nthree four\none two\none two\nthree four\ntwo three\nthree four\none X\ntwo three\nthree four\nfour two two\n",
+      "status": 0
+    },
+    {
+      "script": "sed -E 's/(\\w+) (\\w+)/\\2 \\1/' f; sed 's/\\(o\\)\\(n\\)/[\\1-\\2]/' f; sed 's/two/<&>/g' f; sed 's|two|a/b|' f; sed -E 's/\\b(.)/\\U\\1/g' f; sed 's/.*/\\L\\u&/' f; sed 's/two/\\n/' f | head -2; sed -e 's/one/1/' -e 's/three/3/' f; sed 's/TWO/x/I' f | head -1; sed 's/^/> /; s/$/ </' f; sed 'y/abc/xyz/' f | head -1; sed -n 's/two/2/p' f; sed 's/ *$//' f | head -1; sed -E 's/[0-9]+/<&>/g' c.ini",
+      "output": "two one\nthree two\nfour three\ntwo four two\n[o-n]e two\ntwo three\nthree four\nfour two two\none <two>\n<two> three\nthree four\nfour <two> <two>\none a/b\na/b three\nthree four\nfour a/b two\nOne Two\nTwo Three\nThree Four\nFour Two Two\nOne two\nTwo three\nThree four\nFour two two\none \n\n1 two\ntwo 3\n3 four\nfour two two\none x\n> one two <\n> two three <\n> three four <\n> four two two <\none two\none 2\n2 three\nfour 2 two\none two\n# comment\nport=<80>\nhost=local\n\n[db]\nport=<5432>\n",
+      "status": 0
+    },
+    {
+      "script": "sed -i 's/80/8080/' c.ini; cat c.ini; sed -i.bak 's/8080/90/' c.ini; ls; diff c.ini c.ini.bak; sed -i -e '/^#/d' -e '/^$/d' c.ini; cat c.ini; sed -i '1i top' c.ini; sed -i '$a end' c.ini; cat c.ini; sed --in-place=~ 's/a/b/' x1; sed -ibak s/x/y/ x1; ls | wc -l",
+      "output": "# comment\nport=8080\nhost=local\n\n[db]\nport=5432\nc.ini\nc.ini.bak\ncase.sh\nd\nf\nn\nnames\nx1\nx2\n2c2\n< port=90\n---\n> port=8080\nport=90\nhost=local\n[db]\nport=5432\ntop\nport=90\nhost=local\n[db]\nport=5432\nend\n11\n",
+      "status": 0
+    },
+    {
+      "script": "sed '2i\\inserted' f; sed '2a after' f; sed '2c changed' f; sed '/two/{s/two/2/;s/one/1/}' f; sed '/^\\[db\\]/,$ s/port=.*/port=1/' c.ini; sed 2q f; sed -n '/three/{=;p}' f; sed 'n;d' f; sed 'N;s/\\n/ /' f; sed ':a;N;$!ba;s/\\n/,/g' f; sed '1!G;h;$!d' f; sed -s -n '1p' x1 x2; sed '/^$/d' n; sed '/./,/^$/!d' n; sed = f | head -4; sed -n l x1; sed '2r x1' f; sed '/two/w out' f > /dev/null; cat out; sed -n '2{p;q}' f; sed 's/a/b/;t;s/$/ no/' f",
+      "output": "one two\ninserted\ntwo three\nthree four\nfour two two\none two\ntwo three\nafter\nthree four\nfour two two\none two\nchanged\nthree four\nfour two two\n1 2\n2 three\nthree four\nfour 2 two\n# comment\nport=80\nhost=local\n\n[db]\nport=1\none two\ntwo three\n2\ntwo three\n3\nthree four\none two\nthree four\none two two three\nthree four four two two\none two,two three,three four,four two two\nfour two two\nthree four\ntwo three\none two\n1\n2\na\nb\nc\na\n\nb\n\nc\n1\none two\n2\ntwo three\n1$\none two\ntwo three\n1\nthree four\nfour two two\none two\ntwo three\nfour two two\ntwo three\none two no\ntwo three no\nthree four no\nfour two two no\n",
+      "status": 0
+    },
+    {
+      "script": "sed 's/a/b' f; echo $?; sed 'k' f; echo $?; sed p nothing; echo $?; sed -z 's/\\n/,/g' f; echo; sed '/x' f; sed 's/(/x/' f | head -1; sed -E 's/(/x/' f; sed '3,1p' f | wc -l; sed '{p' f; sed 'p;p' x1; sed --expression='s/1/9/' x1; sed -f /dev/null x1; echo 's/1/7/' > s; sed -f s x1; sed 's/x/\\t/' x1; sed 's/1/a\\tb/' x1; sed '1d;2d' f; sed -u p x1; sed \"s/one/it's/\" f | head -1; sed 5q x1; sed q5 x1; echo $?; sed --version | head -1",
+      "output": "sed: -e expression #1, char 5: unterminated `s' command\n1\nsed: -e expression #1, char 1: unknown command: `k'\n1\nsed: can't read nothing: No such file or directory\n2\none two,two three,three four,four two two,\nsed: -e expression #1, char 2: unterminated address regex\none two\nsed: -e expression #1, char 6: Unmatched ( or \\(\n5\nsed: -e expression #1, char 0: unmatched `{'\n1\n1\n1\n9\n1\n7\n1\na\tb\nthree four\nfour two two\n1\n1\nit's two\n1\n1\n5\nsed (GNU sed) 4.9\n",
+      "status": 0
+    },
+    {
+      "script": "xargs < names; xargs -n1 < names; xargs -I{} echo \"[{}]\" < names; echo 1 2 3 4 5 | xargs -n2; echo a b | xargs -t echo; ls x* | xargs -P2 -n1 cat; echo 'a,b,c' | xargs -d, ; printf 'a\\0b c\\0' | xargs -0 -n1; seq 5 | xargs -n2 echo n:; echo x1 x2 | xargs -I% sh -c 'echo %; cat x1'; true | xargs echo none; true | xargs -r echo none; echo a | xargs -I{} echo {} {}; seq 3 | xargs -L2 echo; echo x1 | xargs cat; echo $?; echo nothing | xargs cat; echo $?; echo a | xargs nocmd; echo $?; echo a | xargs -n; echo a | xargs -z; echo a | xargs -n0; printf 'a b\\nc d\\n' | xargs -I{} -n1 echo x {}; seq 10 | xargs -s 20 echo | head -2; printf \"a\\nb\\n\" | xargs -a names echo; echo a | xargs false; echo $?; echo a | xargs --max-args=1 echo; seq 3 | xargs --no-run-if-empty -I X echo X.; printf 'a\\nEOF\\nb' | xargs -E EOF",
+      "output": "a b c d e\na\nb\nc\nd e\n[a b]\n[c]\n[d e]\n1 2\n3 4\n5\necho a b\na b\n1\n2\na b c\n\na\nb c\nn: 1 2\nn: 3 4\nn: 5\nx1 x2\n1\nnone\na a\n1 2\n3\n1\n0\ncat: nothing: No such file or directory\n123\nxargs: nocmd: No such file or directory\n127\nxargs: option requires an argument -- 'n'\nTry 'xargs --help' for more information.\nxargs: invalid option -- 'z'\nTry 'xargs --help' for more information.\nxargs: value 0 for -n option should be >= 1\nTry 'xargs --help' for more information.\nx a b\nx c d\n1 2 3 4 5 6 7\n8 9 10\na b c d e\n123\na\n1.\n2.\n3.\na\n",
+      "status": 0
+    },
+    {
+      "script": "cat -n n; cat -b n; cat -s n; cat -A names; cat -E x1; cat -T f | head -1; nl f; nl -ba n; nl -w2 -s': ' f; nl -v5 -i5 f; nl -nrz -w3 f; nl -nln f | head -1; tac f; rev f; paste x1 x2; paste -d, x1 x2 f; paste -s f; paste -sd+ x1 x2; paste - - < f; seq 6 | paste -d, - - -; echo hi | tee t1 t2; cat t1 t2; echo ho | tee -a t1; cat t1; echo z | tee d; echo $?; cat nothing x1; echo $?; cat d; cat -z; tac nothing; cat x1 - x2 < f; nl -bt n; nl -b p^t f; nl -ha f | head -1",
+      "output": "     1\ta\n     2\t\n     3\tb\n     4\t\n     5\t\n     6\tc\n     1\ta\n\n     2\tb\n\n\n     3\tc\na\n\nb\n\nc\na b$\nc$\n'd e'$\n1$\none two\n     1\tone two\n     2\ttwo three\n     3\tthree four\n     4\tfour two two\n     1\ta\n     2\t\n     3\tb\n     4\t\n     5\t\n     6\tc\n 1: one two\n 2: two three\n 3: three four\n 4: four two two\n     5\tone two\n    10\ttwo three\n    15\tthree four\n    20\tfour two two\n001\tone two\n002\ttwo three\n003\tthree four\n004\tfour two two\n1     \tone two\nfour two two\nthree four\ntwo three\none two\nowt eno\neerht owt\nruof eerht\nowt owt ruof\n1\t2\n1,2,one two\n,,two three\n,,three four\n,,four two two\none two\ttwo three\tthree four\tfour two two\n1\n2\none two\ttwo three\nthree four\tfour two two\n1,2,3\n4,5,6\nhi\nhi\nhi\nho\nhi\nho\ntee: d: Is a directory\nz\n1\ncat: nothing: No such file or directory\n1\n1\ncat: d: Is a directory\ncat: invalid option -- 'z'\nTry 'cat --help' for more information.\ntac: failed to open 'nothing' for reading: No such file or directory\n1\none two\ntwo three\nthree four\nfour two two\n2\n     1\ta\n       \n     2\tb\n       \n       \n     3\tc\n       one two\n     1\ttwo three\n     2\tthree four\n       four two two\n     1\tone two\n",
+      "status": 0
+    }
+  ]
+}

@@ -1,9 +1,11 @@
 /** Filters: they read files or standard input and write text. */
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
-import { toBytes } from "@/lib/bytes";
+import { fromBytes, toBytes } from "@/lib/bytes";
 import { unescape } from "@/lib/format";
-import { badFlag, CommandFs, err, lines, linesOf, named, parseFlags, readSources, text } from "./util";
+import { posixRegex } from "@/lib/regex";
+import { parseSize } from "./pieces";
+import { badFlag, CommandFs, err, flagProblem, lines, linesOf, named, parseFlags, readSources, save, text } from "./util";
 
 /** True when no operand names a file, so the text comes from the keyboard. */
 const fromKeyboard = (value: string) => (args: string[]) => parseFlags(args, { value }).operands.every((f) => f === "-");
@@ -62,15 +64,25 @@ export const tac: Command = {
 export const nl: Command = {
   name: "nl",
   description: "Number the lines of a file",
-  readsKeyboard: fromKeyboard("bwsv"),
+  readsKeyboard: fromKeyboard("bwsvinhfd"),
   execute: (args, fs: CommandFs, _history, stdin) => {
-    const f = parseFlags(args, { value: "bwsv" });
+    const f = parseFlags(args, { bool: "p", value: "bwsvinhfdl", longValue: ["body-numbering", "number-width", "number-separator", "starting-line-number", "line-increment", "number-format"], long: ["no-renumber"] });
+    const problem = flagProblem("nl", f);
+    if (problem) return [problem];
     const { sources, problems } = readSources(fs, f.operands, stdin, named("nl"));
-    const width = Number(f.get("w") ?? 6);
-    const separator = f.get("s") ?? "\t";
-    let n = Number(f.get("v") ?? 1);
+    const width = Number(f.get("w", "number-width") ?? 6);
+    const separator = f.get("s", "number-separator") ?? "\t";
+    const style = f.get("b", "body-numbering") ?? "t";
+    if (!/^[atn]$|^p/.test(style)) return [err(`nl: invalid body numbering style: ‘${style}’\nTry 'nl --help' for more information.`)];
+    const shape = f.get("n", "number-format") ?? "rn";
+    if (!["ln", "rn", "rz"].includes(shape)) return [err(`nl: invalid line numbering format: ‘${shape}’\nTry 'nl --help' for more information.`)];
+    const pattern = style.startsWith("p") ? posixRegex(style.slice(1)) : null;
+    const step = Number(f.get("i", "line-increment") ?? 1);
+    let n = Number(f.get("v", "starting-line-number") ?? 1) - step;
+    const number = (value: string) => (shape === "ln" ? value.padEnd(width) : value.padStart(width, shape === "rz" ? "0" : " "));
+    const counts = (l: string) => (pattern ? pattern.test(l) : style === "a" || (style === "t" && l !== ""));
     const rows = linesOf(sources.map((s) => s.content).join(""));
-    return [...problems, ...lines(rows.map((l) => (l === "" && f.get("b") !== "a" ? " ".repeat(width + 1) : String(n++).padStart(width) + separator + l)))];
+    return [...problems, ...lines(rows.map((l) => (counts(l) ? number(String((n += step))) + separator + l : " ".repeat(width + separator.length) + l)))];
   },
 };
 
@@ -105,12 +117,16 @@ export const head: Command = {
     if (f.unknown) return [badFlag("head", f.unknown)];
     const bytes = f.get("c", "bytes");
     const wanted = bytes ?? f.get("n", "lines") ?? "10";
-    if (!/^-?\d+$/.test(wanted)) return [err(`head: invalid number of ${bytes ? "bytes" : "lines"}: '${wanted}'`)];
-    const n = Number(wanted);
+    const amount = parseSize(wanted.replace(/^-/, ""));
+    if (amount === null) return [err(`head: invalid number of ${bytes ? "bytes" : "lines"}: ‘${wanted}’`)];
+    const n = wanted.startsWith("-") ? -amount : amount;
     const { sources, problems } = readSources(fs, f.operands, stdin, cannotOpen("head"));
     // A negative count leaves out that many at the end.
     const cut = (content: string) => {
-      if (bytes) return content.slice(0, wanted.startsWith("-") ? Math.max(0, content.length + n) : n);
+      if (bytes) {
+        const all = toBytes(content);
+        return fromBytes(all.slice(0, wanted.startsWith("-") ? Math.max(0, all.length + n) : n));
+      }
       return (content.match(/[^\n]*\n|[^\n]+$/g) ?? []).slice(0, wanted.startsWith("-") ? (n === 0 ? undefined : n) : n).join("");
     };
     const show = !f.has("q", "quiet") && (f.operands.length > 1 || f.has("v", "verbose"));
@@ -125,12 +141,12 @@ export const wc: Command = {
   description: "Count lines, words and bytes",
   readsKeyboard: fromKeyboard(""),
   execute: (args, fs: CommandFs, _history, stdin) => {
-    const f = parseFlags(args, { bool: "lwcmL", long: ["lines", "words", "bytes", "chars", "max-line-length"] });
+    const f = parseFlags(args, { bool: "lwcmL", long: ["lines", "words", "bytes", "chars", "max-line-length"], longValue: ["total"] });
     if (f.unknown) return [badFlag("wc", f.unknown)];
-    const all = !args.some((a) => a.startsWith("-") && a !== "-");
-    const { sources, problems } = readSources(fs, f.operands, stdin, named("wc"));
-
-    const rows = sources.map((s) => ({
+    const all = !f.given.some(([n]) => n !== "total");
+    // Between the others, and with zeros for a directory.
+    const { sources, problems, inOrder } = readSources(fs, f.operands, stdin, named("wc"));
+    const rows = [...sources, ...f.operands.filter((name) => name !== "-" && fs.isDirectory(name)).map((name) => ({ name, content: "" }))].sort((a, b) => f.operands.indexOf(a.name) - f.operands.indexOf(b.name)).map((s) => ({
       name: f.operands.length === 0 ? "" : s.name,
       counts: [
         ...(all || f.has("l", "lines") ? [s.content.split("\n").length - 1] : []),
@@ -140,15 +156,24 @@ export const wc: Command = {
         ...(f.has("L", "max-line-length") ? [Math.max(0, ...linesOf(s.content).map((l) => l.length))] : []),
       ],
     }));
-    const sum = (list: number[][]) => list.reduce((a, b) => a.map((n, i) => n + b[i]));
-    const total = rows.length > 0 ? sum(rows.map((r) => r.counts)) : [];
-    if (f.operands.length > 1 && rows.length > 0) rows.push({ name: "total", counts: total });
+    // The longest line of all, and the sum of everything else.
+    const longest = (i: number) => f.has("L", "max-line-length") && i === rows[0].counts.length - 1;
+    const total = rows.length > 0 ? rows[0].counts.map((_, i) => rows.reduce((n, r) => (longest(i) ? Math.max(n, r.counts[i]) : n + r.counts[i]), 0)) : [];
+    const when = f.get("total") ?? "auto";
+    if (when === "only") return [...problems, ...lines([total.join(" ")])];
+    const sumRow = when === "always" || (when === "auto" && f.operands.length > 1) ? [{ name: "total", counts: total }] : [];
 
     // Columns are as wide as the largest size; text from a pipe gets a width of 7.
     const sizes = sources.reduce((n, s) => n + contentSize(s.content), 0);
-    const single = rows.length === 1 && rows[0].counts.length === 1;
-    const width = single ? 1 : f.operands.length === 0 || f.operands.includes("-") ? 7 : String(sizes).length;
-    return [...problems, ...lines(rows.map((r) => r.counts.map((n) => String(n).padStart(width)).join(" ") + (r.name ? ` ${r.name}` : "")))];
+    const single = rows.length + problems.length === 1 && rows[0]?.counts.length === 1;
+    const width = single ? 1 : f.operands.length === 0 || f.operands.some((name) => name === "-" || fs.isDirectory(name)) ? 7 : String(sizes).length;
+    const show = (r: { name: string; counts: number[] }) => r.counts.map((n) => String(n).padStart(width)).join(" ") + (r.name ? ` ${r.name}` : "");
+    const files = inOrder((s) => lines([show(rows.find((r) => r.name === (f.operands.length === 0 ? "" : s.name))!)]));
+    const directories = files.flatMap((l) => {
+      const name = l.type === "error" ? l.content.match(/^wc: (.*): Is a directory$/)?.[1] : undefined;
+      return name === undefined ? [l] : [l, ...lines([show(rows.find((r) => r.name === name)!)])];
+    });
+    return [...directories, ...lines(sumRow.map(show))];
   },
 };
 
@@ -190,12 +215,16 @@ export const sort: Command = {
   readsKeyboard: fromKeyboard("kto"),
   execute: (args, fs: CommandFs, _history, stdin) => {
     const f = parseFlags(args, {
-      bool: "bcfghiMnrRsuVz",
-      value: "kto",
-      long: ["reverse", "numeric-sort", "human-numeric-sort", "unique", "ignore-case", "check", "stable", "version-sort"],
-      longValue: ["key", "field-separator", "output"],
+      bool: "bcCdfghiMmnrRsuVz",
+      value: "ktoST",
+      long: ["reverse", "numeric-sort", "human-numeric-sort", "general-numeric-sort", "month-sort", "random-sort", "dictionary-order", "ignore-leading-blanks", "unique", "ignore-case", "check", "stable", "version-sort", "merge", "zero-terminated"],
+      longValue: ["key", "field-separator", "output", "parallel", "buffer-size", "temporary-directory"],
     });
-    if (f.unknown) return [badFlag("sort", f.unknown)];
+    const problem = flagProblem("sort", f);
+    if (problem) {
+      fs.status = 2;
+      return [problem];
+    }
     const { sources, problems } = readSources(fs, f.operands, stdin, (n, why) => (why === "Is a directory" ? `sort: read failed: ${n}: ${why}` : `sort: cannot read: ${n}: ${why}`));
     if (problems.length > 0) {
       fs.status = 2;
@@ -203,14 +232,18 @@ export const sort: Command = {
     }
 
     const global = [
-      ...[..."bfghMnrV"].filter((c) => f.has(c)),
+      ...[..."bdfghMnrRV"].filter((c) => f.has(c)),
       ...(f.has("reverse") ? ["r"] : []), ...(f.has("numeric-sort") ? ["n"] : []), ...(f.has("human-numeric-sort") ? ["h"] : []),
       ...(f.has("ignore-case") ? ["f"] : []), ...(f.has("version-sort") ? ["V"] : []),
+      ...(f.has("general-numeric-sort") ? ["g"] : []), ...(f.has("month-sort") ? ["M"] : []), ...(f.has("random-sort") ? ["R"] : []), ...(f.has("ignore-leading-blanks") ? ["b"] : []),
     ].join("");
     const keys: SortKey[] = [];
     for (const k of f.all("k", "key")) {
       const m = k.match(/^(\d+)(?:\.(\d+))?([a-zA-Z]*)(?:,(\d+)(?:\.(\d+))?([a-zA-Z]*))?$/);
-      if (!m || m[1] === "0") return [err(`sort: invalid number at field start: invalid count at start of '${k}'`)];
+      if (!m || m[1] === "0") {
+        fs.status = 2;
+        return [err(m ? `sort: -: invalid field specification ‘${k}’` : `sort: invalid number at field start: invalid count at start of ‘${k}’`)];
+      }
       const flags = m[3] + (m[6] ?? "");
       keys.push({ from: [Number(m[1]), Number(m[2] ?? 1)], to: m[4] ? [Number(m[4]), Number(m[5] ?? 0)] : undefined, flags: flags || global });
     }
@@ -242,19 +275,21 @@ export const sort: Command = {
     const unique = f.has("u", "unique");
     const lastResort = (a: string, b: string) => (unique || f.has("s", "stable") ? 0 : byText(a, b) * (global.includes("r") ? -1 : 1));
 
-    let rows = sources.flatMap((s) => linesOf(s.content));
-    if (f.has("c", "check")) {
+    const nul = f.has("z", "zero-terminated");
+    let rows = sources.flatMap((s) => (nul ? s.content.replace(/\0$/, "").split("\0") : linesOf(s.content)));
+    if (f.has("c", "check", "C")) {
       const wrong = rows.findIndex((l, i) => i > 0 && (compareKeys(rows[i - 1], l) || lastResort(rows[i - 1], l)) > 0);
-      return wrong === -1 ? [] : [err(`sort: ${sources[0].name}:${wrong + 1}: disorder: ${rows[wrong]}`)];
+      fs.status = wrong === -1 ? 0 : 1;
+      return wrong === -1 || f.has("C") ? [] : [err(`sort: ${sources[0].name}:${wrong + 1}: disorder: ${rows[wrong]}`)];
     }
-    if (f.has("R")) rows = rows.map((l) => [Math.random(), l] as const).sort((a, b) => a[0] - b[0]).map(([, l]) => l);
+    if (global.includes("R")) rows = rows.map((l) => [Math.random(), l] as const).sort((a, b) => a[0] - b[0]).map(([, l]) => l);
     else rows.sort((a, b) => compareKeys(a, b) || lastResort(a, b));
     if (unique) rows = rows.filter((l, i) => i === 0 || compareKeys(rows[i - 1], l) !== 0);
 
     const target = f.get("o", "output");
-    if (target === undefined) return lines(rows);
-    const problem = fs.openForWrite(target, false);
-    if (problem) return [err(`sort: open failed: ${target}: ${problem}`)];
+    if (target === undefined) return nul ? text(rows.map((r) => `${r}\0`).join("")) : lines(rows);
+    const refused = fs.openForWrite(target, false);
+    if (refused) return [err(`sort: open failed: ${target}: ${refused}`)];
     fs.createFile(target, rows.map((l) => l + "\n").join(""));
     return [];
   },
@@ -265,23 +300,32 @@ export const uniq: Command = {
   description: "Merge equal lines that are next to each other",
   readsKeyboard: fromKeyboard("fsw"),
   execute: (args, fs: CommandFs, _history, stdin) => {
-    const f = parseFlags(args, { bool: "cdui", value: "fsw", long: ["count", "repeated", "unique", "ignore-case"] });
-    if (f.unknown) return [badFlag("uniq", f.unknown)];
+    const f = parseFlags(args, { bool: "cdDuiz", value: "fsw", long: ["count", "repeated", "unique", "ignore-case", "all-repeated"], longValue: ["skip-fields", "skip-chars", "check-chars"] });
+    const problem = flagProblem("uniq", f);
+    if (problem) return [problem];
+    if (f.operands.length > 2) return [err(`uniq: extra operand ‘${f.operands[2]}’\nTry 'uniq --help' for more information.`)];
     const { sources, problems } = readSources(fs, f.operands.slice(0, 1), stdin, named("uniq"));
     if (problems.length > 0) return problems;
-    const skip = Number(f.get("f") ?? 0);
+    const skip = Number(f.get("f", "skip-fields") ?? 0);
+    const from = Number(f.get("s", "skip-chars") ?? 0);
+    const most = Number(f.get("w", "check-chars") ?? Infinity);
     const key = (l: string) => {
-      const rest = skip > 0 ? l.replace(new RegExp(`^(?:\\s*\\S+){0,${skip}}`), "") : l;
+      const rest = (skip > 0 ? l.replace(new RegExp(`^(?:\\s*\\S+){0,${skip}}`), "") : l).slice(from).slice(0, most);
       return f.has("i", "ignore-case") ? rest.toLowerCase() : rest;
     };
-    const groups: { line: string; n: number }[] = [];
+    const groups: { line: string; n: number; all: string[] }[] = [];
     for (const l of linesOf(sources[0].content)) {
       const last = groups[groups.length - 1];
-      if (last && key(last.line) === key(l)) last.n++;
-      else groups.push({ line: l, n: 1 });
+      if (last && key(last.line) === key(l)) {
+        last.n++;
+        last.all.push(l);
+      } else groups.push({ line: l, n: 1, all: [l] });
     }
     const wanted = groups.filter((g) => (!f.has("d", "repeated") || g.n > 1) && (!f.has("u", "unique") || g.n === 1));
-    return lines(wanted.map((g) => (f.has("c", "count") ? `${String(g.n).padStart(7)} ${g.line}` : g.line)));
+    const rows = f.has("D", "all-repeated") ? groups.filter((g) => g.n > 1).flatMap((g) => g.all) : wanted.map((g) => (f.has("c", "count") ? `${String(g.n).padStart(7)} ${g.line}` : g.line));
+    if (f.operands[1] === undefined) return lines(rows);
+    const refused = save(fs, f.operands[1], rows.map((r) => `${r}\n`).join(""));
+    return refused ? [err(`uniq: ${f.operands[1]}: ${refused}`)] : [];
   },
 };
 
@@ -299,7 +343,7 @@ export const cut: Command = {
   description: "Keep some columns of every line",
   readsKeyboard: fromKeyboard("dfcb"),
   execute: (args, fs: CommandFs, _history, stdin) => {
-    const f = parseFlags(args, { bool: "sn", value: "dfcb", long: ["complement", "only-delimited"], longValue: ["delimiter", "fields", "characters", "bytes", "output-delimiter"] });
+    const f = parseFlags(args, { bool: "snz", value: "dfcb", long: ["complement", "only-delimited", "zero-terminated"], longValue: ["delimiter", "fields", "characters", "bytes", "output-delimiter"] });
     if (f.unknown) return [badFlag("cut", f.unknown)];
     const fields = f.get("f", "fields");
     const list = fields ?? f.get("c", "b", "characters", "bytes");
@@ -307,17 +351,22 @@ export const cut: Command = {
     const delimiter = f.get("d", "delimiter") ?? "\t";
     if ([...delimiter].length !== 1) return [err("cut: the delimiter must be a single character\nTry 'cut --help' for more information.")];
     const inside = ranges(list);
+    const odd = list.split(",").find((p) => /[^\d-]/.test(p));
+    const down = list.split(",").some((p) => /^\d+-\d+$/.test(p) && Number(p.split("-")[0]) > Number(p.split("-")[1]));
+    if (odd !== undefined || down) return [err(`cut: ${down ? "invalid decreasing range" : `invalid ${fields !== undefined ? "field" : "byte/character"} value ‘${odd}’`}\nTry 'cut --help' for more information.`)];
     if (!inside) return [err(`cut: ${fields !== undefined ? "fields are numbered from 1" : "byte/character positions are numbered from 1"}\nTry 'cut --help' for more information.`)];
     const keep = (_: string, i: number) => inside(i + 1) !== f.has("complement");
 
     const { sources, problems } = readSources(fs, f.operands, stdin, named("cut"));
-    const rows = sources.flatMap((s) => linesOf(s.content));
+    const nul = f.has("z", "zero-terminated");
+    const rows = sources.flatMap((s) => (nul ? s.content.replace(/\0$/, "").split("\0") : linesOf(s.content)));
     const result = rows.flatMap((l) => {
-      if (fields === undefined) return [[...l].filter(keep).join("")];
+      // -c counts bytes too, as in the real one: ñ takes two.
+      if (fields === undefined) return [fromBytes(toBytes(l).filter((_, i) => keep("", i)))];
       if (!l.includes(delimiter)) return f.has("s", "only-delimited") ? [] : [l];
       return [l.split(delimiter).filter(keep).join(f.get("output-delimiter") ?? delimiter)];
     });
-    return [...problems, ...lines(result)];
+    return [...problems, ...(nul ? text(result.map((r) => `${r}\0`).join("")) : lines(result))];
   },
 };
 
@@ -330,6 +379,7 @@ const TR_CLASSES: Record<string, string[]> = {
   alpha: [...between("A", "Z"), ...between("a", "z")],
   alnum: [...between("0", "9"), ...between("A", "Z"), ...between("a", "z")],
   space: ["\t", "\n", "\v", "\f", "\r", " "], blank: ["\t", " "],
+  xdigit: [...between("0", "9"), ...between("A", "F"), ...between("a", "f")], print: between(" ", "~"), graph: between("!", "~"), cntrl: [...between("\0", "\x1f"), "\x7f"],
   punct: [...between("!", "/"), ...between(":", "@"), ...between("[", "`"), ...between("{", "~")],
 };
 
@@ -361,11 +411,17 @@ export const tr: Command = {
     const remove = f.has("d", "delete");
     const squeeze = f.has("s", "squeeze-repeats");
     if (from === undefined) return [err("tr: missing operand\nTry 'tr --help' for more information.")];
-    if (to === undefined && !remove && !squeeze) return [err(`tr: missing operand after '${from}'\nTwo strings must be given when translating.\nTry 'tr --help' for more information.`)];
-    if (extra !== undefined || (remove && !squeeze && to !== undefined)) return [err(`tr: extra operand '${extra ?? to}'`)];
+    if (to === undefined && !remove && !squeeze) return [err(`tr: missing operand after ‘${from}’\nTwo strings must be given when translating.\nTry 'tr --help' for more information.`)];
+    if (extra !== undefined || (remove && !squeeze && to !== undefined)) return [err(`tr: extra operand ‘${extra ?? to}’\n${remove && extra === undefined ? "Only one string may be given when deleting without squeezing repeats.\n" : ""}Try 'tr --help' for more information.`)];
+    for (const set of [from, to ?? ""]) {
+      const unknown = [...set.matchAll(/\[:(\w*):\]/g)].find((m) => !Object.hasOwn(TR_CLASSES, m[1]));
+      if (unknown) return [err(`tr: invalid character class ‘${unknown[1]}’`)];
+      const back = [...set.matchAll(/(\\?.)-([^\]])/g)].find((m) => m[1].length === 1 && m[1] > m[2]);
+      if (back) return [err(`tr: range-endpoints of '${back[0]}' are in reverse collating sequence order`)];
+    }
 
-    const set1 = trSet(from);
     const set2 = to === undefined ? [] : trSet(to);
+    const set1 = f.has("t", "truncate-set1") && to !== undefined ? trSet(from).slice(0, set2.length) : trSet(from);
     const first = new Set(set1);
     const complement = f.has("c", "C", "complement");
     const inFirst = (c: string) => first.has(c) !== complement;
@@ -396,7 +452,14 @@ export const paste: Command = {
     if (problems.length > 0) return problems;
     const glue = unescape(f.get("d", "delimiters") ?? "\t") || "";
     const join = (cells: string[]) => cells.reduce((row, cell, i) => row + (i > 0 ? glue[(i - 1) % glue.length] ?? "" : "") + cell, "");
-    const columns = sources.map((s) => linesOf(s.content));
+    // Several "-" take turns to read the lines of the input.
+    const dashes = sources.filter((s) => s.name === "-").length;
+    let turn = 0;
+    const columns = sources.map((s) => {
+      if (s.name !== "-" || f.has("s", "serial")) return linesOf(s.content);
+      const mine = turn++;
+      return linesOf(s.content).filter((_, i) => i % dashes === mine);
+    });
     if (f.has("s", "serial")) return lines(columns.map(join));
     const height = Math.max(...columns.map((c) => c.length));
     return lines(Array.from({ length: height }, (_, i) => join(columns.map((c) => c[i] ?? ""))));

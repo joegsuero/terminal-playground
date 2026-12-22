@@ -25,7 +25,7 @@ describe("permissions", () => {
     expect(run("cat /etc/shadow; echo $?")).toBe("cat: /etc/shadow: Permission denied\n1");
     expect(run("ls /root; echo $?")).toBe("ls: cannot open directory '/root': Permission denied\n2");
     expect(run("cd /root")).toBe("bash: cd: /root: Permission denied");
-    expect(run("find /root")).toBe("/root\nfind: '/root': Permission denied");
+    expect(run("find /root")).toBe("/root\nfind: ‘/root’: Permission denied");
     expect(run("grep failed /var/log/auth.log")).toBe("grep: /var/log/auth.log: Permission denied");
   });
 

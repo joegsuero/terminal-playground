@@ -1,8 +1,9 @@
-/** The stream editor: s, p, d, q, a, i, c, y, = and n, with addresses and { }. */
+/** The stream editor: its commands, with addresses, { } and labels to jump to. */
 import { Command, TerminalLine } from "@/types/types";
+import { toBytes } from "@/lib/bytes";
 import { unescape } from "@/lib/format";
 import { posixRegex } from "@/lib/regex";
-import { badFlag, CommandFs, err, linesOf, parseFlags, text } from "./util";
+import { badFlag, CommandFs, err, parseFlags, text } from "./util";
 
 type Address = { line: number } | { last: true } | { regex: RegExp } | { first: number; step: number } | { plus: number };
 
@@ -20,6 +21,11 @@ interface Step {
   file?: string;
   map?: Map<string, string>;
   body?: Step[];
+  /** Where to go: the end of a block that does not apply, or a label. */
+  jump?: number;
+  label?: string;
+  /** Exit status of q and Q. */
+  code?: number;
   /** Whether a from,to range is open. */
   open?: boolean;
   closes?: number;
@@ -29,8 +35,8 @@ class SedError extends Error {}
 
 const parseScript = (src: string, extended: boolean): Step[] => {
   let i = 0;
-  const fail = (message: string): never => {
-    throw new SedError(`-e expression #1, char ${Math.min(i + 1, src.length)}: ${message}`);
+  const fail = (message: string, at = Math.min(i + 1, src.length)): never => {
+    throw new SedError(`-e expression #1, char ${at}: ${message}`);
   };
   const blanks = () => {
     while (/[ \t]/.test(src[i] ?? "")) i++;
@@ -56,6 +62,8 @@ const parseScript = (src: string, extended: boolean): Step[] => {
     return fail(what);
   };
   const compile = (pattern: string, flags = "") => {
+    // An empty one is the last one used.
+    if (pattern === "") return undefined;
     try {
       return posixRegex(pattern, { extended, flags });
     } catch (e) {
@@ -77,9 +85,10 @@ const parseScript = (src: string, extended: boolean): Step[] => {
       i++;
       return { last: true };
     }
-    if (src[i] === "/") {
-      i++;
-      const pattern = upTo("/", "unterminated address regex");
+    if (src[i] === "/" || (src[i] === "\\" && src[i + 1])) {
+      if (src[i] === "\\") i++;
+      const delimiter = src[i++];
+      const pattern = upTo(delimiter, "unterminated address regex");
       const flags = src[i] === "I" ? (i++, "i") : "";
       return { regex: compile(pattern, flags) };
     }
@@ -90,7 +99,7 @@ const parseScript = (src: string, extended: boolean): Step[] => {
     const list: Step[] = [];
     for (;;) {
       while (/[\s;]/.test(src[i] ?? "")) i++;
-      if (i >= src.length) return nested ? fail("unmatched `{'") : list;
+      if (i >= src.length) return nested ? fail("unmatched `{'", 0) : list;
       if (src[i] === "}") {
         if (!nested) fail("unexpected `}'");
         i++;
@@ -159,8 +168,27 @@ const parseScript = (src: string, extended: boolean): Step[] => {
           step.text = body.replace(/\\([^])/g, (_, c) => ({ n: "\n", t: "\t" })[c as string] ?? c);
           break;
         }
-        case "p": case "d": case "q": case "=": case "n": case "N": case "G": case "g": case "h": case "H": case "x": case "P":
-          if (step.name === "q") i += src.slice(i).match(/^\s*\d*/)![0].length;
+        case ":":
+          if (step.from) fail(": doesn't want any addresses");
+        // falls through
+        case "b": case "t": case "T":
+          step.label = src.slice(i).match(step.name === ":" ? /^[ \t]*([^\n;]*)/ : /^[ \t]*([^\n;}]*)/)![0];
+          i += step.label.length;
+          step.label = step.label.trim();
+          if (step.name === ":" && step.label === "") fail('":" lacks a label');
+          break;
+        case "r": case "w":
+          blanks();
+          step.file = src.slice(i).match(/^[^\n]*/)![0];
+          i += step.file.length;
+          if (step.file === "") fail("missing filename in r/R/w/W commands");
+          break;
+        case "p": case "d": case "D": case "q": case "Q": case "=": case "n": case "N": case "G": case "g": case "h": case "H": case "x": case "P": case "l": case "z":
+          if (step.name === "q" || step.name === "Q" || step.name === "l") {
+            const code = src.slice(i).match(/^\s*(\d*)/)!;
+            i += code[0].length;
+            step.code = Number(code[1] || 0);
+          }
           blanks();
           if (src[i] !== undefined && !/[;\n}#]/.test(src[i])) fail("extra characters after command");
           break;
@@ -204,25 +232,82 @@ const replacement = (template: string, match: string[]): string => {
   return out;
 };
 
-const runScript = (steps: Step[], content: string, quiet: boolean, write: (file: string, line: string) => void): { output: string; quit: boolean } => {
-  const rows = linesOf(content);
-  const unended = content !== "" && !content.endsWith("\n");
+/** The blocks taken apart into one list, so that a jump is a place in it. */
+const flatten = (steps: Step[]): Step[] => {
+  const list: Step[] = [];
+  const add = (some: Step[]) => {
+    for (const s of some) {
+      list.push(s);
+      if (!s.body) continue;
+      add(s.body);
+      s.jump = list.length;
+    }
+  };
+  add(steps);
+  for (const s of list) if ("btT".includes(s.name)) {
+    s.jump = s.label === "" ? list.length : list.findIndex((x) => x.name === ":" && x.label === s.label);
+    if (s.jump < 0) throw new SedError(`can't find label for jump to \`${s.label}'`);
+  }
+  return list;
+};
+
+/** How `l` shows a line: what cannot be seen as escapes, cut every 69 characters. */
+const plainly = (line: string): string => {
+  const parts = Array.from(line, (c) => {
+    const known = ({ "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r", "\b": "\\b", "\f": "\\f", "\v": "\\v", "\x07": "\\a" } as Record<string, string>)[c];
+    return known ?? (c < " " || c > "~" ? Array.from(toBytes(c), (b) => `\\${b.toString(8).padStart(3, "0")}`).join("") : c);
+  });
+  let row = "";
+  let out = "";
+  for (const p of parts) {
+    if (row.length + p.length > 69) {
+      out += `${row}\\\n`;
+      row = "";
+    }
+    row += p;
+  }
+  return `${out + row}$`;
+};
+
+/** More steps than this in one text, and the script goes round for ever. */
+const MOST_STEPS = 2_000_000;
+
+interface Files {
+  read(name: string): string;
+  write(name: string, line: string): void;
+}
+const runScript = (steps: Step[], content: string, options: { quiet: boolean; end: string }, files: Files): { output: string; quit: boolean; code: number } => {
+  const { quiet, end } = options;
+  const unended = content !== "" && !content.endsWith(end);
+  const rows = content === "" ? [] : (unended ? content : content.slice(0, -1)).split(end);
   let output = "";
   let hold = "";
   let at = 0;
   let quit = false;
+  let code = 0;
   let space = "";
+  let last = /^/;
+  let count = 0;
+  /** D: the next round starts with what is left, without reading. */
+  let kept = false;
 
+  const using = (regex: RegExp | undefined) => (last = regex ?? last);
   const matches = (a: Address): boolean => {
     if ("line" in a) return at === a.line;
     if ("last" in a) return at === rows.length;
-    if ("regex" in a) return a.regex.test(space);
+    if ("regex" in a) {
+      const regex = using(a.regex);
+      regex.lastIndex = 0;
+      return regex.test(space);
+    }
     if ("step" in a) return a.step === 0 ? at === a.first : at >= a.first && (at - a.first) % a.step === 0;
     return false;
   };
   const applies = (s: Step): boolean => {
     if (!s.from) return true;
     if (!s.to) return matches(s.from) !== s.negate;
+    // 0,/re/ may end on the first line.
+    if ("line" in s.from && s.from.line === 0 && at === 1 && s.open === undefined) s.open = true;
     let inside = false;
     if (s.open) {
       inside = true;
@@ -237,71 +322,90 @@ const runScript = (steps: Step[], content: string, quiet: boolean, write: (file:
     return inside !== s.negate;
   };
   const emit = (l: string) => {
-    output += l + "\n";
+    output += l + end;
   };
 
-  while (at < rows.length && !quit) {
-    space = rows[at++];
+  while ((at < rows.length || kept) && !quit) {
+    if (!kept) space = rows[at++];
+    kept = false;
     let after = "";
     let deleted = false;
-    const run = (list: Step[]): boolean => {
-      for (const s of list) {
-        if (!applies(s)) continue;
-        switch (s.name) {
-          case "{":
-            if (!run(s.body!)) return false;
-            break;
-          case "s": {
-            let n = 0;
-            let changed = false;
-            space = space.replace(s.regex!, (...args) => {
-              n++;
-              if (n < s.nth! || (n > s.nth! && !s.all)) return args[0];
-              changed = true;
-              return replacement(s.text!, args.filter((a) => typeof a !== "number").slice(0, -1).map((a) => a ?? "") as string[]);
-            });
-            if (changed && s.print) emit(space);
-            if (changed && s.file) write(s.file, space);
-            break;
-          }
-          case "y":
-            space = [...space].map((c) => s.map!.get(c) ?? c).join("");
-            break;
-          case "p": emit(space); break;
-          case "P": emit(space.split("\n")[0]); break;
-          case "=": emit(String(at)); break;
-          case "d": deleted = true; return false;
-          case "q": quit = true; return false;
-          case "a": after += s.text + "\n"; break;
-          case "i": emit(s.text!); break;
-          case "c":
-            if (!s.to || !s.open) emit(s.text!);
-            deleted = true;
-            return false;
-          case "n":
-            if (at >= rows.length) return false;
-            if (!quiet) emit(space);
-            space = rows[at++];
-            break;
-          case "N":
-            if (at >= rows.length) return false;
-            space += "\n" + rows[at++];
-            break;
-          case "h": hold = space; break;
-          case "H": hold += "\n" + space; break;
-          case "g": space = hold; break;
-          case "G": space += "\n" + hold; break;
-          case "x": [space, hold] = [hold, space]; break;
-        }
+    let changedSince = false;
+    let pc = 0;
+    while (pc < steps.length) {
+      if (++count > MOST_STEPS) throw new SedError("the script goes round for ever: the playground stops it");
+      const s = steps[pc++];
+      if (s.name === ":") continue;
+      if (!applies(s)) {
+        if (s.body) pc = s.jump!;
+        continue;
       }
-      return true;
-    };
-    run(steps);
+      if (s.name === "s") {
+        let n = 0;
+        let changed = false;
+        const wanted = using(s.regex);
+        const regex = wanted.global ? wanted : new RegExp(wanted.source, `${wanted.flags}g`);
+        regex.lastIndex = 0;
+        space = space.replace(regex, (...args) => {
+          n++;
+          if (n < s.nth! || (n > s.nth! && !s.all)) return args[0];
+          changed = true;
+          return replacement(s.text!, args.filter((a) => typeof a !== "number").slice(0, -1).map((a) => a ?? "") as string[]);
+        });
+        if (changed) changedSince = true;
+        if (changed && s.print) emit(space);
+        if (changed && s.file) {
+          if (s.file === "/dev/stdout") emit(space);
+          else files.write(s.file, space);
+        }
+      } else if (s.name === "y") space = [...space].map((c) => s.map!.get(c) ?? c).join("");
+      else if (s.name === "p") emit(space);
+      else if (s.name === "P") emit(space.split("\n")[0]);
+      else if (s.name === "l") output += `${plainly(space)}\n`;
+      else if (s.name === "=") output += `${at}\n`;
+      else if (s.name === "b") pc = s.jump!;
+      else if (s.name === "t" || s.name === "T") {
+        if (changedSince === (s.name === "t")) pc = s.jump!;
+        changedSince = false;
+      } else if (s.name === "d" || (s.name === "D" && !space.includes("\n"))) deleted = true;
+      else if (s.name === "D") {
+        space = space.slice(space.indexOf("\n") + 1);
+        deleted = kept = true;
+      } else if (s.name === "q" || s.name === "Q") {
+        quit = true;
+        code = s.code ?? 0;
+        deleted = s.name === "Q";
+        break;
+      } else if (s.name === "a") after += `${s.text}\n`;
+      else if (s.name === "i") output += `${s.text}\n`;
+      else if (s.name === "r") after += files.read(s.file!);
+      else if (s.name === "w") {
+        if (s.file === "/dev/stdout") emit(space);
+        else files.write(s.file!, space);
+      } else if (s.name === "c") {
+        if (!s.to || !s.open) output += `${s.text}\n`;
+        deleted = true;
+      } else if (s.name === "z") space = "";
+      else if (s.name === "n" || s.name === "N") {
+        // With no more lines it stops here, and prints what it has.
+        if (at >= rows.length) break;
+        if (s.name === "N") space += `\n${rows[at++]}`;
+        else {
+          if (!quiet) emit(space);
+          space = rows[at++];
+        }
+      } else if (s.name === "h") hold = space;
+      else if (s.name === "H") hold += `\n${space}`;
+      else if (s.name === "g") space = hold;
+      else if (s.name === "G") space += `\n${hold}`;
+      else if (s.name === "x") [space, hold] = [hold, space];
+      if (deleted) break;
+    }
     if (!deleted && !quiet) emit(space);
     output += after;
   }
   // A file without a line break at the end keeps it that way.
-  return { output: unended && !quit ? output.replace(/\n$/, "") : output, quit };
+  return { output: unended && !quit && output.endsWith(end) ? output.slice(0, -1) : output, quit, code };
 };
 
 export const sed: Command = {
@@ -316,11 +420,12 @@ export const sed: Command = {
     const inPlace = args.find((a) => /^-[nErs]*i/.test(a) || a.startsWith("--in-place"));
     const suffix = inPlace?.startsWith("--") ? inPlace.split("=")[1] ?? "" : inPlace?.replace(/^-[nErs]*i/, "") ?? "";
     const rest = args.flatMap((a) => (a !== inPlace ? [a] : /^-[nErs]+i/.test(a) ? [a.replace(/i.*$/, "")] : []));
-    const f = parseFlags(rest, { bool: "nErsuz", value: "ef", long: ["quiet", "silent", "regexp-extended"], longValue: ["expression", "file"] });
+    const f = parseFlags(rest, { bool: "nErsuz", value: "ef", long: ["quiet", "silent", "version", "regexp-extended", "separate", "unbuffered", "null-data", "posix", "debug", "sandbox"], longValue: ["expression", "file"] });
     const status = (code: number, message: string) => {
       fs.status = code;
       return [err(`sed: ${message}`)];
     };
+    if (args.includes("--version")) return text("sed (GNU sed) 4.9\n");
     if (f.unknown) return [badFlag("sed", f.unknown)];
     const operands = [...f.operands];
     const scripts = f.all("e", "expression");
@@ -334,7 +439,7 @@ export const sed: Command = {
       if (first === undefined) return [err("Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...")];
       scripts.push(first);
     }
-    const load = () => parseScript(scripts.join("\n"), f.has("E", "r", "regexp-extended"));
+    const load = () => flatten(parseScript(scripts.join("\n"), f.has("E", "r", "regexp-extended")));
     try {
       load();
     } catch (e) {
@@ -342,10 +447,18 @@ export const sed: Command = {
       return status(1, e.message);
     }
 
-    const quiet = f.has("n", "quiet", "silent");
+    const options = { quiet: f.has("n", "quiet", "silent"), end: f.has("z", "null-data") ? "\0" : "\n" };
     const problems: TerminalLine[] = [];
     const written = new Map<string, string>();
-    const write = (file: string, line: string) => written.set(file, (written.get(file) ?? "") + line + "\n");
+    const files: Files = {
+      write: (file, line) => written.set(file, (written.get(file) ?? "") + line + "\n"),
+      // A file that is not there is not an error.
+      read: (name) => {
+        const file = fs.readForRedirect(name);
+        return "error" in file ? "" : file.content;
+      },
+    };
+    const run = (content: string): ReturnType<typeof runScript> => runScript(load(), content, options, files);
     const inputs: { name: string; content: string }[] = [];
     for (const name of operands.length > 0 ? operands : ["-"]) {
       if (name === "-") inputs.push({ name, content: stdin ?? "" });
@@ -359,6 +472,7 @@ export const sed: Command = {
     }
 
     let output = "";
+    try {
     if (inPlace) {
       if (operands.length === 0) return status(1, "no input files");
       for (const { name, content } of inputs) {
@@ -369,11 +483,20 @@ export const sed: Command = {
           continue;
         }
         if (suffix) fs.createFile(suffix.includes("*") ? suffix.replace("*", name) : name + suffix, content);
-        fs.createFile(name, runScript(load(), content, quiet, write).output);
+        fs.createFile(name, run(content).output);
       }
     } else {
       // Without -i or -s the files are one long text: line numbers go on.
-      output = runScript(load(), inputs.map((i) => i.content).join(""), quiet, write).output;
+      for (const content of f.has("s", "separate") ? inputs.map((i) => i.content) : [inputs.map((i) => i.content).join("")]) {
+        const result = run(content);
+        output += result.output;
+        if (result.code) fs.status = result.code;
+        if (result.quit) break;
+      }
+    }
+    } catch (e) {
+      if (!(e instanceof SedError)) throw e;
+      return status(1, e.message);
     }
     for (const [file, content] of written) {
       if (!fs.openForWrite(file, false)) fs.createFile(file, content);

@@ -2,12 +2,14 @@ import { Command, TerminalLine, TerminalSegment } from "@/types/types";
 import type { FileSystemItem } from "@/lib/vfs";
 import { globRegex } from "@/lib/glob";
 import { escapeRegex, posixRegex } from "@/lib/regex";
+import { byteLength } from "@/lib/bytes";
+import { rawText } from "@/lib/process";
 import { badFlag, CommandFs, err, joinPath, linesOf, out, parseFlags, ParsedFlags } from "./util";
 
 const LONG: Record<string, string> = {
   "ignore-case": "i", "invert-match": "v", "line-number": "n", count: "c", "files-with-matches": "l", "files-without-match": "L",
   "only-matching": "o", "word-regexp": "w", "line-regexp": "x", quiet: "q", silent: "q", recursive: "r", "with-filename": "H",
-  "no-filename": "h", "extended-regexp": "E", "fixed-strings": "F", "perl-regexp": "P", "no-messages": "s",
+  "no-filename": "h", "extended-regexp": "E", "fixed-strings": "F", "perl-regexp": "P", "no-messages": "s", "byte-offset": "b", null: "Z", "initial-tab": "T", "null-data": "z", text: "a", "dereference-recursive": "R",
 };
 const LONG_VALUE: Record<string, string> = { regexp: "e", file: "f", "max-count": "m", "after-context": "A", "before-context": "B", context: "C" };
 
@@ -18,10 +20,12 @@ const options = (args: string[]): ParsedFlags =>
       if (!a.startsWith("--") || a === "--") return /^-\d+$/.test(a) ? `-C${a.slice(1)}` : a;
       return LONG[name] ? `-${LONG[name]}` : LONG_VALUE[name] && value !== undefined ? `-${LONG_VALUE[name]}${value}` : a;
     }),
-    { bool: "ivnclLowxqrRHhEFPsGaIU", value: "efmABC", long: ["color", "colour"], longValue: ["include", "exclude", "exclude-dir", ...Object.keys(LONG_VALUE)] }
+    { bool: "ivynclLowxqrRHhEFPsGaIUbZTz", value: "efmABC", long: ["color", "colour", "line-buffered", "binary"], longValue: ["color", "colour", "label", "include", "exclude", "exclude-dir", ...Object.keys(LONG_VALUE)] }
   );
 
 const hasPattern = (f: ParsedFlags) => f.get("e", "regexp") !== undefined || f.get("f", "file") !== undefined;
+
+const CODES: Partial<Record<NonNullable<TerminalSegment["color"]>, string>> = { match: "01;31", file: "35", number: "32", separator: "36" };
 
 export const grep: Command = {
   name: "grep",
@@ -55,7 +59,7 @@ export const grep: Command = {
 
     let regex: RegExp;
     try {
-      const flags = f.has("i") ? "gi" : "g";
+      const flags = f.has("i", "y") ? "gi" : "g";
       const sources = patterns.map((p) => {
         const source = f.has("F") ? escapeRegex(p) : f.has("P") ? p : posixRegex(p, { extended: f.has("E") }).source;
         return f.has("x") ? `^(?:${source})$` : f.has("w") ? `(?<!\\w)(?:${source})(?!\\w)` : source;
@@ -94,12 +98,14 @@ export const grep: Command = {
       if (name === "-") inputs.push({ name: "(standard input)", content: stdin ?? "" });
       else if (fs.isDirectory(name)) {
         if (recursive) walk(name.replace(/(.)\/+$/, "$1"));
-        else problems.push(err(`grep: ${name}: Is a directory`));
+        else problem(`grep: ${name}: Is a directory`);
       } else read(name);
     }
 
     // ---- Search ----
     const showName = (operands.length > 1 || recursive || f.has("H")) && !f.has("h");
+    const wrong = [...f.all("A", "after-context"), ...f.all("B", "before-context"), ...f.all("C", "context")].find((n) => !/^\d+$/.test(n));
+    if (wrong !== undefined) return fail(`grep: ${wrong}: invalid context length argument`);
     const context = Number(f.get("C", "context") ?? 0);
     const after = Number(f.get("A", "after-context") ?? context);
     const before = Number(f.get("B", "before-context") ?? context);
@@ -107,8 +113,14 @@ export const grep: Command = {
     const results: TerminalLine[] = [];
     let found = false;
 
+    // --color=always writes the codes of the colours, in a pipe too.
+    const paint = f.given.some(([n, v]) => /^colou?r$/.test(n) && v === "always");
+    const show = (segments: TerminalSegment[]) => out(segments.map((s) => (paint && s.text !== "" && s.color && CODES[s.color] ? `\x1b[${CODES[s.color]}m\x1b[K${s.text}\x1b[m\x1b[K` : s.text)).join(""), paint ? undefined : segments);
+    const nameEnd = f.has("Z") ? "\0" : "";
+
     for (const { name, content } of inputs) {
-      const rows = linesOf(content);
+      const rows = f.has("z") ? content.replace(/\0$/, "").split("\0") : linesOf(content);
+      const starts = f.has("b") ? rows.reduce<number[]>((all, r) => [...all, all[all.length - 1] + byteLength(r) + 1], [0]) : [];
       const hits: number[] = [];
       for (let i = 0; i < rows.length && hits.length < limit; i++) {
         regex.lastIndex = 0;
@@ -117,25 +129,28 @@ export const grep: Command = {
       if (f.has("L") ? hits.length === 0 : hits.length > 0) found = true;
       if (f.has("q")) continue;
       if (f.has("l") || f.has("L")) {
-        if (hits.length > 0 === f.has("l")) results.push(out(name));
+        if (hits.length > 0 === f.has("l")) results.push(nameEnd ? rawText(name + nameEnd) : show([{ text: name, color: "file" }]));
         continue;
       }
       if (f.has("c")) {
-        results.push(out((showName ? `${name}:` : "") + hits.length));
+        results.push(show([...(showName ? [{ text: name, color: "file" as const }, { text: nameEnd || ":", color: "separator" as const }] : []), { text: String(hits.length) }]));
         continue;
       }
 
       const print = (i: number, sign: ":" | "-") => {
         const prefix: TerminalSegment[] = [];
-        if (showName) prefix.push({ text: name, color: "file" }, { text: sign, color: "separator" });
+        if (showName) prefix.push({ text: name, color: "file" }, { text: nameEnd || sign, color: "separator" });
         if (f.has("n")) prefix.push({ text: String(i + 1), color: "number" }, { text: sign, color: "separator" });
-        const add = (segments: TerminalSegment[]) => {
-          const all = [...prefix, ...segments];
-          results.push(out(all.map((s) => s.text).join(""), all));
+        const add = (segments: TerminalSegment[], at = 0) => {
+          const where: TerminalSegment[] = f.has("b") ? [{ text: String(starts[i] + byteLength(rows[i].slice(0, at))), color: "number" }, { text: sign, color: "separator" }] : [];
+          const line = show([...prefix, ...where, ...(f.has("T") ? [{ text: "\t" }] : []), ...segments]);
+          results.push(f.has("z") ? rawText(`${line.content}\0`) : line);
         };
+        // `test` left it where the last match ended.
+        regex.lastIndex = 0;
         const spans = sign === ":" && !f.has("v") ? [...rows[i].matchAll(regex)].filter((m) => m[0] !== "") : [];
         if (f.has("o")) {
-          for (const m of spans) add([{ text: m[0], color: "match" }]);
+          for (const m of spans) add([{ text: m[0], color: "match" }], m.index);
           return;
         }
         const segments: TerminalSegment[] = [];
