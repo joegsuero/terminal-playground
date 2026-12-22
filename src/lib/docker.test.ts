@@ -163,6 +163,17 @@ describe("docker run", () => {
     }
   });
 
+  it("a container saved before logs were kept tells its start again, others do not", () => {
+    const s = fresh();
+    run(s, "docker run -d --name web nginx; docker run -d --name old nginx");
+    const before = run(s, "docker logs web").out;
+    const saved = JSON.parse(s.engine.serialize());
+    delete saved.containers.find((c: { name: string }) => c.name === "old").logs;
+    const again = new DockerSession(DockerEngine.deserialize(JSON.stringify(saved)));
+    expect(run(again, "docker logs web").out).toBe(before);
+    expect(run(again, "docker logs old 2>&1").out).toContain("start worker processes");
+  });
+
   it("the exit status is the command's", () => {
     const s = fresh();
     run(s, "docker pull alpine");
