@@ -125,7 +125,7 @@ export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFile
   programs.forEach((p) => put(p === "apk" ? "/sbin/apk" : p.startsWith("apt") ? `/usr/bin/${p}` : `/bin/${p}`, executable()));
   if (alpine) BUSYBOX.forEach((p) => put(`/usr/bin/${p}`, executable()));
   if (spec.name === "bash") put("/bin/bash", executable());
-  const system = ["curl", "nginx", "postgres", "psql", "pg_isready", "ps", "top", "free", "uptime", "pgrep", "pkill"];
+  const system = ["curl", "nginx", "postgres", "psql", "pg_isready", "pg_dump", "mysqldump", "mysqladmin", "mysql", "mariadb", "mariadb-dump", "mariadb-admin", "mongod", "mongosh", "mongo", "caddy", "ps", "top", "free", "uptime", "pgrep", "pkill"];
   for (const p of spec.programs) put(`${system.includes(p) ? "/usr/bin" : "/usr/local/bin"}/${p}`, executable(spec.generic ? `${BINARY}service` : BINARY));
   const [entrypoint] = spec.config.entrypoint;
   if (entrypoint) put(entrypoint.startsWith("/") ? entrypoint : `/usr/local/bin/${entrypoint}`, executable());

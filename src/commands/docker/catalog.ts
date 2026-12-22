@@ -56,9 +56,15 @@ interface Entry {
   cmd: string[];
   env?: (version: string) => string[];
   port?: number;
+  /** More ports it declares. */
+  ports?: number[];
+  volumes?: string[];
+  stopSignal?: string;
   workdir?: string;
   programs?: string[];
   generic?: boolean;
+  /** What depends on the version or on the words of the tag. */
+  variant?: (version: string, tag: string) => Partial<Pick<Entry, "size" | "ports" | "programs" | "cmd" | "env">>;
 }
 
 const ENTRYPOINT = ["docker-entrypoint.sh"];
@@ -68,18 +74,47 @@ const CATALOG: Record<string, Entry> = {
   nginx: {
     size: "187MB", small: "42.6MB", version: "1.25.3",
     versions: { "1.24": "1.24.0", "1.25": "1.25.3" },
-    entrypoint: ["/docker-entrypoint.sh"], cmd: ["nginx", "-g", "daemon off;"], port: 80,
+    entrypoint: ["/docker-entrypoint.sh"], cmd: ["nginx", "-g", "daemon off;"], port: 80, stopSignal: "SIGQUIT",
     env: (v) => [`NGINX_VERSION=${v}`], programs: ["nginx", "curl"],
   },
-  httpd: { size: "168MB", small: "59.4MB", version: "2.4.58", cmd: ["httpd-foreground"], port: 80, workdir: "/usr/local/apache2", programs: ["httpd-foreground"], env: (v) => [`HTTPD_VERSION=${v}`] },
+  httpd: { size: "168MB", small: "59.4MB", version: "2.4.58", cmd: ["httpd-foreground"], port: 80, stopSignal: "SIGWINCH", workdir: "/usr/local/apache2", programs: ["httpd-foreground", "httpd"], env: (v) => ["HTTPD_PREFIX=/usr/local/apache2", `HTTPD_VERSION=${v}`] },
   postgres: {
     size: "432MB", small: "240MB", version: "16.1", versions: { 13: "13.13", 14: "14.10", 15: "15.5", 16: "16.1" },
-    entrypoint: ENTRYPOINT, cmd: ["postgres"], port: 5432,
-    env: (v) => [`PG_MAJOR=${v.split(".")[0]}`, `PG_VERSION=${v}`, "PGDATA=/var/lib/postgresql/data"], programs: ["postgres", "psql", "pg_isready"],
+    entrypoint: ENTRYPOINT, cmd: ["postgres"], port: 5432, stopSignal: "SIGINT", volumes: ["/var/lib/postgresql/data"],
+    env: (v) => [`PG_MAJOR=${v.split(".")[0]}`, `PG_VERSION=${v}`, "PGDATA=/var/lib/postgresql/data"], programs: ["postgres", "psql", "pg_isready", "pg_dump"],
   },
-  mysql: { size: "577MB", version: "8.2.0", entrypoint: ENTRYPOINT, cmd: ["mysqld"], port: 3306, env: (v) => [`MYSQL_VERSION=${v}-1.el8`], programs: ["mysqld", "mysql"] },
-  mariadb: { size: "405MB", version: "11.2.2", entrypoint: ENTRYPOINT, cmd: ["mariadbd"], port: 3306, env: (v) => [`MARIADB_VERSION=1:${v}+maria~ubu2204`], programs: ["mariadbd", "mysql"] },
-  redis: { size: "138MB", small: "41MB", version: "7.2.3", entrypoint: ENTRYPOINT, cmd: ["redis-server"], port: 6379, workdir: "/data", env: (v) => [`REDIS_VERSION=${v}`], programs: ["redis-server", "redis-cli"] },
+  mysql: {
+    size: "577MB", version: "8.2.0", versions: { 5: "5.7.44", 5.7: "5.7.44", 8: "8.2.0", "8.0": "8.0.35" },
+    entrypoint: ENTRYPOINT, cmd: ["mysqld"], port: 3306, ports: [33060], volumes: ["/var/lib/mysql"],
+    env: (v) => ["GOSU_VERSION=1.16", "MYSQL_MAJOR=innovation", `MYSQL_VERSION=${v}-1.el8`], programs: ["mysqld", "mysql", "mysqldump", "mysqladmin"],
+  },
+  mariadb: {
+    size: "405MB", version: "11.2.2", versions: { 10: "10.11.6", 10.11: "10.11.6", 11: "11.2.2", lts: "10.11.6" },
+    entrypoint: ENTRYPOINT, cmd: ["mariadbd"], port: 3306, volumes: ["/var/lib/mysql"], env: (v) => [`MARIADB_VERSION=1:${v}+maria~ubu2204`],
+    // The names of MySQL are gone since version 11.
+    variant: (v) => ({ programs: ["mariadbd", "mariadb", "mariadb-dump", "mariadb-admin", "healthcheck.sh", ...(parseInt(v) < 11 ? ["mysqld", "mysql", "mysqldump", "mysqladmin"] : [])] }),
+  },
+  redis: { size: "138MB", small: "41MB", version: "7.2.3", versions: { 6: "6.2.14", 7: "7.2.3" }, entrypoint: ENTRYPOINT, cmd: ["redis-server"], port: 6379, workdir: "/data", volumes: ["/data"], env: (v) => [`REDIS_VERSION=${v}`], programs: ["redis-server", "redis-cli"] },
+  mongo: {
+    os: "ubuntu", size: "757MB", version: "7.0.4", versions: { 4: "4.4.26", 5: "5.0.23", 6: "6.0.12", 7: "7.0.4" }, entrypoint: ENTRYPOINT, cmd: ["mongod"], port: 27017, volumes: ["/data/configdb", "/data/db"],
+    env: (v) => ["GOSU_VERSION=1.16", "JSYAML_VERSION=3.13.1", `MONGO_MAJOR=${v.split(".").slice(0, 2).join(".")}`, `MONGO_VERSION=${v}`],
+    variant: (v) => ({ programs: ["mongod", parseInt(v) < 6 ? "mongo" : "mongosh"] }),
+  },
+  caddy: {
+    os: "alpine", size: "48.4MB", version: "2.7.6", versions: { 2: "2.7.6" }, cmd: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"], port: 80, ports: [443, 2019], workdir: "/srv",
+    env: (v) => [`CADDY_VERSION=v${v}`, "XDG_CONFIG_HOME=/config", "XDG_DATA_HOME=/data"], programs: ["caddy"],
+  },
+  rabbitmq: {
+    os: "ubuntu", size: "217MB", small: "110MB", version: "3.12.10", versions: { 3: "3.12.10", 3.12: "3.12.10" }, entrypoint: ENTRYPOINT, cmd: ["rabbitmq-server"], port: 5672, ports: [4369, 5671, 15691, 15692, 25672], volumes: ["/var/lib/rabbitmq"],
+    env: (v) => [`RABBITMQ_VERSION=${v}`, "RABBITMQ_DATA_DIR=/var/lib/rabbitmq"], programs: ["rabbitmq-server", "rabbitmqctl", "rabbitmq-diagnostics", "rabbitmq-plugins"],
+    variant: (_, tag) => (tag.includes("management") ? { size: "251MB", ports: [4369, 5671, 15671, 15672, 15691, 15692, 25672] } : {}),
+  },
+  registry: { os: "alpine", size: "25.4MB", version: "2.8.3", versions: { 2: "2.8.3" }, entrypoint: ["/entrypoint.sh"], cmd: ["/etc/docker/registry/config.yml"], port: 5000, volumes: ["/var/lib/registry"], programs: ["registry"] },
+  adminer: { os: "alpine", size: "250MB", version: "4.8.1", versions: { 4: "4.8.1" }, entrypoint: ["entrypoint.sh"], cmd: ["php", "-S", "[::]:8080", "-t", "/var/www/html"], port: 8080, workdir: "/var/www/html", env: (v) => [`ADMINER_VERSION=${v}`, "PHP_VERSION=7.4.33"], programs: ["php"] },
+  wordpress: {
+    size: "739MB", version: "6.4.2", versions: { 6: "6.4.2" }, entrypoint: ENTRYPOINT, cmd: ["apache2-foreground"], port: 80, stopSignal: "SIGWINCH", workdir: "/var/www/html", volumes: ["/var/www/html"],
+    env: () => ["PHP_VERSION=8.2.14", "APACHE_CONFDIR=/etc/apache2"], programs: ["apache2-foreground", "php"],
+  },
   node: {
     size: "1.1GB", small: "118MB", version: "21.5.0", versions: { 14: "14.21.3", 16: "16.20.2", 18: "18.19.0", 20: "20.10.0", 21: "21.5.0", 22: "22.12.0", lts: "20.10.0" },
     entrypoint: ENTRYPOINT, cmd: ["node"], env: (v) => [`NODE_VERSION=${v}`, "YARN_VERSION=1.22.19"], programs: ["node", "npm", "npx", "yarn"],
@@ -98,8 +133,8 @@ const CATALOG: Record<string, Entry> = {
 /** Other official images: the ones that open a shell, and the servers. */
 const WITH_SHELL = ["golang", "rust", "gcc", "centos", "fedora", "amazonlinux", "rockylinux", "bash", "openjdk", "eclipse-temurin", "php", "ruby", "perl"];
 const SERVERS: Record<string, [command: string, port: number]> = {
-  mongo: ["mongod", 27017], rabbitmq: ["rabbitmq-server", 5672], memcached: ["memcached", 11211], caddy: ["caddy", 80], traefik: ["traefik", 80],
-  haproxy: ["haproxy", 80], wordpress: ["apache2-foreground", 80], ghost: ["ghost", 2368], nextcloud: ["apache2-foreground", 80], registry: ["registry", 5000],
+  memcached: ["memcached", 11211], traefik: ["traefik", 80],
+  haproxy: ["haproxy", 80], ghost: ["ghost", 2368], nextcloud: ["apache2-foreground", 80],
   elasticsearch: ["elasticsearch", 9200], influxdb: ["influxd", 8086], cassandra: ["cassandra", 9042], couchdb: ["couchdb", 5984], sonarqube: ["sonarqube", 9000],
   vault: ["vault", 8200], consul: ["consul", 8500], nats: ["nats-server", 4222],
 };
@@ -141,6 +176,7 @@ const ABOUT: Record<string, [about: string, stars: number]> = {
   mariadb: ["MariaDB Server is a high performing open source relational database, forked from MySQL.", 5900], redis: ["Redis is the world's fastest data platform for caching, vector search, and NoSQL databases.", 13000],
   node: ["Node.js is a JavaScript-based platform for server-side and networking applications.", 13700], python: ["Python is an interpreted, interactive, object-oriented, open-source programming language.", 9900],
   ubuntu: ["Ubuntu is a Debian-based Linux operating system based on free software.", 17300], debian: ["Debian is a Linux distribution that's composed entirely of free and open-source software.", 5100],
+  adminer: ["Database management in a single PHP file.", 750],
   "polinux/stress": ["A docker container to generate workload, based on stress", 38],
   alpine: ["A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!", 11200], busybox: ["Busybox base image.", 3400], golang: ["Go (golang) is a general purpose, higher-level, imperative programming language.", 4900],
   rust: ["Rust is a systems programming language focused on safety, speed, and concurrency.", 1200], gcc: ["The GNU Compiler Collection is a compiling system that supports several languages.", 850], centos: ["DEPRECATED; The official build of CentOS.", 7700],
@@ -174,12 +210,13 @@ export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bi
 /** An image of the catalog, or undefined when there is no such image. */
 export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undefined => {
   const name = officialName(repository);
-  const entry = entryFor(name);
-  if (!entry) return undefined;
-  const os = entry.os ?? (tag.includes("alpine") ? "alpine" : "debian");
-  const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|jammy).*$/, "");
-  const known = Object.entries(entry.versions ?? {}).find(([major]) => wanted === major)?.[1];
-  const version = known ?? (/^\d+(\.\d+)+$/.test(wanted) ? wanted : entry.version);
+  const base = entryFor(name);
+  if (!base) return undefined;
+  const os = base.os ?? (tag.includes("alpine") ? "alpine" : "debian");
+  const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|jammy|management).*$/, "");
+  const known = Object.entries(base.versions ?? {}).find(([major]) => wanted === major)?.[1];
+  const version = known ?? (/^\d+(\.\d+)+$/.test(wanted) ? wanted : base.version);
+  const entry: Entry = { ...base, ...base.variant?.(version, tag) };
   return {
     name,
     os,
@@ -191,8 +228,9 @@ export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undef
       env: [`PATH=${PATH}`, ...(entry.env?.(version) ?? [])],
       workdir: entry.workdir ?? "",
       user: "",
-      ports: entry.port ? [entry.port] : [],
-      volumes: [],
+      ports: [...(entry.port ? [entry.port] : []), ...(entry.ports ?? [])],
+      volumes: [...(entry.volumes ?? [])],
+      ...(entry.stopSignal && { stopSignal: entry.stopSignal }),
     },
     programs: entry.programs ?? [],
     generic: entry.generic,
