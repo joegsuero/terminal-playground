@@ -74,6 +74,7 @@ export class ReadlineShell {
       const banner = this.session.welcome();
       if (banner) this.term.write(banner);
     }
+    this.session.onOutput = (lines) => this.interject(lines);
     this.dataSub = this.term.onData((d) => this.onData(d));
     this.prompt();
   }
@@ -82,6 +83,7 @@ export class ReadlineShell {
     this.disposed = true;
     if (this.live?.timer) clearTimeout(this.live.timer);
     this.live = null;
+    this.session.close?.();
     this.dataSub?.dispose();
   }
 
@@ -534,6 +536,21 @@ export class ReadlineShell {
     // Commands write "\n"; a terminal also needs to be told to go back to the left.
     this.term.write(lines.map((l) => lineToAnsi(l).replace(/\r?\n/g, "\r\n")).join("\r\n") + (open ? "" : "\r\n"));
     this.column = open ? this.position(lineToAnsi(lines[lines.length - 1]).split("\n").pop()!).col : 0;
+  }
+
+  /** Print something above the line being typed. */
+  private interject(lines: TerminalLine[]) {
+    if (this.disposed || this.editorOpen) return;
+    if (this.live) {
+      this.writeLines(lines);
+      return;
+    }
+    const up = this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
+    this.term.write((up > 0 ? `\x1b[${up}A` : "") + "\r\x1b[J");
+    this.drawn = { text: "", cursor: 0 };
+    this.column = 0;
+    this.writeLines(lines);
+    this.refresh();
   }
 
   // ---- Commands that take their time -----------------------------------------

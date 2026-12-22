@@ -76,6 +76,10 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
+  /** Where output goes that comes while the prompt is waiting (background jobs). */
+  onOutput?: (lines: TerminalLine[]) => void;
+  /** The pane closed: stop whatever is still running. */
+  close?(): void;
   /** Forget a half-typed command (Ctrl+C at the "> " prompt). */
   cancel?(): void;
   /** Tab-completion candidates for the text before the cursor. */

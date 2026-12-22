@@ -7,13 +7,10 @@ import { diff } from "./diff";
 import { du, find } from "./find";
 import { grep } from "./grep";
 import { tail } from "./tail";
-import { ps } from "./ps";
-import { top } from "./top";
 import { df } from "./df";
 import { free } from "./free";
 import { uname } from "./uname";
 import { date } from "./date";
-import { uptime } from "./uptime";
 import { wget } from "./wget";
 import { curl } from "./curl";
 import { file } from "./file";
@@ -30,9 +27,8 @@ import { groupadd, groups, id, su, sudo, useradd, userdel, usermod, whoami } fro
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
-import { kill } from "./kill";
 import { sed } from "./sed";
-import { jobList } from "./jobs";
+import { kill, pgrep, pkill, ps, top, uptime } from "./processes";
 import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
@@ -106,11 +102,12 @@ export const commands: Record<string, Command> = {
   unalias: unalias,
   du: du,
   kill: kill,
+  pgrep: pgrep,
+  pkill: pkill,
   sed: sed,
   uniq: uniq,
   cut: cut,
   tr: tr,
-  jobs: jobList,
   seq: seq,
   tree: tree,
   tee: tee,
