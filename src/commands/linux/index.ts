@@ -8,7 +8,10 @@ import { du, find } from "./find";
 import { grep } from "./grep";
 import { tail } from "./tail";
 import { df } from "./df";
-import { free } from "./free";
+import { free, vmstat } from "./memory";
+import { ps } from "./ps";
+import { running } from "./running";
+import { holders } from "./holders";
 import { uname } from "./uname";
 import { date } from "./date";
 import { wget } from "./wget";
@@ -30,7 +33,7 @@ import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
 import { sed } from "./sed";
-import { htop, kill, pgrep, pkill, ps, top, uptime } from "./processes";
+import { htop, kill, pgrep, pkill, top, uptime } from "./processes";
 import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
@@ -150,4 +153,7 @@ export const commands: Record<string, Command> = {
   ...numbers,
   jq,
   bc,
+  vmstat,
+  ...running,
+  ...holders,
 };

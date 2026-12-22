@@ -12,6 +12,8 @@ export interface Process {
   started: number;
   /** Resident memory in KiB. */
   memory: number;
+  /** From -20, the first in line for the processor, to 19. */
+  nice?: number;
   /** End it. Returns false if the process ignores the signal. */
   kill?: (signal: string) => boolean;
 }

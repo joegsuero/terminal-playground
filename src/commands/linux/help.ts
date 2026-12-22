@@ -14,7 +14,7 @@ const TOPICS: [title: string, names: string][] = [
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
   ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos"],
-  ["Processes", "ps top htop watch kill pgrep pkill jobs fg bg wait sleep free uptime uname"],
+  ["Processes", "ps top htop pstree watch kill killall pgrep pkill pidof jobs fg bg wait sleep timeout nohup setsid nice renice lsof fuser free vmstat uptime uname"],
   ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date man help clear exit"],
 ];
