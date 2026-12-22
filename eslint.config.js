@@ -24,6 +24,8 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-unused-vars": "off",
+      // Every command that can wait is a generator, also the ones that never do.
+      "require-yield": "off",
     },
   }
 );
