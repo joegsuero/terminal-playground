@@ -1,7 +1,8 @@
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
+import { rawText } from "@/lib/process";
 import { addressOf, parseUrl, request } from "@/lib/web";
-import { baseName, CommandFs, err, info, joinPath, out, parseFlags } from "./util";
+import { baseName, CommandFs, err, info, joinPath, parseFlags } from "./util";
 
 const stamp = () => {
   const d = new Date();
@@ -51,7 +52,7 @@ export const wget: Command = {
 
       const target = o.get("O", "output-document");
       if (target === "-") {
-        lines.push(out(res.body));
+        lines.push(rawText(res.body));
         continue;
       }
       const dir = o.get("P", "directory-prefix");
