@@ -343,7 +343,9 @@ export const wake = (engine: DockerEngine) => {
       running.resume();
       continue;
     }
-    const process = createProcess(engine, engine.containers.find((o) => o.id === id)!, { muted: true });
+    // What it says when it starts is in its log already, unless an older save had none.
+    const muted = (c.logs?.length ?? 0) > 0;
+    const process = createProcess(engine, engine.containers.find((o) => o.id === id)!, { muted });
     if ("step" in process) process.step();
     else engine.update(c.id, { status: "stopped", exitCode: process.code, finishedAt: new Date().toISOString() });
   }
