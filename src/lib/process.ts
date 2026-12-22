@@ -14,8 +14,8 @@ import { generateId } from "./terminalUtils";
 export type Pause =
   /** Continue after this many milliseconds. */
   | { wait: number }
-  /** Continue with a line the user types; null when they press Ctrl+D. */
-  | { ask: { prompt: string; secret?: boolean } }
+  /** Continue with a line the user types; null when they press Ctrl+D, nothing when `wait` has passed. */
+  | { ask: { prompt: string; secret?: boolean; chars?: number }; wait?: number }
   /** Draw the whole pane; continue with the next key, or with nothing after `wait`. */
   | { frame: Frame; wait?: number }
   /** Continue when the user leaves this other shell (one inside a container). */
@@ -28,6 +28,8 @@ export type Running<T = number> = Generator<Pause, T, string | null | undefined>
 
 /** How long until it goes on by itself; undefined when it waits for the user. */
 export const waitOf = (pause: Pause): number | undefined => ("wait" in pause ? pause.wait : undefined);
+/** Whether it only waits for time to pass. */
+export const isNap = (pause: Pause): boolean => !("ask" in pause) && !("frame" in pause) && !("attach" in pause);
 
 /** Ctrl+C, or another signal that ends things, thrown into whatever is running. */
 export class Interrupt {
@@ -38,7 +40,11 @@ export class Interrupt {
 export const SIGNALS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, ILL: 4, TRAP: 5, ABRT: 6, BUS: 7, FPE: 8, KILL: 9, USR1: 10, SEGV: 11, USR2: 12, PIPE: 13, ALRM: 14, TERM: 15, STKFLT: 16, CHLD: 17, CONT: 18, STOP: 19, TSTP: 20 };
 /** `exit`, or `set -e` giving up. */
 export class Exit {
-  constructor(readonly code: number) {}
+  constructor(
+    readonly code: number,
+    /** The signal that ended it, if one did. */
+    readonly signal?: string
+  ) {}
 }
 export class Return {
   constructor(readonly code: number) {}
@@ -146,6 +152,19 @@ export const rawText = (content: string, type: TerminalLine["type"] = "output"):
 export class Input {
   private at = 0;
   constructor(private text: string) {}
+  get ended(): boolean {
+    return this.at >= this.text.length;
+  }
+  /** Up to some character, which is left out, or up to a number of them. `whole` is false when the text ended first. */
+  upTo(end: string, count = Infinity): { text: string; whole: boolean } | null {
+    if (this.ended) return null;
+    const stop = this.text.indexOf(end, this.at);
+    const at = stop === -1 ? this.text.length : stop;
+    if (at - this.at > count) return { text: this.text.slice(this.at, (this.at += count)), whole: true };
+    const text = this.text.slice(this.at, at);
+    this.at = stop === -1 ? at : at + 1;
+    return { text, whole: stop !== -1 || text.length === count };
+  }
   rest(): string {
     return this.text.slice(this.at);
   }
@@ -164,6 +183,8 @@ export interface IO {
   in: Input | null;
   out: Sink;
   err: Sink;
+  /** Descriptors 3 and up. */
+  fds?: Record<number, Sink | Input | null>;
 }
 
 /** What a command with `run` gets. */

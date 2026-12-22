@@ -438,6 +438,14 @@ export class ReadlineShell {
 
   private insert(text: string) {
     if (text) this.change(this.buffer.slice(0, this.cursor) + text + this.buffer.slice(this.cursor), this.cursor + text.length);
+    // `read -n 1` does not wait for Enter.
+    const { chars } = this.question ?? {};
+    if (chars === undefined || this.buffer.length < chars) return;
+    const [line, more] = [this.buffer.slice(0, chars), this.buffer.slice(chars)];
+    this.column = this.position(this.drawn.text).col;
+    this.clearLine();
+    this.answer(line);
+    if (more) this.onData(more);
   }
 
   private erase(from: number, to: number) {
@@ -769,28 +777,46 @@ export class ReadlineShell {
     }
     if (this.question) {
       this.prompt();
+      // `read -t` gives up after a while.
+      if (step.next !== null) this.wakeAt(step.next, () => {
+        this.newLine();
+        this.clearLine();
+      });
       return;
     }
     // A frame that waits for a key has no next step of its own.
     if (step.next === null && step.frame) return;
-    const { live } = this;
+    this.wakeAt(step.next ?? 0);
+  }
+
+  /** Go on with the running command after some time. */
+  private wakeAt(ms: number, before?: () => void) {
+    const live = this.live!;
     live.timer = setTimeout(() => {
-      if (!this.disposed && this.live === live) this.follow(live.run.tick());
-    }, step.next ?? 0);
+      if (this.disposed || this.live !== live) return;
+      before?.();
+      this.question = null;
+      this.follow(live.run.tick());
+    }, ms);
   }
 
   /** The line the running command asked for; null for Ctrl+D. */
   private answer(line: string | null) {
     this.question = null;
+    if (this.live?.timer) clearTimeout(this.live.timer);
     if (this.live) this.follow(this.live.run.tick(line));
   }
 
   private interrupt() {
     const { live } = this;
     if (!live) return;
+    if (!live.run.signal) this.question = null;
+    const step = live.run.signal ? live.run.signal() : { lines: live.run.interrupt(), next: null, done: true };
+    // `trap '' INT`: it goes on as if nothing had happened, with the time it was waiting for.
+    if (!step) return this.question ? this.prompt() : undefined;
     if (live.timer) clearTimeout(live.timer);
     this.question = null;
-    this.follow({ lines: live.run.interrupt(), next: null, done: true });
+    this.follow(step);
   }
 
   // ---- External control (tutorial suggestions) ------------

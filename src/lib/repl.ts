@@ -10,6 +10,8 @@ import type { Frame } from "./screen/frame";
 export interface Question {
   prompt: string;
   secret?: boolean;
+  /** It is answered as soon as this many characters are typed, without Enter. */
+  chars?: number;
 }
 
 /** Where a running command stands after a step. */
@@ -33,6 +35,8 @@ export interface LiveRun {
   tick(answer?: string | null): LiveStep;
   /** Ctrl+C: stops everything and returns the last lines to print. */
   interrupt(): TerminalLine[];
+  /** Ctrl+C for a program that may have something to do first, and even go on. Null when it takes no notice. */
+  signal?(): LiveStep | null;
   /** Ctrl+Z: leave it as a stopped job, for `fg` and `bg`. */
   suspend?(): TerminalLine[];
 }

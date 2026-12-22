@@ -5,7 +5,7 @@
  */
 import { page } from "@/commands/linux/help";
 import type { TerminalLine } from "@/types/types";
-import { evaluate } from "./arith";
+import { compute, evaluate } from "./arith";
 import { builtins } from "./builtins";
 import { check, Operand } from "./condition";
 import { escapeGlob, globRegex, globSource, hasGlob, unescapeGlob } from "./glob";
@@ -23,13 +23,17 @@ import {
   Return,
   Running,
   ShellError,
+  SIGNALS,
   Sink,
   textOf,
 } from "./process";
 import { SHELL_COMMANDS, type ShellSession } from "./ShellSession";
-import { BINARY, programIn } from "./vfs";
+import { expandPrompt } from "./prompt";
+import { SET_ALWAYS, SHOPT_ALWAYS } from "./shellOptions";
+import { letterFlags, menu, quoteText, splitFields, splitPath } from "./shellText";
+import { BINARY, type FileSystemItem, programIn } from "./vfs";
 import { itemAt, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
-import { Assignment, List, literal, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
+import { Assignment, List, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
 
 /** Commands a line may run without pausing before it is taken for an endless loop. */
 const MAX_STEPS = 20_000;
@@ -53,6 +57,10 @@ export class Interpreter {
   private unwritten = "";
   /** The program that runs now, for the list of processes. */
   current = "";
+  /** Traps that are running: they do not call themselves. */
+  private trapping = new Set<string>();
+  /** <(...) and >(...) that commands are using. */
+  private streams: { fd: number; src?: string; io: IO; kept?: boolean }[] = [];
   /** Exit status of the last $(...), which is the status of a bare assignment. */
   private substitutionStatus = 0;
 
@@ -73,6 +81,11 @@ export class Interpreter {
 
   error(io: IO, message: string) {
     io.err.write({ ...rawText(message + "\n", "error") });
+  }
+
+  /** Time passed: what counts is how much it does without stopping. */
+  rested() {
+    this.steps = 0;
   }
 
   private countStep() {
@@ -99,17 +112,65 @@ export class Interpreter {
         }
       }
 
+      if (this.sh.options.has("n") && this.sh.script) continue;
       const tested = then === "&&" || then === "||";
       if (tested) this.conditional++;
       try {
         status = yield* this.pipeline(pipeline, io);
+      } catch (e) {
+        // A signal stops the command. The script goes on if it was waiting for that signal.
+        if (!(e instanceof Interrupt) || !this.sh.traps[e.signal]) throw e;
+        status = 128 + (SIGNALS[e.signal] ?? 0);
+        this.sh.lastExit = status;
+        yield* this.trap(e.signal, io);
       } finally {
         if (tested) this.conditional--;
       }
       this.sh.lastExit = status;
-      if (status !== 0 && this.sh.options.has("e") && !tested && !pipeline.negate && this.conditional === 0) throw new Exit(status);
+      if (this.sh.raised.length > 0) yield* this.notice(io);
+      if (status === 0 || tested || pipeline.negate || this.conditional > 0) continue;
+      const [node] = pipeline.nodes;
+      if (this.sh.traps.ERR && (pipeline.nodes.length > 1 || ["simple", "subshell", "arith", "test"].includes(node?.kind)) && this.reaches("E")) yield* this.trap("ERR", io);
+      if (this.sh.options.has("e")) throw new Exit(status);
     }
     return status;
+  }
+
+  // ---- Traps and signals ----------------------------------------------------------
+
+  /** Whether the traps of commands work here: inside functions, only with `set -E` or `set -T`. */
+  private reaches(option: "E" | "T"): boolean {
+    return this.sh.locals.length === 0 || this.sh.options.has(option);
+  }
+
+  /** Run what `trap` left for a signal, as if between two commands. */
+  private *trap(name: string, io: IO): Running<void> {
+    const { sh } = this;
+    const source = sh.traps[name];
+    if (!source || this.trapping.has(name)) return;
+    const { lastExit, lineNumber, runningText } = sh;
+    this.trapping.add(name);
+    try {
+      yield* this.source(source, io);
+    } finally {
+      this.trapping.delete(name);
+      Object.assign(sh, { lastExit, lineNumber, runningText });
+    }
+  }
+
+  /** Act on the signals this shell was sent by one of its own commands. */
+  private *notice(io: IO): Running<void> {
+    for (const signal of this.sh.raised.splice(0)) {
+      if (this.sh.traps[signal]) yield* this.trap(signal, io);
+      else if (this.sh.traps[signal] === undefined && this.sh.script && !["CHLD", "CONT", "WINCH", "URG"].includes(signal)) throw new Exit(128 + (SIGNALS[signal] ?? 15), signal);
+    }
+  }
+
+  /** Remember which command runs, and tell a DEBUG trap. */
+  private *about(text: string, io: IO): Running<void> {
+    if (this.trapping.size > 0) return;
+    this.sh.runningText = text;
+    if (this.sh.traps.DEBUG && this.reaches("T")) yield* this.trap("DEBUG", io);
   }
 
   /** Run something without waiting for it, in a copy of the shell. */
@@ -121,54 +182,137 @@ export class Interpreter {
     // A job cannot read the keyboard.
     const inner: IO = { ...io, in: io.in ?? new Input("") };
     const announce = (line: string) => io.err.write({ ...rawText(line + "\n", "error"), info: true });
-    const body = shell.isolated(() => shell.list(items, inner), inner);
+    const body = shell.isolated((own) => shell.list(items, own), inner);
     this.sh.startJob(command, body, this.sh.interactive && !this.sh.script ? announce : undefined);
   }
 
   *pipeline(p: Pipeline, io: IO): Running {
+    if (p.timed) return yield* this.timed(p, io);
     let status = 0;
-    if (p.nodes.length === 1) status = yield* this.node(p.nodes[0], io);
-    else {
+    if (p.nodes.length === 1) {
+      status = yield* this.node(p.nodes[0], io);
+      this.sh.pipeStatus = [String(status)];
+    } else if (p.nodes.length > 1) {
       let input = io.in;
-      let failed = 0;
+      const all: number[] = [];
       for (let i = 0; i < p.nodes.length; i++) {
         const last = i === p.nodes.length - 1;
         const pipe = new Capture(this.screen);
-        const stage: IO = { in: input, out: last ? io.out : pipe, err: io.err };
+        const stage: IO = { ...io, in: input, out: last ? io.out : pipe };
         // Every stage is a subshell: `cd` or an assignment in it does not stick.
-        status = yield* this.isolated(() => this.node(p.nodes[i], stage), stage);
-        if (status !== 0) failed = status;
+        const here = last && this.sh.shopts.has("lastpipe") && this.sh.script !== undefined;
+        status = yield* here ? this.node(p.nodes[i], stage) : this.isolated((own) => this.node(p.nodes[i], own), stage);
+        all.push(status);
         input = new Input(pipe.text);
       }
-      if (this.sh.options.has("pipefail")) status = failed;
+      this.sh.pipeStatus = all.map(String);
+      if (this.sh.options.has("pipefail")) status = all.filter((n) => n !== 0).pop() ?? 0;
     }
     return p.negate ? Number(status === 0) : status;
   }
 
-  /** Run something in a subshell: what it changes in the shell is undone after. */
-  *isolated(body: () => Running, io: IO): Running {
-    const saved = this.sh.saveState();
+  /** time: run it, and say how long it took. */
+  private *timed(p: Pipeline, io: IO): Running {
+    const [began, steps] = [Date.now(), this.steps];
+    const status = yield* this.pipeline({ ...p, timed: undefined }, io);
+    const real = (Date.now() - began) / 1000;
+    // Waiting uses no processor. The rest is a guess from how much was done.
+    const user = Math.min(real, p.nodes.length === 0 ? 0 : 0.001 + (Math.max(0, this.steps - steps) % MAX_STEPS) * 0.00004);
+    const system = Math.min(real - user, user / 2);
+    const long = (n: number, places = 3) => `${Math.floor(n / 60)}m${(n % 60).toFixed(places)}s`;
+    const template = p.timed === "short" ? "real %2R\nuser %2U\nsys %2S" : textOfVar(this.sh.getVar("TIMEFORMAT")) ?? "\nreal\t%3lR\nuser\t%3lU\nsys\t%3lS";
+    const text = template.replace(/%(%|P|(\d?)(l?)([RUS]))/g, (_, all: string, places: string, isLong: string, which: string) => {
+      if (all === "%") return "%";
+      if (all === "P") return (real > 0 ? ((user + system) / real) * 100 : 0).toFixed(2);
+      const n = which === "R" ? real : which === "U" ? user : system;
+      const digits = places === "" ? 3 : Math.min(3, Number(places));
+      return isLong ? long(n, digits) : n.toFixed(digits);
+    });
+    if (template !== "") io.err.write({ ...rawText(text + "\n", "error"), info: true });
+    return status;
+  }
+
+  /**
+   * Run something in a subshell: what it changes in the shell is undone after,
+   * its redirections included. `body` gets its own descriptors.
+   */
+  *isolated(body: (io: IO) => Running, io: IO, script = false): Running {
+    const { sh } = this;
+    const saved = sh.saveState();
+    const own = { ...io };
+    const streams = this.streams.length;
+    // Traps stay behind, except the signals nobody listens to and the ones for commands.
+    sh.traps = Object.fromEntries(Object.entries(saved.traps).filter(([name, command]) => command === "" || (!script && ((name === "ERR" && sh.options.has("E")) || (/^(DEBUG|RETURN)$/.test(name) && sh.options.has("T"))))));
+    sh.subshell = script ? 0 : sh.subshell + 1;
     try {
-      return yield* body();
-    } catch (e) {
-      if (e instanceof Exit || e instanceof Return) return e.code;
-      if (!(e instanceof ShellError) || e.code === STOPPED) throw e;
-      this.error(io, this.where() + e.message);
-      return e.code;
+      const status = yield* this.withExitTrap(body(own), own);
+      yield* this.finish(streams, true);
+      return status;
     } finally {
-      this.sh.restoreState(saved);
+      this.streams.length = Math.min(this.streams.length, streams);
+      sh.restoreState(saved);
+    }
+  }
+
+  // ---- <(...) and >(...) ------------------------------------------------------------
+
+  /** A name for a file with what a command prints, or for one it will read. */
+  private *process(p: Part & { t: "process" }, io: IO): Running<string> {
+    const { streams } = this.sh;
+    let fd = 63;
+    while (streams.has(fd)) fd--;
+    streams.set(fd, { content: "" });
+    this.streams.push({ fd, io: { ...io }, src: p.into ? p.src : undefined });
+    if (!p.into) {
+      const capture = new Capture(this.screen);
+      yield* this.isolated((own) => this.source(p.src, own), { ...io, out: capture });
+      streams.get(fd)!.content = capture.text;
+    }
+    return `/dev/fd/${fd}`;
+  }
+
+  /** The command that used them ended: whoever reads what it wrote runs now. */
+  private *finish(from: number, all = false): Running<void> {
+    const ended = this.streams.slice(from).filter((s) => all || !s.kept);
+    this.streams = this.streams.filter((s) => !ended.includes(s));
+    for (const { fd, src, io } of ended.reverse()) {
+      const text = this.sh.streams.get(fd)?.content ?? "";
+      this.sh.streams.delete(fd);
+      if (src !== undefined) yield* this.isolated((own) => this.source(src, own), { ...io, in: new Input(text) });
     }
   }
 
   // ---- Commands ---------------------------------------------------------------
 
   *node(n: Node, io: IO): Running {
+    const streams = this.streams.length;
+    const status = yield* this.run(n, io);
+    if (this.streams.length > streams) yield* this.finish(streams);
+    return status;
+  }
+
+  private *run(n: Node, io: IO): Running {
     this.countStep();
-    this.sh.lineNumber = n.line;
+    if (this.trapping.size === 0 || this.trapping.has("EXIT")) this.sh.lineNumber = n.line;
     let inner = io;
-    if (n.redirections.length > 0 && !(n.kind === "simple" && n.words.length === 0)) {
+    const bare = n.kind === "simple" && n.words.length === 0;
+    if (n.kind === "simple" && !(bare && n.assignments.length === 0)) yield* this.about(n.src, io);
+    if (n.redirections.length > 0 && !bare) {
+      // `exec > file` changes where the shell itself writes from now on.
+      const forGood = n.kind === "simple" && n.words.length === 1 && n.words[0].raw === "exec";
+      const streams = this.streams.length;
       const redirected = yield* this.redirect(n.redirections, io);
       if (!redirected) return 1;
+      if (forGood) {
+        // >(...) is read when the script ends, so at the prompt nobody would see it.
+        if (this.streams.length > streams && !this.sh.script) {
+          this.screen.write(noteLine("(exec > >(...) only works in scripts here)"));
+          return 1;
+        }
+        for (const s of this.streams.slice(streams)) s.kept = true;
+        Object.assign(io, redirected);
+        return 0;
+      }
       inner = redirected;
     }
 
@@ -185,7 +329,9 @@ export class Interpreter {
       case "group":
         return yield* this.list(n.body, inner);
       case "subshell":
-        return yield* this.isolated(() => this.list(n.body, inner), inner);
+        return yield* this.isolated((own) => this.list(n.body, own), inner);
+      case "select":
+        return yield* this.select(n, inner);
       case "if":
         for (const b of n.branches) if ((yield* this.condition(b.test, inner)) === 0) return yield* this.list(b.body, inner);
         return n.otherwise ? yield* this.list(n.otherwise, inner) : 0;
@@ -222,26 +368,61 @@ export class Interpreter {
       }
       case "case": {
         const subject = yield* this.text(n.subject, inner);
+        const flags = this.sh.shopts.has("nocasematch") ? "i" : "";
+        let status = 0;
+        let falling = false;
         for (const c of n.clauses) {
-          for (const p of c.patterns) {
-            if (globRegex(yield* this.pattern(p, inner)).test(subject)) return yield* this.list(c.body, inner);
-          }
+          let fits = falling;
+          for (const p of c.patterns) fits ||= globRegex(yield* this.pattern(p, inner), flags).test(subject);
+          if (!fits) continue;
+          status = yield* this.list(c.body, inner);
+          if (c.end === ";;") return status;
+          falling = c.end === ";&";
         }
-        return 0;
+        return status;
       }
       case "function":
         this.sh.functions[n.name] = n.body;
         return 0;
       case "arith":
+        yield* this.about(`((${n.src}))`, io);
         return Number((yield* this.arithmetic(n.src, inner)) === 0);
       case "test": {
         const operands: Operand[] = [];
         for (const w of n.words) {
           const operator = /^(&&|\|\||[()<>])$/.test(w.raw);
-          operands.push({ text: yield* this.text(w, inner), pattern: yield* this.pattern(w, inner), operator });
+          operands.push({ text: yield* this.text(w, inner), pattern: yield* this.pattern(w, inner), regex: operands[operands.length - 1]?.text === "=~" ? yield* this.regex(w, inner) : undefined, operator });
         }
         return Number(!check(operands, this.sh.conditionScope, true));
       }
+    }
+  }
+
+  /** select: show a menu, read a choice, run the body, and again until something breaks out. */
+  private *select(n: Node & { kind: "select" }, io: IO): Running {
+    const items = n.items ? yield* this.words(n.items, io) : [...this.sh.positional];
+    if (items.length === 0) return 0;
+    const say = (text: string) => io.err.write({ ...rawText(text, "error"), info: true });
+    let status = 0;
+    for (let ask = true; ; ) {
+      if (ask) say(menu(items, Number(textOfVar(this.sh.getVar("COLUMNS")) ?? 80) || 80));
+      const prompt = textOfVar(this.sh.getVar("PS3")) ?? "#? ";
+      let line: string | null | undefined;
+      if (io.in) {
+        say(prompt);
+        line = io.in.line();
+      } else line = this.sh.interactive ? yield { ask: { prompt } } : null;
+      if (line === null || line === undefined) {
+        io.out.write(rawText("\n"));
+        return 1;
+      }
+      this.sh.setVar("REPLY", line);
+      ask = line.trim() === "";
+      if (ask) continue;
+      this.sh.setVar(n.name, (/^\s*\d+\s*$/.test(line) && items[Number(line) - 1]) || "");
+      const turn = yield* this.turn(n.body, io);
+      status = turn.status;
+      if (turn.stop) return status;
     }
   }
 
@@ -277,6 +458,12 @@ export class Interpreter {
     return evaluate(text, this.sh.arithScope);
   }
 
+  /** The same with every digit, however large the number. */
+  private *exact(src: string, io: IO): Running<string> {
+    const text = /[$`]/.test(src) ? yield* this.text(makeWord('"' + src.replace(/"/g, "") + '"'), io) : src;
+    return compute(text, this.sh.arithScope).toString();
+  }
+
   /** An index as written: any text in an associative array, arithmetic elsewhere. */
   private *key(v: Value | undefined, index: string, io: IO): Running<string> {
     return v instanceof Map ? index : String(yield* this.arithmetic(index, io));
@@ -304,7 +491,7 @@ export class Interpreter {
       this.sh.setVar(a.name, withItem(old, key, (a.append ? itemAt(old, key) ?? "" : "") + value));
       return;
     }
-    if (a.append) value = (textOfVar(old) ?? "") + value;
+    if (a.append) value = this.sh.attributes[a.name]?.includes("i") ? `${textOfVar(old) || 0}+(${value})` : (textOfVar(old) ?? "") + value;
     if (exported) this.sh.envVars[a.name] = value;
     else this.sh.setVar(a.name, value);
   }
@@ -312,6 +499,7 @@ export class Interpreter {
   private *simple(n: Node & { kind: "simple" }, io: IO): Running {
     this.substitutionStatus = 0;
     const argv = yield* this.words(n.words, io);
+    const last = argv[argv.length - 1];
 
     if (argv.length === 0) {
       for (const a of n.assignments) yield* this.assign(a, io);
@@ -320,6 +508,7 @@ export class Interpreter {
       return this.substitutionStatus;
     }
 
+    this.sh.lastWord = last;
     if (this.sh.options.has("x")) {
       const quoted = argv.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w}'`));
       io.err.write({ ...rawText(`+ ${quoted.join(" ")}\n`, "error"), info: true });
@@ -355,7 +544,7 @@ export class Interpreter {
     const [name, ...args] = argv;
 
     const fn = options.functions === false ? undefined : this.sh.functions[name];
-    if (fn) return yield* this.callFunction(fn, args, io);
+    if (fn) return yield* this.callFunction(name, fn, args, io);
 
     if (Object.hasOwn(builtins, name)) return ((yield* builtins[name](args, this, io)) as number | undefined) ?? 0;
 
@@ -432,21 +621,34 @@ export class Interpreter {
     }
   }
 
-  private *callFunction(body: Node, args: string[], io: IO): Running {
+  private *callFunction(name: string, body: Node, args: string[], io: IO): Running {
     if (this.callDepth > 200) throw new ShellError("maximum function nesting level exceeded");
-    const { positional } = this.sh;
-    this.sh.positional = args;
-    this.sh.locals.push({});
+    const { sh } = this;
+    const { positional, calls, traps } = sh;
+    const outer = traps.RETURN;
+    if (!sh.options.has("T")) delete traps.RETURN;
+    sh.positional = args;
+    sh.locals.push({});
+    sh.calls = [{ name, line: sh.lineNumber }, ...calls];
     this.callDepth++;
     try {
-      return yield* this.node(body, io);
-    } catch (e) {
-      if (e instanceof Return) return e.code;
-      throw e;
+      let status: number;
+      try {
+        status = yield* this.node(body, io);
+      } catch (e) {
+        if (!(e instanceof Return)) throw e;
+        status = e.code;
+      }
+      sh.lastExit = status;
+      sh.lineNumber = sh.calls[0].line;
+      if (traps.RETURN) yield* this.trap("RETURN", io);
+      return status;
     } finally {
       this.callDepth--;
-      this.sh.positional = positional;
-      this.sh.dropLocals();
+      if (outer !== undefined) traps.RETURN = outer;
+      sh.positional = positional;
+      sh.calls = calls;
+      sh.dropLocals();
     }
   }
 
@@ -500,127 +702,167 @@ export class Interpreter {
   *script(source: string, name: string, args: string[], io: IO): Running {
     if (this.callDepth > 50) throw new ShellError("too many nested scripts");
     this.callDepth++;
+    const { startedAt } = this.sh;
+    const { conditional } = this;
+    this.conditional = 0;
     try {
-      return yield* this.isolated(() => {
+      return yield* this.isolated((own) => {
         // Only exported variables cross into a new shell; aliases and functions do not.
-        this.sh.shellVars = {};
-        this.sh.functions = {};
-        this.sh.aliases = {};
-        this.sh.options = new Set();
-        this.sh.positional = args;
-        this.sh.script = name;
-        this.sh.traps = {};
-        return this.withExitTrap(this.source(source, io), io);
-      }, io);
+        Object.assign(this.sh, { shellVars: { OPTIND: "1" }, functions: {}, aliases: {}, attributes: {}, dirStack: [], calls: [], pipeStatus: ["0"], locals: [], options: new Set(SET_ALWAYS), shopts: new Set(SHOPT_ALWAYS), positional: args, script: name, startedAt: Date.now(), lastExit: 0 });
+        return this.source(source, own, true);
+      }, io, true);
     } finally {
       this.callDepth--;
+      this.conditional = conditional;
+      this.sh.startedAt = startedAt;
     }
   }
 
-  /** Run a script and then what it left in `trap ... EXIT`. */
+  /** Run a script or a subshell, and then what it left in `trap ... EXIT`. */
   private *withExitTrap(body: Running, io: IO): Running {
     let status: number;
+    const leave = function* (this: Interpreter): Running<void> {
+      const { EXIT } = this.sh.traps;
+      delete this.sh.traps.EXIT;
+      if (!EXIT) return;
+      this.sh.traps.EXIT = EXIT;
+      yield* this.trap("EXIT", io);
+      delete this.sh.traps.EXIT;
+    };
     try {
       status = yield* body;
     } catch (e) {
-      if (e instanceof Exit) status = e.code;
+      if (e instanceof Exit) {
+        status = e.code;
+        if (e.signal && this.sh.interactive && e.signal !== "INT") io.err.write({ ...rawText(`${e.signal === "KILL" ? "Killed" : "Terminated"}\n`, "error"), info: true });
+        if (e.signal === "KILL") return status;
+      } else if (e instanceof Return) status = e.code;
       else if (e instanceof ShellError && e.code !== STOPPED) {
         this.error(io, this.where() + e.message);
         status = e.code;
-      } else if (e instanceof Interrupt && this.sh.traps.INT !== undefined) {
-        yield* this.source(this.sh.traps.INT, io);
-        status = STOPPED;
       } else {
-        if (e instanceof Interrupt && this.sh.traps.EXIT) yield* this.source(this.sh.traps.EXIT, io);
+        if (e instanceof Interrupt) yield* leave.call(this);
         throw e;
       }
     }
-    const { EXIT } = this.sh.traps;
-    if (EXIT) {
-      this.sh.lastExit = status;
-      yield* this.source(EXIT, io);
+    this.sh.lastExit = status;
+    try {
+      yield* leave.call(this);
+    } catch (e) {
+      // The trap may end it with another status.
+      if (!(e instanceof Exit)) throw e;
+      status = e.code;
     }
     return status;
   }
 
-  /** Parse and run text in the current shell. */
-  *source(source: string, io: IO): Running {
+  /** Parse and run text in the current shell. With `whole` it is a script: what comes before an error runs. */
+  *source(source: string, io: IO, whole = false): Running {
     let program: List;
+    let failure: SyntaxFailure | undefined;
     try {
-      program = parse(source, (name) => this.sh.aliases[name]);
+      program = parse(source, (name) => (this.sh.shopts.has("expand_aliases") ? this.sh.aliases[name] : undefined), this.sh.shopts.has("extglob"));
     } catch (e) {
       if (!(e instanceof SyntaxFailure)) throw e;
-      this.error(io, this.where() + e.message);
-      return 2;
+      failure = e;
+      program = whole ? e.before ?? [] : [];
     }
-    return yield* this.list(program, io);
+    let status = program.length > 0 ? yield* this.list(program, io) : 0;
+    if (failure) {
+      this.sh.lineNumber = whole ? failure.line ?? 1 : this.sh.lineNumber;
+      this.error(io, this.where() + failure.message);
+      // It shows the line too, when it knows which word was wrong.
+      if (whole && failure.message.includes("near unexpected")) this.error(io, `${this.where()}\`${source.split("\n")[(failure.line ?? 1) - 1]}'`);
+      status = 2;
+    }
+    return status;
   }
 
   // ---- Redirections ---------------------------------------------------------------
 
   private *redirect(list: Redirection[], io: IO): Running<IO | null> {
-    const fds: Record<number, Sink | Input | null> = { 0: io.in, 1: io.out, 2: io.err };
+    const fds: Record<number, Sink | Input | null | undefined> = { ...io.fds, 0: io.in, 1: io.out, 2: io.err };
+    const refuse = (text: string) => {
+      this.error(io, this.where() + text);
+      return null;
+    };
     for (const r of list) {
-      if (r.op === "heredoc") {
-        fds[0] = new Input(yield* this.text(r.target, io));
+      if (r.op === "heredoc" || r.op === "herestring") {
+        fds[r.fd as number] = new Input((yield* this.text(r.target, io)) + (r.op === "heredoc" ? "" : "\n"));
         continue;
       }
-      if (r.op === "herestring") {
-        fds[0] = new Input((yield* this.text(r.target, io)) + "\n");
-        continue;
-      }
+      let { fd } = r;
+      const known = r.variable && textOfVar(this.sh.getVar(r.variable));
       if (r.op === "dup") {
-        const to = literal(r.target)!;
-        if (to !== "-" && fds[Number(to)] === undefined) {
-          this.error(io, `${this.where()}${to}: Bad file descriptor`);
-          return null;
+        const to = (yield* this.text(r.target, io)).trim();
+        const from = to.replace(/(.)-$/, "$1");
+        if (r.variable && to === "-") fd = Number(known);
+        else if (r.variable) fd = this.freeFd(fds, r.variable);
+        if (to === "-") {
+          if (fd === 0) fds[0] = new Input("");
+          else if (fd === 1 || fd === 2) fds[fd] = nowhere;
+          else delete fds[fd as number];
+          continue;
         }
-        const target = to === "-" ? (r.fd === 0 ? new Input("") : nowhere) : fds[Number(to)];
+        if (!/^\d+$/.test(from)) return refuse(`${r.target.raw}: ambiguous redirect`);
+        if (fds[Number(from)] === undefined) return refuse(`${from}: Bad file descriptor`);
+        const target = fds[Number(from)];
         // Errors sent to the output are output from then on.
-        fds[r.fd as number] = r.fd === 2 && target === this.screen ? { write: (line) => this.screen.write(line.type === "error" ? { ...line, type: "output" } : line) } : target;
+        fds[fd as number] = fd === 2 && target === this.screen ? { write: (line) => this.screen.write(line.type === "error" ? { ...line, type: "output" } : line) } : target;
+        if (from !== to) delete fds[Number(from)];
         continue;
       }
       const names = yield* this.words([r.target], io);
-      if (names.length !== 1) {
-        this.error(io, `${this.where()}${r.target.raw}: ambiguous redirect`);
-        return null;
-      }
+      if (names.length !== 1) return refuse(`${r.target.raw}: ambiguous redirect`);
       const path = names[0];
+      if (r.variable) fd = this.freeFd(fds, r.variable);
+      const open = path.match(/^\/dev\/fd\/(\d+)$|^\/dev\/std(in|out|err)$/);
+      const opened = open && !this.sh.streams.has(Number(open[1])) ? Number(open[1] ?? { in: 0, out: 1, err: 2 }[open[2]]) : undefined;
+      if (opened !== undefined) {
+        if (fds[opened] === undefined) return refuse(`${path}: No such file or directory`);
+        if (fd === "both") fds[1] = fds[2] = fds[opened];
+        else fds[fd] = fds[opened];
+        continue;
+      }
       if (r.op === "<") {
-        if (path === "/dev/null") fds[0] = new Input("");
-        else if (path !== "/dev/stdin" && !this.isOwnTerminal(path)) {
+        if (path === "/dev/null") fds[fd as number] = new Input("");
+        else if (this.isOwnTerminal(path)) fds[fd as number] = null;
+        else {
           const text = this.sh.readForRedirect(path);
-          if ("error" in text) {
-            this.error(io, `${this.where()}${path}: ${text.error}`);
-            return null;
-          }
-          fds[0] = new Input(text.content);
+          if ("error" in text) return refuse(`${path}: ${text.error}`);
+          fds[fd as number] = new Input(text.content);
         }
         continue;
       }
       let sink: Sink;
       if (path === "/dev/null") sink = nowhere;
-      else if (path === "/dev/stdout") sink = fds[1] as Sink;
-      else if (path === "/dev/stderr") sink = fds[2] as Sink;
       else if (this.isOwnTerminal(path)) sink = this.screen;
       else {
-        const problem = this.sh.openForWrite(path, r.op === ">>");
-        if (problem) {
-          this.error(io, `${this.where()}${path}: ${problem}`);
-          return null;
-        }
+        const file = this.sh.getFile(path);
+        if (r.op === ">" && this.sh.options.has("C") && file?.type === "file" && !file.device) return refuse(`${path}: cannot overwrite existing file`);
+        const problem = this.sh.openForWrite(path, r.op === ">>" || r.op === "<>");
+        if (problem) return refuse(`${path}: ${problem}`);
         const absolute = this.sh.resolvePath(path);
-        sink = {
-          write: (line) => {
-            if (isNote(line)) this.screen.write(line);
-            else if (!this.sh.append(absolute, textOf(line))) this.unwritten = this.sh.problem;
-          },
+        const write = (line: TerminalLine) => {
+          if (isNote(line)) this.screen.write(line);
+          else if (!this.sh.append(absolute, textOf(line))) this.unwritten = this.sh.problem;
         };
+        // <> both reads and writes.
+        sink = r.op === "<>" ? Object.assign(new Input(file?.content ?? ""), { write }) : { write };
       }
-      if (r.fd === "both") fds[1] = fds[2] = sink;
-      else fds[r.fd] = sink;
+      if (fd === "both") fds[1] = fds[2] = sink;
+      else fds[fd] = sink;
     }
-    return { in: fds[0] as Input | null, out: fds[1] as Sink, err: fds[2] as Sink };
+    const { 0: input, 1: out, 2: err, ...rest } = fds;
+    return { in: input as Input | null, out: out as Sink, err: err as Sink, fds: rest as IO["fds"] };
+  }
+
+  /** The number for {name}> file: from 10 on, and left in the variable. */
+  private freeFd(fds: object, variable: string): number {
+    let fd = 10;
+    while (fd in fds) fd++;
+    this.sh.setVar(variable, String(fd));
+    return fd;
   }
 
   private isOwnTerminal(path: string): boolean {
@@ -633,7 +875,10 @@ export class Interpreter {
   /** Expand words into arguments: variables, $(...), splitting and file names. */
   *words(words: Word[], io: IO): Running<string[]> {
     const out: string[] = [];
-    for (const w of words) for (const f of yield* this.fields(w, io)) out.push(...this.fileNames(f));
+    for (const w of words) {
+      if (w.assigns) out.push(yield* this.text(w, io, true));
+      else for (const f of yield* this.fields(w, io)) out.push(...this.fileNames(f));
+    }
     return out;
   }
 
@@ -661,6 +906,17 @@ export class Interpreter {
     return out;
   }
 
+  /** Expand the right side of =~: what was quoted is not part of the expression. */
+  private *regex(w: Word, io: IO): Running<string> {
+    let out = "";
+    for (const p of w.parts) {
+      const v = p.t === "text" ? p.v : yield* this.value(p, io);
+      const s = Array.isArray(v) ? v.join(" ") : v;
+      out += p.quoted ? s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : s;
+    }
+    return out;
+  }
+
   private tilde(text: string, assignment = false): string {
     const home = this.sh.envVars.HOME ?? "/";
     const expand = (s: string) => s.replace(/^~(?=\/|$)/, home).replace(/^~root(?=\/|$)/, "/root").replace(/^~\+(?=\/|$)/, this.sh.cwd);
@@ -676,6 +932,7 @@ export class Interpreter {
       open.text += text;
       open.pattern += quoted ? escapeGlob(text) : text;
     };
+    const ifs = textOfVar(this.sh.getVar("IFS")) ?? " \t\n";
     const close = () => {
       if (open && !(vanished && open.text === "")) done.push(open);
       open = null;
@@ -701,12 +958,11 @@ export class Interpreter {
     close();
     return done;
 
-    /** An unquoted value falls apart at spaces and line breaks. */
+    /** An unquoted value falls apart at spaces and line breaks, or at what IFS says. */
     function split(value: string) {
-      const pieces = value.split(/[ \t\n]+/);
-      pieces.forEach((piece, n) => {
+      splitFields(value, ifs).forEach((piece, n) => {
         if (n > 0) close();
-        if (piece !== "") add(piece, false);
+        if (piece !== null && (piece !== "" || value !== "")) add(piece, false);
       });
     }
   }
@@ -714,38 +970,52 @@ export class Interpreter {
   /** Match a field against the file system. With no match it stays as it is. */
   private fileNames(f: Field): string[] {
     if (!hasGlob(f.pattern) || this.sh.options.has("f")) return [f.text];
-    const segments = f.pattern.split("/");
+    const { shopts } = this.sh;
+    const flags = shopts.has("nocaseglob") ? "i" : "";
+    const hidden = (segment: string, name: string) => name.startsWith(".") && !segment.startsWith(".") && !shopts.has("dotglob");
+    const names = (base: string, fits: (it: FileSystemItem) => boolean) => this.sh.getDirectory(base === "" ? "." : base).filter(fits).map((it) => it.name).sort((a, b) => a.localeCompare(b));
+    /** Every directory under one, that one too: what a ** goes through. */
+    const under = (base: string): string[] => [base, ...names(base, (it) => it.type === "directory" && !hidden("**", it.name)).flatMap((n) => under(`${base}${n}/`))];
+
+    const segments = splitPath(f.pattern);
     let found: string[] = [""];
     segments.forEach((segment, i) => {
       const last = i === segments.length - 1;
       const next: string[] = [];
       for (const base of found) {
+        if (segment === "**" && shopts.has("globstar")) {
+          if (!last) next.push(...under(base));
+          else for (const dir of under(base)) next.push(...(dir === base && base !== "" ? [base] : []), ...names(dir, (it) => !hidden("**", it.name)).map((n) => dir + n));
+          continue;
+        }
         if (!hasGlob(segment)) {
           const path = base + unescapeGlob(segment);
           if (segment === "" ? base === "" || this.sh.isDirectory(base) : this.sh.pathExists(path)) next.push(last ? path : path + "/");
           continue;
         }
-        const regex = globRegex(segment);
-        const names = this.sh
-          .getDirectory(base === "" ? "." : base)
-          .filter((it) => (segment.startsWith(".") || !it.name.startsWith(".")) && regex.test(it.name) && (last || it.type === "directory" || (it.type === "link" && this.sh.isDirectory(base + it.name))))
-          .map((it) => it.name)
-          .sort((a, b) => a.localeCompare(b));
-        next.push(...names.map((n) => base + n + (last ? "" : "/")));
+        const regex = globRegex(segment, flags);
+        const fits = (it: FileSystemItem) => !hidden(segment, it.name) && regex.test(it.name) && (last || it.type === "directory" || (it.type === "link" && this.sh.isDirectory(base + it.name)));
+        next.push(...names(base, fits).map((n) => base + n + (last ? "" : "/")));
       }
       found = next;
     });
-    return found.length > 0 ? found : [f.text];
+    if (segments.includes("**")) found = [...new Set(found)].sort((a, b) => a.localeCompare(b));
+    if (found.length > 0) return found;
+    if (shopts.has("failglob")) throw new ShellError(`no match: ${f.text}`);
+    return shopts.has("nullglob") ? [] : [f.text];
   }
 
-  private *value(p: Part & { t: "param" | "command" | "arith" }, io: IO): Running<string | string[]> {
-    if (p.t === "arith") return String(yield* this.arithmetic(p.src, io));
+  private *value(p: Part & { t: "param" | "command" | "arith" | "process" }, io: IO): Running<string | string[]> {
+    if (p.t === "arith") return yield* this.exact(p.src, io);
+    if (p.t === "process") return yield* this.process(p, io);
     if (p.t === "param") return yield* this.param(p.expr, p.quoted, io);
 
     const capture = new Capture(this.screen);
     const interactive = this.sh.interactive;
-    const inner: IO = { in: io.in, out: capture, err: io.err };
-    this.substitutionStatus = yield* this.isolated(() => this.source(p.src, inner), inner);
+    const inner: IO = { ...io, out: capture };
+    // $(< file) is its content.
+    const file = p.src.match(/^\s*<\s*([^\s<>|;&()]+)\s*$/)?.[1];
+    this.substitutionStatus = yield* this.isolated((own) => this.source(file ? `cat < ${file}` : p.src, own), inner);
     this.sh.interactive = interactive;
     this.sh.lastExit = this.substitutionStatus;
     return capture.text.replace(/\n+$/, "");
@@ -763,6 +1033,11 @@ export class Interpreter {
       if (/\]$/.test(expr) || expr === "#@" || expr === "#*") return String(itemsOf(v).length);
       return String((textOfVar(v) ?? "").length);
     }
+    const prefix = expr.match(/^!([A-Za-z_]\w*)([*@])$/);
+    if (prefix) {
+      const names = Object.keys({ ...this.sh.envVars, ...this.sh.shellVars }).filter((n) => n.startsWith(prefix[1])).sort();
+      return prefix[2] === "@" ? names : names.join(" ");
+    }
     const m = expr.match(/^(!?)([A-Za-z_]\w*|\d+|[?$!#@*-])(?:\[([^\]]+)\])?([\s\S]*)$/);
     if (!m) throw new ShellError(`\${${expr}}: bad substitution`);
     const [, indirect, name, index, rest] = m;
@@ -776,17 +1051,26 @@ export class Interpreter {
     } else {
       const v = this.lookup(name);
       value = name === "@" || name === "*" ? itemsOf(v) : textOfVar(v);
-      if (indirect && typeof value === "string") value = textOfVar(this.lookup(value));
+      if (indirect && this.sh.targetOf(name) !== name) value = this.sh.targetOf(name);
+      else if (indirect && typeof value === "string") value = textOfVar(this.lookup(value));
     }
 
     const joined = name === "*" || index === "*";
-    const finish = (v: string | string[]) => (Array.isArray(v) && joined && quoted ? v.join(" ") : v);
+    const finish = (v: string | string[]) => (Array.isArray(v) && joined && quoted ? v.join((textOfVar(this.sh.getVar("IFS")) ?? " ").slice(0, 1)) : v);
+    // $0 comes before $1 for those who count.
+    const all = index === undefined && (name === "@" || name === "*");
 
     if (rest === "") {
       if (value === undefined && this.sh.options.has("u")) throw new ShellError(`${name}: unbound variable`);
       return finish(value ?? "");
     }
 
+    const how = rest.match(/^@([QUuLEPAaKk])$/)?.[1];
+    if (how) {
+      if (value === undefined && how !== "A") return "";
+      const change = (s: string) => this.transformed(s, how, name);
+      return finish(Array.isArray(value) ? value.map(change) : change(value ?? ""));
+    }
     const op = rest.match(/^(:?[-=+?]|##?|%%?|\/[/#%]?|\^\^?|,,?|:)([\s\S]*)$/);
     if (!op) throw new ShellError(`\${${expr}}: bad substitution`);
     const [, sign, arg] = op;
@@ -820,10 +1104,12 @@ export class Interpreter {
         const at = start < 0 ? Math.max(0, v.length + start) : start;
         return v.slice(at, count === undefined ? undefined : count < 0 ? count : at + count) as T;
       };
+      if (all && Array.isArray(value)) return finish(start > 0 ? cut([this.sh.script ?? "bash", ...value]) : start === 0 ? cut([this.sh.script ?? "bash", ...value]) : cut(value));
       return Array.isArray(value) ? finish(cut(value)) : cut(value ?? "");
     }
     if (sign[0] === "^" || sign[0] === ",") {
-      const change = (s: string) => (sign[0] === "^" ? s.toUpperCase() : s.toLowerCase());
+      const only = arg === "" ? null : globRegex(yield* this.pattern(makeWord(arg), io));
+      const change = (s: string) => [...s].map((c) => (only && !only.test(c) ? c : sign[0] === "^" ? c.toUpperCase() : c.toLowerCase())).join("");
       return each((s) => (sign.length === 2 ? change(s) : change(s.charAt(0)) + s.slice(1)));
     }
     if (sign[0] === "/") {
@@ -848,6 +1134,31 @@ export class Interpreter {
     });
   }
 
+  /** ${name@Q} and its family. */
+  private transformed(s: string, how: string, name: string): string {
+    const { sh } = this;
+    switch (how) {
+      case "Q":
+      case "K":
+      case "k":
+        return quoteText(s);
+      case "U":
+        return s.toUpperCase();
+      case "u":
+        return s.charAt(0).toUpperCase() + s.slice(1);
+      case "L":
+        return s.toLowerCase();
+      case "E":
+        return makeWord(`$'${s.replace(/'/g, "\\'")}'`).parts.map((p) => ("v" in p ? p.v : "")).join("");
+      case "P":
+        return expandPrompt(sh, s);
+      default: {
+        const letters = letterFlags(sh, name);
+        return how === "a" ? letters : `${letters ? `declare -${letters} ` : ""}${name}=${quoteText(s)}`;
+      }
+    }
+  }
+
   /** A variable or a special parameter. */
   private lookup(name: string): Value | undefined {
     const { sh } = this;
@@ -865,13 +1176,7 @@ export class Interpreter {
       case "!":
         return sh.lastBackgroundPid;
       case "-":
-        return [...sh.options].filter((o) => o.length === 1).join("") + (sh.script ? "" : "i");
-      case "RANDOM":
-        return String(Math.floor(Math.random() * 32768));
-      case "SECONDS":
-        return String(Math.floor((Date.now() - sh.startedAt) / 1000));
-      case "LINENO":
-        return String(sh.lineNumber);
+        return [...sh.options].filter((o) => o.length === 1).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? 1 : -1)).join("") + (sh.script ? "" : "i");
     }
     return sh.getVar(name);
   }

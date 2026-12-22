@@ -673,6 +673,866 @@
       "script": "ln -s a.txt l; sed -i 's/one/ONE/' l; [ -L l ]; echo $?; head -1 l a.txt; ln -s people.txt p; > p; wc -c people.txt; tee p < dir/b.txt; cat people.txt; touch p; ln -s newfile q; touch q; ls newfile",
       "output": "1\n==> l <==\nONE\n\n==> a.txt <==\none\n0 people.txt\nbeta two\nbeta two\nnewfile\n",
       "status": 0
+    },
+    {
+      "script": "while read -r n; do echo \"<$n>\"; done < <(printf '%s\\n' one two)",
+      "output": "<one>\n<two>\n",
+      "status": 0
+    },
+    {
+      "script": "diff <(echo a; echo b) <(echo a; echo c)",
+      "output": "2c2\n< b\n---\n> c\n",
+      "status": 1
+    },
+    {
+      "script": "paste <(seq 3) <(seq 4 6)",
+      "output": "1\t4\n2\t5\n3\t6\n",
+      "status": 0
+    },
+    {
+      "script": "cat <(echo first) <(echo second) | tr a-z A-Z",
+      "output": "FIRST\nSECOND\n",
+      "status": 0
+    },
+    {
+      "script": "echo hello > >(tr a-z A-Z); sleep 0.1",
+      "output": "HELLO\n",
+      "status": 0
+    },
+    {
+      "script": "wc -l < <(seq 7)",
+      "output": "7\n",
+      "status": 0
+    },
+    {
+      "script": "count=0; while read -r _; do ((count++)); done < <(seq 5); echo $count",
+      "output": "5\n",
+      "status": 0
+    },
+    {
+      "script": "mapfile -t list < <(seq 3); echo \"${#list[@]} ${list[1]}\"",
+      "output": "3 2\n",
+      "status": 0
+    },
+    {
+      "script": "cd dir; pushd sub > /dev/null; basename \"$PWD\"; popd > /dev/null; basename \"$PWD\"",
+      "output": "sub\ndir\n",
+      "status": 0
+    },
+    {
+      "script": "mkdir -p x/y z; cd x; pushd y >/dev/null; pushd ../../z >/dev/null; dirs -v | awk '{print $1, $2}' | sed \"s|$PWD|.|\" | cut -c1-3; popd > /dev/null; basename \"$PWD\"; dirs | wc -w",
+      "output": "0 ~\n1 ~\n2 ~\ny\n2\n",
+      "status": 0
+    },
+    {
+      "script": "popd; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "pushd; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "pushd /nope; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "shopt -s nullglob; echo [ *.nope ]; shopt -u nullglob; echo [ *.nope ]",
+      "output": "[ ]\n[ *.nope ]\n",
+      "status": 0
+    },
+    {
+      "script": "shopt -s dotglob; touch .hid; for f in .h* *hid; do echo $f; done",
+      "output": ".hid\n.hid\n",
+      "status": 0
+    },
+    {
+      "script": "mkdir -p a/b/c; touch a/1.js a/b/2.js a/b/c/3.js; shopt -s globstar; echo **/*.js; for d in a/**/; do echo \"$d\"; done",
+      "output": "a/1.js a/b/2.js a/b/c/3.js\na/\na/b/\na/b/c/\n",
+      "status": 0
+    },
+    {
+      "script": "touch A.TXT; shopt -s nocaseglob; ls a.txt",
+      "output": "a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "shopt -s extglob; v=\"  trim me  \"; v=\"${v##+([[:space:]])}\"; v=\"${v%%+([[:space:]])}\"; echo \"[$v]\"",
+      "output": "[trim me]\n",
+      "status": 0
+    },
+    {
+      "script": "shopt nullglob; echo $?; shopt -s nullglob; shopt nullglob; echo $?; shopt -q dotglob; echo $?",
+      "output": "nullglob       \toff\n1\nnullglob       \ton\n0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "shopt nope; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "IFS=: read -r a b c <<< \"x:y:z:w\"; echo \"$a|$b|$c\"",
+      "output": "x|y|z:w\n",
+      "status": 0
+    },
+    {
+      "script": "read -n 3 x <<< abcdef; echo \"[$x]\"",
+      "output": "[abc]\n",
+      "status": 0
+    },
+    {
+      "script": "read -d ';' x <<< \"one two;three\"; echo \"[$x]\"",
+      "output": "[one two]\n",
+      "status": 0
+    },
+    {
+      "script": "read -a words <<< \"one two three\"; echo \"${words[2]} ${#words[@]}\"",
+      "output": "three 3\n",
+      "status": 0
+    },
+    {
+      "script": "read x y <<< 'a\\ b c'; echo \"[$x] [$y]\"; read -r x y <<< 'a\\ b c'; echo \"[$x] [$y]\"",
+      "output": "[a b] [c]\n[a\\] [b c]\n",
+      "status": 0
+    },
+    {
+      "script": "printf 'a\\nb\\n' > in; exec 3< in; read -u 3 x; read -u 3 y; echo \"$x$y\"; exec 3<&-; read -u 3 z; echo $?",
+      "output": "ab\n1\n",
+      "status": 0
+    },
+    {
+      "script": "printf 'no newline' | { read x; echo \"$? [$x]\"; }",
+      "output": "1 [no newline]\n",
+      "status": 0
+    },
+    {
+      "script": "exec 3> out.txt; echo to three >&3; echo more >&3; exec 3>&-; cat out.txt",
+      "output": "to three\nmore\n",
+      "status": 0
+    },
+    {
+      "script": "exec 4>&1; exec > log.txt; echo hidden; exec >&4 4>&-; echo shown; cat log.txt",
+      "output": "shown\nhidden\n",
+      "status": 0
+    },
+    {
+      "script": "exec 2> err.txt; ls /nope-at-all; exec 2>&1; wc -l < err.txt",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "exec 3<> rw.txt; echo hi >&3; exec 3>&-; cat rw.txt",
+      "output": "hi\n",
+      "status": 0
+    },
+    {
+      "script": "exec {fd}> auto.txt; echo x >&$fd; echo $((fd >= 10)); exec {fd}>&-; cat auto.txt",
+      "output": "1\nx\n",
+      "status": 0
+    },
+    {
+      "script": "echo oops >&7; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "{ echo out; echo err >&2; } 2>&1 >/dev/null",
+      "output": "err\n",
+      "status": 0
+    },
+    {
+      "script": "f() { echo out; echo err >&2; }; f 3>&1 1>&2 2>&3 | sed 's/^/pipe:/'",
+      "output": "pipe:err\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo caught; exit 3' TERM; kill -TERM $$; echo not here",
+      "output": "caught\n",
+      "status": 3
+    },
+    {
+      "script": "trap 'echo int' INT; kill -INT $$; echo after",
+      "output": "int\nafter\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo \"failed: $? line $LINENO\"' ERR; false; true; ls /nope 2>/dev/null; if false; then :; fi; false || true",
+      "output": "failed: 1 line 1\nfailed: 2 line 1\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo \"> $BASH_COMMAND\"' DEBUG; x=1; echo $x",
+      "output": "> x=1\n> echo $x\n1\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo usr1' USR1; kill -USR1 $$; echo done",
+      "output": "usr1\ndone\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo bye' EXIT; trap - EXIT; echo nothing",
+      "output": "nothing\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo a' EXIT INT; trap; trap -p INT",
+      "output": "trap -- 'echo a' EXIT\ntrap -- 'echo a' SIGINT\ntrap -- 'echo a' SIGINT\na\n",
+      "status": 0
+    },
+    {
+      "script": "trap '' TERM; kill $$; echo survived",
+      "output": "survived\n",
+      "status": 0
+    },
+    {
+      "script": "set -E; trap 'echo err in $FUNCNAME' ERR; f() { false; true; }; f; echo end",
+      "output": "err in f\nend\n",
+      "status": 0
+    },
+    {
+      "script": "f() { trap 'echo ret' RETURN; echo in; }; f; echo out",
+      "output": "in\nret\nout\n",
+      "status": 0
+    },
+    {
+      "script": "false | true | (exit 3); echo \"${PIPESTATUS[@]}\"; echo \"${PIPESTATUS[0]}\"",
+      "output": "1 0 3\n0\n",
+      "status": 0
+    },
+    {
+      "script": "true | false; echo ${PIPESTATUS[0]} ${PIPESTATUS[1]}",
+      "output": "0 1\n",
+      "status": 0
+    },
+    {
+      "script": "[[ \"2026-01-31\" =~ ^([0-9]+)-([0-9]+)-([0-9]+)$ ]]; echo \"${BASH_REMATCH[@]:1}\"; echo ${#BASH_REMATCH[@]}",
+      "output": "2026 01 31\n4\n",
+      "status": 0
+    },
+    {
+      "script": "re='([a-z]+)=(.*)'; for kv in a=1 name=x=y bad; do if [[ $kv =~ $re ]]; then echo \"${BASH_REMATCH[1]} -> ${BASH_REMATCH[2]}\"; else echo \"no: $kv\"; fi; done",
+      "output": "a -> 1\nname -> x=y\nno: bad\n",
+      "status": 0
+    },
+    {
+      "script": "echo $LINENO",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "f() { echo \"$FUNCNAME ${FUNCNAME[1]} ${#FUNCNAME[@]} $LINENO\"; }; g() { f; }; g",
+      "output": "f g 3 1\n",
+      "status": 0
+    },
+    {
+      "script": "SECONDS=10; echo $SECONDS",
+      "output": "10\n",
+      "status": 0
+    },
+    {
+      "script": "for ((i=0, j=10; i<j; i+=3, j-=2)); do echo \"$i $j\"; done",
+      "output": "0 10\n3 8\n",
+      "status": 0
+    },
+    {
+      "script": "for ((;;)); do ((++n > 3)) && break; echo $n; done",
+      "output": "1\n2\n3\n",
+      "status": 0
+    },
+    {
+      "script": "case b in a) echo a;; b) echo b;& c) echo c;; d) echo d;; esac",
+      "output": "b\nc\n",
+      "status": 0
+    },
+    {
+      "script": "case abc in a*) echo starts;;& *c) echo ends;;& *x*) echo x;; *) echo rest;; esac",
+      "output": "starts\nends\nrest\n",
+      "status": 0
+    },
+    {
+      "script": "set -o | grep -E '^(errexit|pipefail|noclobber)'; set -o errexit; set -o | grep errexit; set +o errexit; set +o | grep errexit",
+      "output": "errexit        \toff\nnoclobber      \toff\npipefail       \toff\nerrexit        \ton\nset +o errexit\n",
+      "status": 0
+    },
+    {
+      "script": "set -o nope; echo $?",
+      "output": "2\n",
+      "status": 0
+    },
+    {
+      "script": "set -o noclobber; echo a > c.txt; echo b > c.txt; echo $?; echo c >| c.txt; cat c.txt",
+      "output": "1\nc\n",
+      "status": 0
+    },
+    {
+      "script": "set -o allexport; NEWVAR=5; set +a; env | grep NEWVAR",
+      "output": "NEWVAR=5\n",
+      "status": 0
+    },
+    {
+      "script": "set -v; echo hi; set +v",
+      "output": "hi\n",
+      "status": 0
+    },
+    {
+      "script": "set -u; echo ${undefined:-ok}; echo $undefined; echo never",
+      "output": "ok\n",
+      "status": 1
+    },
+    {
+      "script": "set -euo pipefail; false | true; echo never",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "select x in red green; do echo \"got $x ($REPLY)\"; break; done <<< 2 2>/dev/null",
+      "output": "got green (2)\n",
+      "status": 0
+    },
+    {
+      "script": "printf '9\\n1\\n' | { select x in a b; do [ -n \"$x\" ] && echo \"$x\" && break || echo bad; done 2>/dev/null; }",
+      "output": "bad\na\n",
+      "status": 0
+    },
+    {
+      "script": "PS3='pick: '; select x in a b c; do echo $x; done <<< 3 2>&1",
+      "output": "1) a\n2) b\n3) c\npick: c\npick: \n",
+      "status": 1
+    },
+    {
+      "script": "time true 2>/dev/null; { time true; } 2>&1 | grep -c real",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "{ time -p true; } 2>&1 | cut -d' ' -f1",
+      "output": "real\nuser\nsys\n",
+      "status": 0
+    },
+    {
+      "script": "TIMEFORMAT='%0R'; { time true; } 2>&1",
+      "output": "0\n",
+      "status": 0
+    },
+    {
+      "script": "! true; echo $?; ! false; echo $?",
+      "output": "1\n0\n",
+      "status": 0
+    },
+    {
+      "script": "declare -r K=1; K=2; echo after",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "declare -i n=5; n+=3; echo $n; n=2*4; echo $n",
+      "output": "8\n8\n",
+      "status": 0
+    },
+    {
+      "script": "declare -l low=ABC; declare -u up=abc; echo $low $up",
+      "output": "abc ABC\n",
+      "status": 0
+    },
+    {
+      "script": "declare -n ref=target; target=5; echo $ref; ref=6; echo $target",
+      "output": "5\n6\n",
+      "status": 0
+    },
+    {
+      "script": "declare -A m=([a]=1 [b]=2); for k in $(printf '%s\\n' \"${!m[@]}\" | sort); do echo \"$k=${m[$k]}\"; done; unset 'm[a]'; echo ${#m[@]}; [[ -v m[b] ]] && echo has",
+      "output": "a=1\nb=2\n1\nhas\n",
+      "status": 0
+    },
+    {
+      "script": "a=(1 2 3); a+=(4); unset 'a[1]'; echo \"${a[@]}\" \"${!a[@]}\" \"${#a[@]}\"; echo \"${a[-1]}\"; echo \"${a[@]:1:2}\"",
+      "output": "1 3 4 0 2 3 3\n4\n3 4\n",
+      "status": 0
+    },
+    {
+      "script": "a=(x y z); for i in \"${!a[@]}\"; do echo \"$i ${a[i]}\"; done; echo \"${a[@]/y/Y}\" \"${a[*]^^}\"",
+      "output": "0 x\n1 y\n2 z\nx Y z X Y Z\n",
+      "status": 0
+    },
+    {
+      "script": "x=hello; echo ${x:1:3} ${x: -2} ${x^} ${x^^} ${x/l/L} ${x//l/L} ${#x} ${x#he} ${x%lo}",
+      "output": "ell lo Hello HELLO heLlo heLLo 5 llo hel\n",
+      "status": 0
+    },
+    {
+      "script": "x=\"a b\"; echo \"${x@Q}\"; y=(1 \"2 3\"); echo \"${y[@]@Q}\"; echo ${x@U}",
+      "output": "'a b'\n'1' '2 3'\nA B\n",
+      "status": 0
+    },
+    {
+      "script": "p=/a/b/file.tar.gz; echo \"${p##*/} ${p%/*} ${p%%.*} ${p#*.}\"",
+      "output": "file.tar.gz /a/b /a/b/file tar.gz\n",
+      "status": 0
+    },
+    {
+      "script": "printf -v out '%03d' 7; echo $out; printf '%s-%s\\n' a b c; printf '%q\\n' \"a b\"; printf '%(%Y)T\\n' 0",
+      "output": "007\na-b\nc-\na\\ b\n1970\n",
+      "status": 0
+    },
+    {
+      "script": "echo $(( 2**10 )) $(( 7/2 )) $(( -7%3 )) $(( 1<<4 | 1 )) $(( 0x1f )) $(( 010 )) $(( 2#101 )) $(( 5>3 ? 1 : 0 ))",
+      "output": "1024 3 -1 17 31 8 5 1\n",
+      "status": 0
+    },
+    {
+      "script": "echo {1..5} {a..e..2} {01..03} x{a,b}y {5..1}",
+      "output": "1 2 3 4 5 a c e 01 02 03 xay xby 5 4 3 2 1\n",
+      "status": 0
+    },
+    {
+      "script": "f() { local x=1; g; echo $x; }; g() { x=2; }; x=0; f; echo $x",
+      "output": "2\n0\n",
+      "status": 0
+    },
+    {
+      "script": "f() { return 7; }; f; echo $?; echo $(f; echo $?)",
+      "output": "7\n7\n",
+      "status": 0
+    },
+    {
+      "script": "f() { echo \"$# $1 ${@:2}\"; shift 2; echo \"$*\"; }; f a b c d",
+      "output": "4 a b c d\nc d\n",
+      "status": 0
+    },
+    {
+      "script": "while getopts \":ab:\" o; do case $o in a) echo A;; b) echo \"B=$OPTARG\";; \\?) echo \"bad $OPTARG\";; :) echo \"need $OPTARG\";; esac; done",
+      "output": "",
+      "status": 0
+    },
+    {
+      "script": "set -- -a -b val -x -b; while getopts \":ab:\" o; do case $o in a) echo A;; b) echo \"B=$OPTARG\";; \\?) echo \"bad $OPTARG\";; :) echo \"need $OPTARG\";; esac; done; echo $OPTIND",
+      "output": "A\nB=val\nbad x\nneed b\n6\n",
+      "status": 0
+    },
+    {
+      "script": "cat <<-END\n\tindented\n\tEND",
+      "output": "indented\n",
+      "status": 0
+    },
+    {
+      "script": "x=5; cat <<< \"$x $((x*2))\"",
+      "output": "5 10\n",
+      "status": 0
+    },
+    {
+      "script": "(cd dir && basename \"$PWD\"); basename \"$PWD\" | wc -l",
+      "output": "dir\n1\n",
+      "status": 0
+    },
+    {
+      "script": "echo a; { echo b; echo c; } | tail -1; (exit 4); echo $?",
+      "output": "a\nc\n4\n",
+      "status": 0
+    },
+    {
+      "script": "if ! grep -q zzz notes 2>/dev/null; then echo missing; fi",
+      "output": "missing\n",
+      "status": 0
+    },
+    {
+      "script": "sleep 0.05 & wait $!; echo \"$? done\"; (exit 3) & wait $!; echo $?",
+      "output": "0 done\n3\n",
+      "status": 0
+    },
+    {
+      "script": "for i in 1 2 3; do (sleep 0.0$((4-i)); echo $i) & done; wait",
+      "output": "3\n2\n1\n",
+      "status": 0
+    },
+    {
+      "script": "sleep 5 & p=$!; kill $p; wait $p 2>/dev/null; echo $?",
+      "output": "143\n",
+      "status": 0
+    },
+    {
+      "script": "hash -r; type -t echo if f ls; command -v nope; echo $?",
+      "output": "builtin\nkeyword\nfile\n1\n",
+      "status": 0
+    },
+    {
+      "script": "eval 'x=3; echo $x'; eval echo '$x'",
+      "output": "3\n3\n",
+      "status": 0
+    },
+    {
+      "script": "f() { echo old; }; eval \"$(declare -f f | sed 's/old/new/')\"; f",
+      "output": "new\n",
+      "status": 0
+    },
+    {
+      "script": "declare -f f; f() { echo hi; }; declare -f f; declare -F f",
+      "output": "f () \n{ \n    echo hi\n}\nf\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"${x:?must be set}\"; echo never",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "unset x; echo \"${x-unset}\" \"${x+set}\"; x=; echo \"${x-unset}\" \"${x:-empty}\" \"${x+set}\"",
+      "output": "unset \n empty set\n",
+      "status": 0
+    },
+    {
+      "script": "IFS=,; a=\"1,2,3\"; for i in $a; do echo $i; done; set -- $a; echo \"$*\" \"$#\"",
+      "output": "1\n2\n3\n1,2,3 3\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"$(echo \"nested $(echo \"quotes\")\")\" `echo back`",
+      "output": "nested quotes back\n",
+      "status": 0
+    },
+    {
+      "script": "echo ~ | wc -l; echo \"~\"; x=~; [ \"$x\" = \"$HOME\" ] && echo same",
+      "output": "1\n~\nsame\n",
+      "status": 0
+    },
+    {
+      "script": "[[ a < b && ! b < a ]] && echo less; [[ -n $x || -z $x ]] && echo either; [[ abc == a* ]] && echo glob; [[ abc == \"a*\" ]] || echo literal",
+      "output": "less\neither\nglob\nliteral\n",
+      "status": 0
+    },
+    {
+      "script": "[ 1 -eq 1 -a 2 -gt 1 ] && echo and; [ \"\" -o x ] && echo or; [ ! -e nope ] && echo not",
+      "output": "and\nor\nnot\n",
+      "status": 0
+    },
+    {
+      "script": "exit_with() { exit $1; }; (exit_with 5); echo $?; exit_with 6; echo never",
+      "output": "5\n",
+      "status": 6
+    },
+    {
+      "script": "echo one; exec echo replaced; echo never",
+      "output": "one\nreplaced\n",
+      "status": 0
+    },
+    {
+      "script": "exec nope-command; echo never",
+      "output": "",
+      "status": 127
+    },
+    {
+      "script": "nope-command; echo $?",
+      "output": "127\n",
+      "status": 0
+    },
+    {
+      "script": ". ./nope; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'echo \"sourced $1\"; return 4; echo never' > lib.sh; . ./lib.sh arg; echo $?",
+      "output": "sourced arg\n4\n",
+      "status": 0
+    },
+    {
+      "script": "echo $BASH_VERSION | cut -c1; echo ${BASH_VERSINFO[0]}; echo ${BASH_SOURCE[0]} $0 $BASH_SUBSHELL; (echo $BASH_SUBSHELL)",
+      "output": "5\n5\ncase.sh case.sh 0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "echo $UID | wc -l; echo ${EUID:+set} ${PPID:+set} ${HOSTNAME:+set} ${RANDOM:+set} ${EPOCHSECONDS:+set}",
+      "output": "1\nset set set set set\n",
+      "status": 0
+    },
+    {
+      "script": "diff <(printf '%s\\n' a b c) <(printf '%s\\n' a c d)",
+      "output": "2d1\n< b\n3a3\n> d\n",
+      "status": 1
+    },
+    {
+      "script": "paste <(seq 3) <(seq 4 6) | tee >(wc -l > n.txt) | tail -1; sleep 0.1; cat n.txt | tr -d ' '",
+      "output": "3\t6\n3\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo got TERM' TERM; kill $$; echo after",
+      "output": "got TERM\nafter\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo got $? ; exit 7' TERM; kill -TERM $$; echo never",
+      "output": "got 0\n",
+      "status": 7
+    },
+    {
+      "script": "trap 'echo bye' EXIT; trap '' TERM; kill $$; echo alive",
+      "output": "alive\nbye\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo USR1' USR1; for i in 1 2; do kill -USR1 $$; done; trap - USR1; trap -p",
+      "output": "USR1\nUSR1\n",
+      "status": 0
+    },
+    {
+      "script": "bash -c 'kill -9 $$'; echo $?",
+      "output": "137\n",
+      "status": 0
+    },
+    {
+      "script": "bash -c 'trap \"echo x\" INT; kill -INT $$; echo y'; echo $?",
+      "output": "x\ny\n0\n",
+      "status": 0
+    },
+    {
+      "script": "(trap 'echo sub end' EXIT; exit 3); echo $?",
+      "output": "sub end\n3\n",
+      "status": 0
+    },
+    {
+      "script": "f() { trap 'echo ret' RETURN; echo in; }; f; echo out",
+      "output": "in\nret\nout\n",
+      "status": 0
+    },
+    {
+      "script": "time_it() { local start=$SECONDS; sleep 0; echo $((SECONDS - start)); }; time_it",
+      "output": "0\n",
+      "status": 0
+    },
+    {
+      "script": "declare -n ref=target; ref=5; echo $target; target=6; echo $ref; echo ${!ref}",
+      "output": "5\n6\ntarget\n",
+      "status": 0
+    },
+    {
+      "script": "set -u; echo \"${x-unset}\"; echo \"$x\"; echo no",
+      "output": "unset\n",
+      "status": 1
+    },
+    {
+      "script": "set -e; f() { false; echo \"still in f\"; }; if f; then echo ok; fi; f; echo never",
+      "output": "still in f\nok\n",
+      "status": 1
+    },
+    {
+      "script": "set -o noclobber; echo a > f1; echo b > f1; echo $?; echo c >| f1; cat f1",
+      "output": "1\nc\n",
+      "status": 0
+    },
+    {
+      "script": "declare -A m=([one]=1 [two]=2); for k in one two; do echo \"$k=${m[$k]}\"; done; unset 'm[one]'; echo ${#m[@]} ${!m[@]}",
+      "output": "one=1\ntwo=2\n1 two\n",
+      "status": 0
+    },
+    {
+      "script": "printf '%05.2f|%-6s|%+d|%x|%o|%e\\n' 3.14159 ab 5 255 8 1234.5",
+      "output": "03.14|ab    |+5|ff|10|1.234500e+03\n",
+      "status": 0
+    },
+    {
+      "script": "printf '%s %s\\n' a b c; printf '%q\\n' \"it's a \\$test\" 'a b'; printf '%b\\n' 'x\\ty'",
+      "output": "a b\nc \nit\\'s\\ a\\ \\$test\na\\ b\nx\ty\n",
+      "status": 0
+    },
+    {
+      "script": "echo {a..e} {1..10..3} {05..08} x{1,2}{a,b} {c..a}",
+      "output": "a b c d e 1 4 7 10 05 06 07 08 x1a x1b x2a x2b c b a\n",
+      "status": 0
+    },
+    {
+      "script": "i=5; echo $((i++ + ++i)) $i $((i<<2 | 1)) $((~i)) $((i>3?10:20)) $((2**10)) $((-7/2)) $((-7%3))",
+      "output": "12 7 29 -8 10 1024 -3 -1\n",
+      "status": 0
+    },
+    {
+      "script": "x=file.tar.gz; echo ${x%.*} ${x%%.*} ${x#*.} ${x##*.} ${x/tar/zip} ${x^^} ${x^} ${#x} ${x:2:3} ${x: -2}",
+      "output": "file.tar file tar.gz gz file.zip.gz FILE.TAR.GZ File.tar.gz 11 le. gz\n",
+      "status": 0
+    },
+    {
+      "script": "IFS=: read -r user _ uid rest <<< \"root:x:0:0:root:/root:/bin/bash\"; echo \"$user $uid $rest\"",
+      "output": "root 0 0:root:/root:/bin/bash\n",
+      "status": 0
+    },
+    {
+      "script": "while IFS=, read -r a b; do echo \"$b-$a\"; done <<< $'1,x\\n2,y'",
+      "output": "x-1\ny-2\n",
+      "status": 0
+    },
+    {
+      "script": "exec 3>out.txt; echo one >&3; echo two >&3; exec 3>&-; cat out.txt; echo bad >&3; echo $?",
+      "output": "one\ntwo\n1\n",
+      "status": 0
+    },
+    {
+      "script": "exec 4<<< \"from a string\"; read -u 4 line; echo \"$line\"; exec 4<&-",
+      "output": "from a string\n",
+      "status": 0
+    },
+    {
+      "script": "{ echo out; echo err >&2; } 2>&1 | sed 's/^/[/;s/$/]/'",
+      "output": "[out]\n[err]\n",
+      "status": 0
+    },
+    {
+      "script": "ls /nope 2>/dev/null || echo \"exit $?\"; false | true; echo ${PIPESTATUS[@]}; set -o pipefail; false | true; echo $?",
+      "output": "exit 2\n1 0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "case \"$(echo hello)\" in h*o) echo match ;;& *ll*) echo also ;& z) echo fell ;; *) echo no ;; esac",
+      "output": "match\nalso\nfell\n",
+      "status": 0
+    },
+    {
+      "script": "arr=(3 1 2); arr+=(9); echo ${arr[@]:1:2} ${#arr[@]} ${!arr[@]} ${arr[-1]}; sorted=($(printf '%s\\n' \"${arr[@]}\" | sort -n)); echo ${sorted[*]}",
+      "output": "1 2 4 0 1 2 3 9\n1 2 3 9\n",
+      "status": 0
+    },
+    {
+      "script": "mapfile -t lines < <(printf 'a b\\nc\\n'); echo \"${#lines[@]}: ${lines[0]}\"",
+      "output": "2: a b\n",
+      "status": 0
+    },
+    {
+      "script": "[[ \"v1.24.3\" =~ ^v([0-9]+)\\.([0-9]+) ]] && echo \"${BASH_REMATCH[1]} ${BASH_REMATCH[2]}\"",
+      "output": "1 24\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"line $LINENO\"; f() { echo \"$FUNCNAME ${BASH_SOURCE[0]}\"; }; f; echo $0 $#",
+      "output": "line 1\nf case.sh\ncase.sh 0\n",
+      "status": 0
+    },
+    {
+      "script": "eval 'a=1; b=$((a+1))'; echo $b; type cd if; type -t echo ls if nope",
+      "output": "2\ncd is a shell builtin\nif is a shell keyword\nbuiltin\nfile\nkeyword\n",
+      "status": 1
+    },
+    {
+      "script": "#!/bin/bash\n# Count the words of a text and show the most used\ndeclare -A count\nwhile read -r line; do\n  for word in $line; do\n    word=${word,,}\n    word=${word//[^a-z]/}\n    [[ -z $word ]] && continue\n    (( count[$word]++ ))\n  done\ndone <<'EOF'\nThe cat and the dog. The end,\nand the CAT again.\nEOF\nfor w in \"${!count[@]}\"; do\n  printf '%d %s\\n' \"${count[$w]}\" \"$w\"\ndone | sort -k1,1nr -k2 | head -3",
+      "output": "4 the\n2 and\n2 cat\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\nset -euo pipefail\nusage() { echo \"usage: $0 [-n NAME] [-v] FILE...\" >&2; exit 2; }\nname=world verbose=0\nmain() {\n  while getopts \"n:vh\" opt; do\n    case $opt in\n      n) name=$OPTARG ;;\n      v) verbose=1 ;;\n      *) usage ;;\n    esac\n  done\n  shift $((OPTIND - 1))\n  (( verbose )) && echo \"files: $#\"\n  for f in \"$@\"; do echo \"hello $name from ${f##*/}\"; done\n}\nmain -v -n ana /tmp/a.txt b.txt",
+      "output": "files: 2\nhello ana from a.txt\nhello ana from b.txt\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# A backup with a lock and cleanup\nwork=$PWD/work; mkdir \"$work\"\ncleanup() { rm -rf \"$work\"; echo \"cleaned\"; }\ntrap cleanup EXIT\nmkdir \"$work/src\"; for i in {1..3}; do echo \"file $i\" > \"$work/src/f$i\"; done\nif ! mkdir \"$work/lock\" 2>/dev/null; then echo locked; exit 1; fi\ncp -r \"$work/src\" \"$work/dst\"\ndiff -r \"$work/src\" \"$work/dst\" && echo \"copies match\"\nfind \"$work/dst\" -type f | wc -l\nexit 3",
+      "output": "copies match\n3\ncleaned\n",
+      "status": 3
+    },
+    {
+      "script": "#!/bin/bash\n# Parse key=value settings, with comments\ncat > app.conf <<EOF\n# settings\nhost = localhost\nport=8080\n\ndebug = true   # on\nEOF\ndeclare -A conf\nwhile IFS='=' read -r key value; do\n  key=${key%%#*}; value=${value%%#*}\n  key=$(echo \"$key\" | xargs); value=$(echo \"$value\" | xargs)\n  [[ -n $key ]] && conf[$key]=$value\ndone < app.conf\necho \"${conf[host]}:${conf[port]} ${conf[debug]}\"\n[[ ${conf[debug]} == true ]] && echo \"debugging\"",
+      "output": "localhost:8080 true\ndebugging\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Retry with a growing wait\nattempt=0\nflaky() { (( ++attempt >= 3 )); }\nretry() {\n  local n=1 max=$1; shift\n  until \"$@\"; do\n    (( n == max )) && { echo \"gave up\"; return 1; }\n    echo \"try $n failed\"\n    sleep 0.01\n    (( n++ ))\n  done\n  echo \"worked after $n\"\n}\nretry 5 flaky\nattempt=-10\nretry 2 flaky || echo \"status $?\"",
+      "output": "try 1 failed\ntry 2 failed\nworked after 3\ntry 1 failed\ngave up\nstatus 1\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Stack and queue with arrays\nstack=()\npush() { stack+=(\"$1\"); }\npop() { local top=${stack[-1]}; unset 'stack[-1]'; REPLY=$top; }\npush a; push \"b c\"; push d\npop; echo \"popped $REPLY, left ${#stack[@]}\"\npop; echo \"popped $REPLY\"\nprintf '[%s]' \"${stack[@]}\"; echo\nqueue=(1 2 3); queue=(\"${queue[@]:1}\"); echo \"${queue[*]}\"",
+      "output": "popped d, left 2\npopped b c\n[a]\n2 3\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# FizzBuzz and primes\nfor i in {1..15}; do\n  s=\n  (( i % 3 )) || s+=Fizz\n  (( i % 5 )) || s+=Buzz\n  echo -n \"${s:-$i} \"\ndone; echo\nfor ((n=2; n<30; n++)); do\n  for ((d=2; d*d<=n; d++)); do (( n % d == 0 )) && continue 2; done\n  printf '%d ' $n\ndone; echo",
+      "output": "1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz \n2 3 5 7 11 13 17 19 23 29 \n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Run jobs in parallel and collect their status\njob() { sleep \"0.0$1\"; return \"$2\"; }\npids=()\njob 3 0 & pids+=($!)\njob 1 4 & pids+=($!)\njob 2 0 & pids+=($!)\nfails=0\nfor p in \"${pids[@]}\"; do wait \"$p\" || { echo \"a job ended with $?\"; ((fails++)); }; done\necho \"failed: $fails of ${#pids[@]}\"",
+      "output": "a job ended with 4\nfailed: 1 of 3\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Log levels and a report\nlog() { local level=$1; shift; printf '[%-5s] %s\\n' \"$level\" \"$*\"; }\nlog INFO starting up\nlog ERROR \"disk full\" >&2 2>/dev/null\n{ log INFO one; log WARN two; } | tee report.txt | grep -c INFO\nwhile IFS= read -r l; do [[ $l =~ ^\\[([A-Z]+)\\ *\\]\\ (.*)$ ]] && echo \"${BASH_REMATCH[1]}:${BASH_REMATCH[2]}\"; done < report.txt",
+      "output": "[INFO ] starting up\n1\nINFO:one\nWARN:two\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Recursion, local and returned text\nfact() { (( $1 <= 1 )) && { echo 1; return; }; local rest; rest=$(fact $(( $1 - 1 ))); echo $(( $1 * rest )); }\nfact 10\ntree() { local d=$1 pad=$2 e; for e in \"$d\"/*; do [[ -e $e ]] || continue; echo \"$pad${e##*/}\"; [[ -d $e ]] && tree \"$e\" \"$pad  \"; done; }\nmkdir -p proj/{src/lib,docs}; touch proj/src/{main,util}.c proj/src/lib/x.c proj/README\ntree proj/src \"\"",
+      "output": "3628800\nlib\n  x.c\nmain.c\nutil.c\n",
+      "status": 1
+    },
+    {
+      "script": "#!/bin/bash\n# Menu driven by a here-document\nmenu() {\n  local PS3=\"> \" choice\n  select choice in \"Show date\" \"Say hello\" Quit; do\n    case $REPLY in\n      1) echo \"a date\" ;;\n      2) echo \"hello\" ;;\n      3) echo \"bye\"; break ;;\n      *) echo \"no option $REPLY\" ;;\n    esac\n  done 2>/dev/null\n}\nmenu <<EOF\n2\n9\n1\n3\nEOF",
+      "output": "hello\nno option 9\na date\nbye\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# CSV report with awk and process substitution\ncat > sales.csv <<EOF\nnorth,10\nsouth,25\nnorth,5\neast,7\nEOF\ndeclare -A total; sum=0\nwhile IFS=, read -r region n; do (( total[$region] += n, sum += n )); done < sales.csv\nwhile read -r region n; do printf '%-6s %3d %5.1f%%\\n' \"$region\" \"$n\" \"$(echo \"$n $sum\" | awk '{print $1*100/$2}')\"; done < <(for r in \"${!total[@]}\"; do echo \"$r ${total[$r]}\"; done | sort -k2 -nr)\necho \"total $sum\"",
+      "output": "south   25  53.2%\nnorth   15  31.9%\neast     7  14.9%\ntotal 47\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Errors handled with trap ERR, and the line where they were\nset -Eeuo pipefail\ntrap 'echo \"error on line $LINENO: $BASH_COMMAND (status $?)\"' ERR\nstep() { echo \"step $1\"; }\nstep 1\ngrep -q nothing /dev/null\nstep 2",
+      "output": "step 1\nerror on line 7: grep -q nothing /dev/null (status 1)\n",
+      "status": 1
+    },
+    {
+      "script": "#!/bin/bash\n# Two outputs kept apart through descriptors\nexec 3>&1\nerrors=$( { echo \"to stdout\" >&3; echo \"to stderr\" >&2; } 2>&1 >/dev/null )\necho \"captured: $errors\"\nexec 3>&-\n{ echo a; echo b >&2; } > >(sed 's/^/out: /' > o.txt) 2> >(sed 's/^/err: /' > e.txt)\nsleep 0.1; cat o.txt e.txt",
+      "output": "to stdout\ncaptured: to stderr\nout: a\nerr: b\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# String functions\ntrim() { local s=$1; s=\"${s#\"${s%%[![:space:]]*}\"}\"; s=\"${s%\"${s##*[![:space:]]}\"}\"; printf '%s' \"$s\"; }\njoin() { local IFS=$1; shift; echo \"$*\"; }\nrev() { local s=$1 out= i; for ((i=${#s}-1; i>=0; i--)); do out+=${s:i:1}; done; echo \"$out\"; }\necho \"[$(trim \"   some text \")]\"\njoin , a b c\nrev stressed\n[[ \"racecar\" == \"$(rev racecar)\" ]] && echo palindrome\nprintf '%s\\n' \"${PATH:+path is set}\"",
+      "output": "[some text]\na,b,c\ndesserts\npalindrome\npath is set\n",
+      "status": 0
+    },
+    {
+      "script": "x=$(cat <<EOF\none $((1+1))\nEOF\n); echo \"$x\"",
+      "output": "one 2\n",
+      "status": 0
+    },
+    {
+      "script": "shopt -s extglob\ntouch f1.txt f2.md f3.log; ls f!(*.log); echo f@(1|2).*\nx=aaab; echo ${x##+(a)}; echo ${x/+(a)/-}\ncase abc123 in +([a-z])+([0-9])) echo yes;; *) echo no;; esac\n[[ foobar == foo@(bar|baz) ]] && echo matched",
+      "output": "f1.txt\nf2.md\nf1.txt f2.md\nb\n-b\nyes\nmatched\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Deploy script with options, usage and colours\nset -euo pipefail\nusage() { cat <<USAGE\nUsage: ${0##*/} [-e env] [-n] version\n  -e  environment (default: staging)\n  -n  dry run\nUSAGE\n}\nenv=staging dry=false\nmain() {\n  while getopts \":e:nh\" opt; do\n    case $opt in\n      e) env=$OPTARG ;;\n      n) dry=true ;;\n      h) usage; return 0 ;;\n      \\?) echo \"unknown option: -$OPTARG\" >&2; usage >&2; return 2 ;;\n      :) echo \"option -$OPTARG needs a value\" >&2; return 2 ;;\n    esac\n  done\n  shift $((OPTIND - 1)); OPTIND=1\n  [[ $# -eq 1 ]] || { usage; return 1; }\n  local version=$1\n  [[ $version =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo \"bad version: $version\"; return 3; }\n  $dry && echo \"[dry run]\"\n  echo \"deploying $version to ${env^^}\"\n}\nmain -e prod 1.2.3\nmain -n 2.0.0\nmain 1.x || echo \"status $?\"\nmain -z 2>/dev/null || echo \"status $?\"\nmain -h | head -1",
+      "output": "deploying 1.2.3 to PROD\n[dry run]\ndeploying 2.0.0 to PROD\nbad version: 1.x\nstatus 3\nstatus 2\nUsage: case.sh [-e env] [-n] version\n",
+      "status": 1
+    },
+    {
+      "script": "#!/bin/bash\n# Retry with backoff\nattempt=0\nflaky() { ((++attempt >= 3)); }\nretry() {\n  local max=$1 delay=0; shift\n  local n\n  for ((n = 1; n <= max; n++)); do\n    if \"$@\"; then echo \"ok after $n\"; return 0; fi\n    echo \"try $n failed, waiting $((delay += n))\"\n  done\n  return 1\n}\nretry 5 flaky\nattempt=-10; retry 2 flaky || echo \"gave up: $?\"",
+      "output": "try 1 failed, waiting 1\ntry 2 failed, waiting 3\nok after 3\ntry 1 failed, waiting 1\ntry 2 failed, waiting 3\ngave up: 1\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Read a config file into an associative array\ncat > app.conf <<'EOF'\n# database\ndb.host = localhost\ndb.port=5432\n\n  name = \"My App\"\nEOF\ndeclare -A conf\nwhile IFS='=' read -r key value; do\n  [[ $key =~ ^[[:space:]]*(#|$) ]] && continue\n  key=${key//[[:space:]]/}\n  value=${value#\"${value%%[![:space:]]*}\"}\n  value=${value%\\\"}; value=${value#\\\"}\n  conf[$key]=$value\ndone < app.conf\nprintf '%s -> %s\\n' host \"${conf[db.host]}\" port \"${conf[db.port]}\" name \"${conf[name]}\"\necho \"${#conf[@]} keys\"\n[[ -v conf[db.host] ]] && echo present\n[[ -v conf[missing] ]] || echo absent",
+      "output": "host -> localhost\nport -> 5432\nname -> My App\n3 keys\npresent\nabsent\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Watch an access log: top clients and errors\n{\nfor i in 1 2 3 1 1 2; do echo \"10.0.0.$i - - [21/Dec] \\\"GET /p$i HTTP/1.1\\\" 200 1$i\"; done\necho '10.0.0.9 - - [21/Dec] \"GET /x HTTP/1.1\" 500 0'\n} > access.log\nawk '{print $1}' access.log | sort | uniq -c | sort -rn | head -2 | awk '{print $2, $1}'\nerrors=$(grep -c '\" 5[0-9][0-9] ' access.log)\ntotal=$(wc -l < access.log)\necho \"errors: $errors of $((total)) ($(( 100 * errors / total ))%)\"\nawk '$8 == 200 { sum += $9 } END { printf \"bytes %d avg %.1f\\n\", sum, sum/NR }' access.log",
+      "output": "10.0.0.1 3\n10.0.0.2 2\nerrors: 1 of 7 (14%)\nbytes 70 avg 10.0\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# A log function, a lock with a descriptor and a trap for errors\nset -E\nlog() { printf '%-5s %s\\n' \"$1\" \"${*:2}\"; }\ntrap 'log ERROR \"line $LINENO: $BASH_COMMAND\"' ERR\nexec 5> run.log\nlog INFO starting up\necho hidden >&5\nfalse\ncheck() { grep -q nothing /dev/null; }\ncheck\nexec 5>&-\nlog INFO \"log has $(wc -l < run.log | tr -d ' ') line\"",
+      "output": "INFO  starting up\nERROR line 9: false\nERROR line 10: grep -q nothing /dev/null\nERROR line 11: grep -q nothing /dev/null\nINFO  log has 1 line\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Rename files in bulk\nmkdir pics; touch pics/{IMG_1.JPG,\"IMG 2.JPG\",note.txt}\nn=0\nfor f in pics/*.JPG; do\n  base=$(basename \"$f\" .JPG)\n  new=\"pics/$(printf 'photo-%03d' $((++n))).jpg\"\n  mv -- \"$f\" \"$new\" && echo \"${base// /_} -> ${new##*/}\"\ndone\nfind pics -type f | sort\nfind pics -name '*.jpg' -print0 | xargs -0 -n1 basename | sort -r",
+      "output": "IMG_2 -> photo-001.jpg\nIMG_1 -> photo-001.jpg\npics/note.txt\npics/photo-001.jpg\nphoto-001.jpg\n",
+      "status": 0
+    },
+    {
+      "script": "#!/bin/bash\n# Number guessing driven by a pipe\nsecret=42\nguess() {\n  local n tries=0\n  while read -rp \"guess: \" n; do\n    ((tries++))\n    if ! [[ $n =~ ^[0-9]+$ ]]; then echo \"not a number: $n\"; continue; fi\n    if (( n < secret )); then echo higher\n    elif (( n > secret )); then echo lower\n    else echo \"found in $tries\"; return; fi\n  done\n  echo \"out of guesses\"\n}\nprintf '%s\\n' 10 abc 90 42 | guess\necho 1 | guess",
+      "output": "higher\nnot a number: abc\nlower\nfound in 4\nhigher\nout of guesses\n",
+      "status": 0
     }
   ]
 }
