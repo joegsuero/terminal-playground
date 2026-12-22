@@ -1,5 +1,5 @@
 /** Commands left running with `&`: their list, and what moves them forward. */
-import { Interrupt, Running } from "./process";
+import { Interrupt, Pause, Running } from "./process";
 import type { Process } from "./machine";
 
 export interface Job {
@@ -57,9 +57,12 @@ export class Jobs {
   step(job: Job): void {
     if (job.state !== "Running") return;
     const { done, value } = job.body.next();
-    if (done) this.end(job, "Done", value);
+    if (done) this.end(job, "Done", value as number);
     // A job has no keyboard: anything but a wait gets no answer, at once.
-    else job.due = Date.now() + ("wait" in value ? value.wait : 0);
+    else {
+      const pause = value as Pause;
+      job.due = Date.now() + ("wait" in pause ? pause.wait : 0);
+    }
   }
 
   kill(job: Job, signal: string): boolean {
