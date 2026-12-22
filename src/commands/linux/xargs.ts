@@ -53,7 +53,7 @@ export const xargs: Command = {
 
     let failed = false;
     for (const argv of calls) {
-      if (!session.findCommand(argv[0]) && !session.findProgram(argv[0]) && !["true", "false", "test", "["].includes(argv[0])) {
+      if (!session.isProgram(argv[0])) {
         io.write([err(`xargs: ${argv[0]}: No such file or directory`)]);
         return 127;
       }

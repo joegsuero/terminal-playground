@@ -553,6 +553,26 @@
       "script": "string=\"a,b,c\"; IFS=',' read -ra P <<< \"$string\"; echo ${P[1]}; echo ${string//,/ }; echo ${string/%c/X} ${string/#a/Y}",
       "output": "b\na b c\na,b,X Y,b,c\n",
       "status": 0
+    },
+    {
+      "script": "find . -name '*.txt' | sort; find dir -type d; find . -maxdepth 1 -type f -name 'n*' | sort; find dir -name c.txt -exec cat {} \\; ; find nope; echo $?",
+      "output": "./a.txt\n./dir/b.txt\n./dir/sub/c.txt\n./noeol.txt\n./nums.txt\n./people.txt\ndir\ndir/sub\n./noeol.txt\n./nums.txt\ngamma\n1\n",
+      "status": 0
+    },
+    {
+      "script": "find . -type f -name '*.txt' -exec wc -l {} + | tail -1; find dir ! -name '*.txt' ; find . \\( -name a.txt -o -name csv.csv \\) -print | sort; find dir -mindepth 1 -type f | sort",
+      "output": " 16 total\ndir\ndir/sub\n./a.txt\n./csv.csv\ndir/b.txt\ndir/sub/c.txt\n",
+      "status": 0
+    },
+    {
+      "script": "touch e1 e2; find . -empty | sort; find . -name 'e?' -delete; ls e1 2>/dev/null; echo $?; find . -size +100c -name '*.csv'; find dir -exec test -d {} \\; -print",
+      "output": "./e1\n./e2\n2\ndir\ndir/sub\n",
+      "status": 0
+    },
+    {
+      "script": "find . -badflag; echo $?; find dir -name b.txt -exec echo \"[{}]\" ';'; find . -name dir -prune -o -name '*.csv' -print; find dir -exec nocmd {} \\; ; echo $?",
+      "output": "1\n[dir/b.txt]\n./csv.csv\n0\n",
+      "status": 0
     }
   ]
 }
