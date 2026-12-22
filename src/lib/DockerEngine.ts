@@ -94,6 +94,8 @@ export class DockerEngine implements DockerEngineData {
   readonly files = new Map<string, MountedFileSystem>();
   /** Steps of the builds since the page opened, by what they were made from. */
   readonly buildCache = new Map<string, CachedStep>();
+  /** Containers waiting to be started again (--restart). */
+  readonly restarts = new Map<string, ReturnType<typeof setTimeout>>();
   /** Main process of each running container. */
   readonly processes = new Map<string, ContainerProcess>();
 

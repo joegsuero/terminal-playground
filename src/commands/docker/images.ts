@@ -3,22 +3,25 @@ import type { DockerEngine } from "@/lib/DockerEngine";
 import { packImages, unpackImages } from "@/lib/imageArchive";
 import type { DockerImage } from "@/types/types";
 import { imageSpec, onDockerHub } from "./catalog";
+import { globRegex } from "@/lib/glob";
 import { detailsOf } from "./files";
+import { formatRows } from "./template";
 import {
   DockerCommandFunction,
   ago,
-  confirm,
+  formatSize,
+  keep,
   fail,
   findImage,
   noise,
   parseOptions,
   parseRef,
   parseSize,
+  pruneCommand,
   refString,
   requireArgs,
   shortId,
   stableId,
-  table,
 } from "./util";
 
 const DAY = 86_400_000;
@@ -90,19 +93,38 @@ export const pull: DockerCommandFunction = (args, engine) => {
 /** `docker images`: newest first, one row per repository:tag. */
 export const images: DockerCommandFunction = (args, engine) => {
   const o = parseOptions("images", args, { bool: ["-a", "--all", "-q", "--quiet", "--digests", "--no-trunc"], value: ["-f", "--filter", "--format"] });
-  if (o.get("--format")) fail("unknown flag: --format\nSee 'docker images --help'.");
   let list = [...engine.images].sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0));
   const want = o.positional[0];
   if (want) {
     const r = parseRef(want);
     list = list.filter((i) => i.repository === r.repository && (!want.includes(":") || i.tag === r.tag));
   }
-  if (o.get("-f", "--filter") === "dangling=true") list = list.filter((i) => i.repository === "<none>");
+  list = keep(list, o.all("-f", "--filter"), {
+    dangling: (i, v) => (i.repository === "<none>") === (v === "true"),
+    reference: (i, v) => globRegex(v).test(i.repository) || globRegex(v).test(refString(i)),
+    label: () => false,
+  });
   if (o.has("-q", "--quiet")) return list.map((i) => shortId(i.id)).join("\n");
-  return table(
-    ["REPOSITORY", "TAG", "IMAGE ID", "CREATED", "SIZE"],
-    list.map((i) => [i.repository, i.tag, o.has("--no-trunc") ? i.id : shortId(i.id), ago(i.created), i.size])
-  );
+  const rows = list.map((i) => ({
+    Repository: i.repository,
+    Tag: i.tag,
+    ID: o.has("--no-trunc") ? i.id : shortId(i.id),
+    Digest: `sha256:${stableId(`${refString(i)}/digest`)}`,
+    CreatedSince: ago(i.created),
+    CreatedAt: `${i.created.slice(0, 19).replace("T", " ")} +0000 UTC`,
+    Size: i.size,
+  }));
+  return formatRows(o.get("--format") ?? "table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedSince}}\t{{.Size}}", rows, { Repository: "REPOSITORY", Tag: "TAG", ID: "IMAGE ID", Digest: "DIGEST", CreatedSince: "CREATED", CreatedAt: "CREATED AT", Size: "SIZE" });
+};
+
+export const push: DockerCommandFunction = (args, engine) => {
+  const o = parseOptions("push", args, { bool: ["-a", "--all-tags", "-q", "--quiet"] });
+  requireArgs("push", o.positional, 1, "docker push [OPTIONS] NAME[:TAG]", true);
+  const image = findImage(engine, o.positional[0]);
+  const { repository } = parseRef(o.positional[0]);
+  const full = `The push refers to repository [docker.io/${hubPath(repository)}]`;
+  if (!image) return { out: full, err: `An image does not exist locally with the tag: ${repository}` };
+  return { out: full, err: "denied: requested access to the resource is denied", note: "(this playground has no account to push with: real Docker asks for `docker login` first, and the image has to be named YOUR-USER/NAME)" };
 };
 
 /** `docker rmi`: untag, and delete the image when no tag is left. */
@@ -196,21 +218,18 @@ export const load: DockerCommandFunction = (args, engine, { session, io }) => {
   return out.join("\n");
 };
 
-export const imagePrune: DockerCommandFunction = (args, engine) => {
-  const o = parseOptions("image prune", args, { bool: ["-f", "--force", "-a", "--all"] });
-  const all = o.has("-a", "--all");
-  const { prefix, note } = confirm(
-    o.has("-f", "--force"),
-    all ? "WARNING! This will remove all images without at least one container associated to them." : "WARNING! This will remove all dangling images."
-  );
-  const inUse = new Set(engine.containers.map((c) => c.imageId));
-  const gone = engine.images.filter((i) => !inUse.has(i.id) && (all || i.repository === "<none>"));
-  engine.setImages(engine.images.filter((i) => !gone.includes(i)));
-  const body = gone.length
-    ? `Deleted Images:\n${gone.map((i) => (i.repository === "<none>" ? `deleted: ${i.id}` : `untagged: ${refString(i)}\ndeleted: ${i.id}`)).join("\n")}\n\n`
-    : "";
-  return { out: `${prefix}${body}Total reclaimed space: 0B`, note };
-};
+export const imagePrune = pruneCommand(
+  "image prune",
+  ["-a", "--all"],
+  (o) => (o.has("-a", "--all") ? "WARNING! This will remove all images without at least one container associated to them." : "WARNING! This will remove all dangling images."),
+  (engine, o) => {
+    const inUse = new Set(engine.containers.map((c) => c.imageId));
+    const gone = engine.images.filter((i) => !inUse.has(i.id) && (o.has("-a", "--all") || i.repository === "<none>"));
+    engine.setImages(engine.images.filter((i) => !gone.includes(i)));
+    const list = gone.map((i) => (i.repository === "<none>" ? `deleted: ${i.id}` : `untagged: ${refString(i)}\ndeleted: ${i.id}`)).join("\n");
+    return `${gone.length ? `Deleted Images:\n${list}\n\n` : ""}Total reclaimed space: ${formatSize(gone.reduce((n, i) => n + parseSize(i.size), 0))}`;
+  }
+);
 
 /** `docker inspect` for an image. */
 export const imageJson = (engine: DockerEngine, img: DockerImage) => {

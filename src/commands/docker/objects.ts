@@ -1,10 +1,13 @@
 /** `docker volume …` and `docker network …`. */
 import type { DockerEngine, DockerNetwork, DockerVolume } from "@/lib/DockerEngine";
 import { createVolumeFiles, removeVolumeFiles, volumePath } from "./files";
+import { applyFormat, formatRows } from "./template";
 import {
   assignAddresses,
   DockerCommandFunction,
-  confirm,
+  formatSize,
+  keep,
+  pruneCommand,
   attachments,
   containerIp,
   freeSubnet,
@@ -17,7 +20,6 @@ import {
   requireArgs,
   shortId,
   subnetOf,
-  table,
 } from "./util";
 
 const now = () => new Date().toISOString();
@@ -26,6 +28,11 @@ const now = () => new Date().toISOString();
 
 const volumeUsers = (engine: DockerEngine, name: string) =>
   engine.containers.filter((c) => (c.mounts ?? []).some((m) => m.split(":")[0] === name));
+
+export const volumeSize = (engine: DockerEngine, name: string): number => {
+  const add = (dir: string): number => engine.host.list(dir).reduce((n, i) => n + (i.type === "directory" ? add(`${dir}/${i.name}`) : i.size), 0);
+  return add(volumePath(name));
+};
 
 export const volumeJson = (v: DockerVolume) => ({
   CreatedAt: v.createdAt,
@@ -49,16 +56,24 @@ const volumeCmds: Record<string, DockerCommandFunction> = {
   },
   ls: (args, engine) => {
     const o = parseOptions("volume ls", args, { bool: ["-q", "--quiet"], value: ["-f", "--filter", "--format"] });
-    if (o.has("-q", "--quiet")) return engine.volumes.map((v) => v.name).join("\n");
-    return table(["DRIVER", "VOLUME NAME"], engine.volumes.map((v) => [v.driver, v.name]));
+    const list = keep(engine.volumes, o.all("-f", "--filter"), {
+      dangling: (v, want) => (volumeUsers(engine, v.name).length === 0) === (want === "true"),
+      name: (v, want) => v.name.includes(want),
+      driver: (v, want) => v.driver === want,
+    });
+    if (o.has("-q", "--quiet")) return list.map((v) => v.name).join("\n");
+    const rows = list.map((v) => ({ Driver: v.driver, Name: v.name, Mountpoint: volumePath(v.name), Scope: "local", Size: formatSize(volumeSize(engine, v.name)) }));
+    return formatRows(o.get("--format") ?? "table {{.Driver}}\t{{.Name}}", rows, { Driver: "DRIVER", Name: "VOLUME NAME", Mountpoint: "MOUNTPOINT", Scope: "SCOPE", Size: "SIZE" });
   },
   inspect: (args, engine) => {
     const o = parseOptions("volume inspect", args, { value: ["-f", "--format"] });
     requireArgs("volume inspect", o.positional, 1, "docker volume inspect [OPTIONS] VOLUME [VOLUME...]");
     const found = o.positional.map((n) => engine.volumes.find((v) => v.name === n));
     const missing = o.positional.filter((_, i) => !found[i]);
+    const format = o.get("-f", "--format");
+    const list = found.filter(Boolean).map((v) => volumeJson(v!));
     return {
-      out: found.some(Boolean) ? JSON.stringify(found.filter(Boolean).map((v) => volumeJson(v!)), null, 4) : "[]",
+      out: format ? list.map((v) => applyFormat(format, v)).join("\n") : JSON.stringify(list, null, 4),
       err: missing.map((n) => `Error response from daemon: get ${n}: no such volume`).join("\n") || undefined,
     };
   },
@@ -83,16 +98,19 @@ const volumeCmds: Record<string, DockerCommandFunction> = {
     }
     return { out: out.join("\n") || undefined, err: err.join("\n") || undefined };
   },
-  prune: (args, engine) => {
-    const o = parseOptions("volume prune", args, { bool: ["-f", "--force", "-a", "--all"] });
-    const { prefix, note } = confirm(o.has("-f", "--force"), `WARNING! This will remove ${o.has("-a", "--all") ? "all" : "anonymous"} local volumes not used by at least one container.`);
-    // Without -a only the ones Docker named itself go.
-    const gone = engine.volumes.filter((v) => !volumeUsers(engine, v.name).length && (o.has("-a", "--all") || /^[0-9a-f]{64}$/.test(v.name)));
-    engine.volumes = engine.volumes.filter((v) => !gone.includes(v));
-    gone.forEach((v) => removeVolumeFiles(engine, v.name));
-    const body = gone.length ? `Deleted Volumes:\n${gone.map((v) => v.name).join("\n")}\n\n` : "";
-    return { out: `${prefix}${body}Total reclaimed space: 0B`, note };
-  },
+  prune: pruneCommand(
+    "volume prune",
+    ["-a", "--all"],
+    (o) => `WARNING! This will remove ${o.has("-a", "--all") ? "all" : "anonymous"} local volumes not used by at least one container.`,
+    (engine, o) => {
+      // Without -a only the ones Docker named itself go.
+      const gone = engine.volumes.filter((v) => !volumeUsers(engine, v.name).length && (o.has("-a", "--all") || /^[0-9a-f]{64}$/.test(v.name)));
+      const freed = gone.reduce((n, v) => n + volumeSize(engine, v.name), 0);
+      engine.volumes = engine.volumes.filter((v) => !gone.includes(v));
+      gone.forEach((v) => removeVolumeFiles(engine, v.name));
+      return `${gone.length ? `Deleted Volumes:\n${gone.map((v) => v.name).join("\n")}\n\n` : ""}Total reclaimed space: ${formatSize(freed)}`;
+    }
+  ),
 };
 
 // ---- Networks -------------------------------------------------------------------
@@ -151,19 +169,24 @@ const networkCmds: Record<string, DockerCommandFunction> = {
   },
   ls: (args, engine) => {
     const o = parseOptions("network ls", args, { bool: ["-q", "--quiet", "--no-trunc"], value: ["-f", "--filter", "--format"] });
-    if (o.has("-q", "--quiet")) return engine.networks.map((n) => shortId(n.id)).join("\n");
-    return table(
-      ["NETWORK ID", "NAME", "DRIVER", "SCOPE"],
-      engine.networks.map((n) => [shortId(n.id), n.name, n.driver, "local"])
-    );
+    const list = keep(engine.networks, o.all("-f", "--filter"), {
+      name: (n, want) => n.name.includes(want),
+      driver: (n, want) => n.driver === want,
+      type: (n, want) => (n.builtin ? "builtin" : "custom") === want,
+    });
+    if (o.has("-q", "--quiet")) return list.map((n) => shortId(n.id)).join("\n");
+    const rows = list.map((n) => ({ ID: o.has("--no-trunc") ? n.id : shortId(n.id), Name: n.name, Driver: n.driver, Scope: "local" }));
+    return formatRows(o.get("--format") ?? "table {{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}", rows, { ID: "NETWORK ID", Name: "NAME", Driver: "DRIVER", Scope: "SCOPE" });
   },
   inspect: (args, engine) => {
     const o = parseOptions("network inspect", args, { bool: ["-v", "--verbose"], value: ["-f", "--format"] });
     requireArgs("network inspect", o.positional, 1, "docker network inspect [OPTIONS] NETWORK [NETWORK...]");
     const found = o.positional.map((r) => findNetwork(engine, r));
     const missing = o.positional.filter((_, i) => !found[i]);
+    const format = o.get("-f", "--format");
+    const list = found.filter(Boolean).map((n) => networkJson(engine, n!));
     return {
-      out: found.some(Boolean) ? JSON.stringify(found.filter(Boolean).map((n) => networkJson(engine, n!)), null, 4) : "[]",
+      out: format ? list.map((n) => applyFormat(format, n)).join("\n") : JSON.stringify(list, null, 4),
       err: missing.map((r) => `Error response from daemon: network ${r} not found`).join("\n") || undefined,
     };
   },
@@ -210,13 +233,16 @@ const networkCmds: Record<string, DockerCommandFunction> = {
     engine.update(c.id, { networks: left.length > 0 ? left : [{ name: "none" }] });
     return "";
   },
-  prune: (args, engine) => {
-    const o = parseOptions("network prune", args, { bool: ["-f", "--force"] });
-    const { prefix, note } = confirm(o.has("-f", "--force"), "WARNING! This will remove all custom networks not used by at least one container.");
-    const gone = engine.networks.filter((n) => !n.builtin && !networkUsers(engine, n).length);
-    engine.networks = engine.networks.filter((n) => !gone.includes(n));
-    return { out: `${prefix}${gone.length ? `Deleted Networks:\n${gone.map((n) => n.name).join("\n")}` : ""}`.trimEnd() || undefined, note };
-  },
+  prune: pruneCommand(
+    "network prune",
+    [],
+    () => "WARNING! This will remove all custom networks not used by at least one container.",
+    (engine) => {
+      const gone = engine.networks.filter((n) => !n.builtin && !networkUsers(engine, n).length);
+      engine.networks = engine.networks.filter((n) => !gone.includes(n));
+      return gone.length ? `Deleted Networks:\n${gone.map((n) => n.name).join("\n")}` : "";
+    }
+  ),
 };
 
 export const volume = group("volume", volumeCmds, { list: "ls", remove: "rm" });

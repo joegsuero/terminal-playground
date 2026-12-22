@@ -34,6 +34,8 @@ export class ContainerProcess {
   readonly viewers = new Set<Pick<IO, "out" | "err">>();
   private body: Running;
   private pause?: Pause;
+  /** Someone stopped it. */
+  private asked = false;
   private due = 0;
   private timer?: ReturnType<typeof setTimeout>;
   /** Someone in front of it moves it along (docker run without -d). */
@@ -46,7 +48,7 @@ export class ContainerProcess {
     argv: string[],
     private readonly container: { tty?: boolean; logs: LogEntry[] },
     stdin: Input | null,
-    private readonly ended: (code: number) => void,
+    private readonly ended: (code: number, asked: boolean) => void,
     muted = false
   ) {
     this.muted = muted;
@@ -118,6 +120,7 @@ export class ContainerProcess {
    * that does not listen to signals has to be killed.
    */
   stop(signal = "TERM"): boolean {
+    this.asked = true;
     if (this.code !== undefined) return true;
     if (signal === "KILL") {
       this.body.return(0);
@@ -140,7 +143,7 @@ export class ContainerProcess {
     this.code = code;
     for (const guest of [this.session, ...this.guests]) guest.closed = "(the container is no longer running: you are back on the host)";
     this.session.close();
-    this.ended(code);
+    this.ended(code, this.asked);
   }
 
   /**
@@ -276,12 +279,13 @@ export const createProcess = (engine: DockerEngine, c: DockerContainer, options:
     argv,
     c as { tty?: boolean; logs: LogEntry[] },
     options.stdin ?? null,
-    (code) => {
+    (code, asked) => {
       engine.processes.delete(c.id);
       const now = engine.containers.find((o) => o.id === c.id);
       if (!now) return;
       if (now.autoRemove) forget(engine, c.id);
       else engine.update(c.id, { status: "stopped", exitCode: code, finishedAt: new Date().toISOString() });
+      if (!asked && !now.autoRemove) startAgain(engine, engine.containers.find((o) => o.id === c.id)!);
     },
     options.muted
   );
@@ -289,8 +293,35 @@ export const createProcess = (engine: DockerEngine, c: DockerContainer, options:
   return process;
 };
 
+/** What --restart asks for when a container ends by itself. Each try waits twice as long. */
+const startAgain = (engine: DockerEngine, c: DockerContainer) => {
+  const [policy, max] = (c.restart ?? "no").split(":");
+  const tries = c.restarts ?? 0;
+  if (policy === "no" || (policy === "on-failure" && (c.exitCode === 0 || tries >= Number(max ?? Infinity)))) return;
+  engine.update(c.id, { restarting: true });
+  const wait = Math.min(100 * 2 ** tries, 60_000);
+  engine.restarts.set(
+    c.id,
+    setTimeout(() => {
+      const now = engine.containers.find((o) => o.id === c.id);
+      if (!now?.restarting) return;
+      engine.update(c.id, { restarting: undefined, restarts: tries + 1, status: "running", startedAt: new Date().toISOString() });
+      const process = createProcess(engine, engine.containers.find((o) => o.id === c.id)!);
+      if ("step" in process) process.step();
+      else engine.update(c.id, { status: "stopped", exitCode: process.code });
+    }, wait)
+  );
+};
+
+export const cancelRestart = (engine: DockerEngine, id: string) => {
+  clearTimeout(engine.restarts.get(id));
+  engine.restarts.delete(id);
+  if (engine.containers.some((c) => c.id === id && c.restarting)) engine.update(id, { restarting: undefined });
+};
+
 /** Remove a container and everything it had. */
 export const forget = (engine: DockerEngine, id: string) => {
+  cancelRestart(engine, id);
   engine.processes.get(id)?.stop("KILL");
   const c = engine.containers.find((o) => o.id === id);
   engine.setContainers(engine.containers.filter((o) => o.id !== id));
@@ -303,6 +334,7 @@ export const forget = (engine: DockerEngine, id: string) => {
 export const wake = (engine: DockerEngine) => {
   for (const { id } of engine.containers) {
     const c = engine.containers.find((o) => o.id === id)!;
+    if (c.restarting) startAgain(engine, c);
     if (c.status !== "running") continue;
     // Older saves did not keep the address.
     if (!c.networks?.[0]?.ip) engine.update(c.id, { networks: assignAddresses(engine, c) });
@@ -319,4 +351,5 @@ export const wake = (engine: DockerEngine) => {
 
 export const sleep = (engine: DockerEngine) => {
   for (const p of engine.processes.values()) p.hold();
+  for (const timer of engine.restarts.values()) clearTimeout(timer);
 };
