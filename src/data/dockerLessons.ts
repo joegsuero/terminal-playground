@@ -2,7 +2,8 @@ import { Lesson } from "@/types/types";
 
 /**
  * Docker lessons. They build on each other, starting from an empty daemon:
- * lesson 3 creates my-nginx, which lessons 4–6 use; lesson 11 cleans up.
+ * lesson 3 creates my-nginx, which lessons 4–6 use; lesson 11 cleans up, and
+ * lesson 13 builds the app of lesson 7 again.
  * src/lib/docker.test.ts and lessons.test.ts run all of them in order, so every step
  * must work in the simulator.
  */
@@ -258,6 +259,41 @@ export const dockerLessons: Lesson[] = [
       "Nothing. ls now shows nginx.tar",
       "Untagged: my-custom-nginx:latest",
       "Loaded image: my-custom-nginx:latest",
+    ],
+  },
+  {
+    id: "13",
+    title: "Docker Compose",
+    description: "Describe an app of several containers in one file",
+    commands: [
+      "printf 'services:\\n  web:\\n    build: .\\n    ports: [\"3000:3000\"]\\n  cache:\\n    image: redis\\n' > compose.yaml",
+      "cat compose.yaml",
+      "docker compose up -d",
+      "docker compose ps",
+      "curl localhost:3000",
+      "docker compose exec web ping -c 2 cache",
+      "docker compose logs cache",
+      "docker compose down",
+    ],
+    commandExplanations: [
+      "Writes the file. You can also write it with nano compose.yaml. web is built from the Dockerfile of this folder, cache is a ready-made image",
+      "Shows the file: every service becomes a container",
+      "Builds and downloads what is missing, makes a network for the app and starts both containers in the background",
+      "Lists the containers of this app only",
+      "Asks web for a page, as in lesson 7",
+      "Runs a command inside web. The name of a service is also its address, so web finds cache",
+      "Shows what one service printed. Without a name it shows them all together",
+      "Stops and removes the containers and the network. The file stays, so up brings it all back",
+    ],
+    expectedOutputs: [
+      "Nothing: the text went to the file",
+      "services, with web and cache under it",
+      "Network app_default Created, then app-web-1 and app-cache-1 Started",
+      "app-cache-1 and app-web-1, both Up, with their service names",
+      "Hello from my-app!",
+      "Two replies from app-cache-1.app_default",
+      "cache-1  | …Ready to accept connections tcp",
+      "Both containers and the network Removed",
     ],
   },
 ];

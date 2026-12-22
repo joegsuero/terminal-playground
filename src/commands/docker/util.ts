@@ -187,8 +187,11 @@ export const requireArgs = (cmd: string, args: string[], min: number, usage: str
 
 /** Prune and friends ask first, unless -f says yes. No answer means no. */
 export function* confirm({ io }: Client, force: boolean, warning: string): Running<boolean> {
-  if (force) return true;
-  const prompt = `${warning}\nAre you sure you want to continue? [y/N] `;
+  return force || (yield* ask(io, `${warning}\nAre you sure you want to continue? [y/N] `));
+}
+
+/** A yes or no question, to the keyboard or to a pipe. */
+export function* ask(io: ProcessIO, prompt: string): Running<boolean> {
   if (io.in) io.write([rawText(prompt)]);
   const answer = io.in ? io.in.line() : yield { ask: { prompt } };
   return /^\s*y(es)?\s*$/i.test(answer ?? "");

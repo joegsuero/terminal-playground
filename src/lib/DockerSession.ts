@@ -41,6 +41,10 @@ export class DockerSession extends ShellSession {
     return name === "help" ? help : super.findCommand(name);
   }
 
+  hintFor(name: string): string | undefined {
+    return name === "docker-compose" ? "(docker-compose is now a part of docker: use `docker compose`, with a space)" : super.hintFor(name);
+  }
+
   get commandNames(): string[] {
     return ["docker", ...super.commandNames];
   }

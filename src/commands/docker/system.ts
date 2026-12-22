@@ -39,6 +39,7 @@ Common Commands:
   version     Show the Docker version information
 
 Management Commands:
+  compose     Run the containers of a compose.yaml together
   container   Manage containers
   image       Manage images
   network     Manage networks
