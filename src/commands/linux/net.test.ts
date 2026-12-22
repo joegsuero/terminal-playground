@@ -58,9 +58,9 @@ describe("interfaces and routes", () => {
 
 describe("ports", () => {
   it("ss and netstat show the program only to who may know", () => {
-    expect(run("ss -tln | tail -1")).toBe("LISTEN 0      128            0.0.0.0:22         0.0.0.0:*");
-    expect(run("ss -tlnp | grep -c users; sudo ss -tlnpH")).toBe('0\nLISTEN 0      128            0.0.0.0:22         0.0.0.0:* users:(("sshd",pid=812,fd=3))');
-    expect(run("sudo netstat -tlnp | tail -1").trim()).toMatch(/^tcp .* 0\.0\.0\.0:22 .* LISTEN +812\/sshd$/);
+    expect(run("ss -tln | grep :22")).toBe("LISTEN 0      128            0.0.0.0:22         0.0.0.0:*");
+    expect(run("ss -tlnp | grep -c users; sudo ss -tlnpH | grep :22")).toBe('0\nLISTEN 0      128            0.0.0.0:22         0.0.0.0:* users:(("sshd",pid=812,fd=3))');
+    expect(run("sudo netstat -tlnp | grep :22").trim()).toMatch(/^tcp .* 0\.0\.0\.0:22 .* LISTEN +812\/sshd$/);
   });
 
   it("nc tries them", () => {

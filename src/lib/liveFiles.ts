@@ -2,15 +2,12 @@
 import { DEVICES } from "./devices";
 import { COMMAND_LINE, CORES, DISKS, KERNEL, memoryUse, MODEL, MOUNTS, SWAP } from "./hardware";
 import type { Machine, Process } from "./machine";
-import { FileSystemItem, LiveFiles, newDirectory, newFile, newLink, programFile } from "./vfs";
+import { directoryOf } from "./packages";
+import { BINARY, FileSystemItem, LiveFiles, newDirectory, newFile, newLink, programFile } from "./vfs";
 
 /** When the programs were installed: they are older than anything of the user's. */
 const INSTALLED = new Date("2025-04-22T13:08:00.000Z");
 
-/** Programs only an administrator needs. */
-const ADMIN = new Set("addgroup adduser agetty apachectl chgpasswd chpasswd chroot cron delgroup deluser fdisk fsck groupadd groupdel groupmod ifconfig init invoke-rc.d iptables ldconfig losetup lsmod mkfs modprobe netplan nginx nologin poweroff reboot route rsyslogd service shutdown sshd swapon sysctl update-rc.d useradd userdel usermod vipw visudo".split(" "));
-const GAMES = new Set(["cowsay", "cowthink", "figlet", "fortune", "lolcat", "sl"]);
-export const directoryOf = (program: string) => (ADMIN.has(program) ? "/usr/sbin" : GAMES.has(program) ? "/usr/games" : "/usr/bin");
 
 const SIZES: Record<string, number> = { bash: 1_446_024, sh: 129_784, ls: 142_312, cat: 39_384, vim: 3_938_488, vi: 3_938_488, nginx: 1_330_808, sshd: 921_416, git: 4_066_416, docker: 41_832_608, awk: 743_120, grep: 187_088, curl: 334_736, ssh: 846_888, sudo: 277_936, su: 55_680 };
 /** Programs that run as their owner, whoever starts them. */
@@ -196,7 +193,7 @@ export class SystemFiles implements LiveFiles {
     const names = programs.join(" ");
     if (this.known?.names === names) return this.known.items;
     const items = new Map(programs.map((name) => [`${directoryOf(name)}/${name}`, programItem(name)]));
-    for (const [path, content] of Object.entries(this.o.files?.() ?? {})) items.set(path, own(newFile("", content, "root"), path.slice(path.lastIndexOf("/") + 1), INSTALLED));
+    for (const [path, content] of Object.entries(this.o.files?.() ?? {})) items.set(path, own(newFile("", content, "root", content.startsWith(BINARY) ? "-rwxr-xr-x" : undefined), path.slice(path.lastIndexOf("/") + 1), INSTALLED));
     this.known = { names, items };
     return items;
   }

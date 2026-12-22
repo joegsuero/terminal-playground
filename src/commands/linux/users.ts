@@ -70,9 +70,16 @@ export const sudo: Command = {
         return 1;
       }
     }
+    const log = (text: string) => session.machine.journal.write({ who: "sudo", text, auth: true });
+    const asked = `TTY=${session.process.tty} ; PWD=${session.cwd} ; USER=${target.name} ; COMMAND=${args[i] ? [session.whereIs(args[i]) ?? args[i], ...args.slice(i + 1)].join(" ") : "/bin/bash"}`;
     if (session.user.uid !== 0 && !session.user.groups.includes("sudo")) {
+      log(`${session.user.name.padStart(8)} : user NOT in sudoers ; ${asked}`);
       io.write([err(`${session.user.name} is not in the sudoers file.`)]);
       return 1;
+    }
+    if (args.length > i || shell) {
+      log(`${session.user.name.padStart(8)} : ${asked}`);
+      log(`pam_unix(sudo:session): session opened for user ${target.name}(uid=${target.uid}) by ${session.user.name}(uid=${session.user.uid})`);
     }
     let command = args.slice(i);
     if (command[0] === "su") {
@@ -101,6 +108,7 @@ export const sudo: Command = {
       return yield* io.interpreter.call(command, io, { functions: false });
     } finally {
       Object.assign(session, saved);
+      log(`pam_unix(sudo:session): session closed for user ${target.name}`);
     }
   },
 };

@@ -6,6 +6,7 @@ import type { ShellSession } from "@/lib/ShellSession";
 import type { Command, TerminalLine } from "@/types/types";
 import { send, signalName } from "./processes";
 import { shortName } from "@/lib/liveFiles";
+import { directoryOf } from "@/lib/packages";
 import { table } from "./ps";
 import { listening, serviceName } from "./sockets";
 import { err, info, lines, parseFlags, text } from "./util";
@@ -148,10 +149,11 @@ const handles = (session: ShellSession, p: Process): Handle[] => {
     const item = session.getFile(path);
     return { p, fd, type: item?.type === "directory" ? "DIR" : "REG", size: String(item?.size ?? 4096), node: node(path), name: path };
   };
-  const named = p.command.split(" ").slice(1).filter((w) => !w.startsWith("-")).map((w) => session.resolvePath(w, cwd === "/" ? home : cwd)).filter((path) => session.getFile(path)?.type === "file");
+  // "sshd: ..." is what it says it does, not what it was given.
+  const named = (/^\S+: /.test(p.command) ? [] : p.command.split(" ").slice(1)).filter((w) => !w.startsWith("-")).map((w) => session.resolvePath(w, cwd === "/" ? home : cwd)).filter((path) => session.getFile(path)?.type === "file");
   const sockets = listening(session).filter((s) => s.pid === p.pid);
   return [
-    file(cwd, "cwd"), file("/", "rtd"), { ...file(program.startsWith("/") ? program : `/usr/bin/${program}`, "txt"), type: "REG", size: String(p.memory * 256) },
+    file(cwd, "cwd"), file("/", "rtd"), { ...file(program.startsWith("/") ? program : `${directoryOf(program)}/${program}`, "txt"), type: "REG", size: String(p.memory * 256) },
     ...(p.tty === "?" ? [] : ["0u", "1u", "2u"].map((fd) => ({ p, fd, type: "CHR", size: "0t0", node: p.tty.replace(/\D/g, "") || "3", name: `/dev/${p.tty}` }))),
     ...named.map((path, i) => file(path, `${i + 3}r`)),
     ...sockets.map((s, i) => ({ p, fd: `${named.length + i + 3}u`, type: "IPv4", size: "0t0", node: s.protocol.toUpperCase(), name: `${s.local ? "127.0.0.1" : "*"}:${s.port}${s.protocol === "tcp" ? " (LISTEN)" : ""}` })),
@@ -247,7 +249,7 @@ const fuser: Command = {
       }
       const path = session.resolvePath(name);
       const users = session.machine.list().flatMap((p) => {
-        const held = handles(session, p).filter((h) => (port ? isSocket(h) && h.node.toLowerCase() === protocol && h.name.includes(`:${port[1]}`) : !isSocket(h) && h.name === path));
+        const held = handles(session, p).filter((h) => (port ? isSocket(h) && h.node.toLowerCase() === protocol && h.name.split(" ")[0].endsWith(`:${port[1]}`) : !isSocket(h) && h.name === path));
         return held.length === 0 ? [] : [{ p, code: held.map((h) => ({ cwd: "c", rtd: "r", txt: "e" })[h.fd] ?? (verbose ? "F" : "")).join("") }];
       });
       if (users.length === 0) continue;

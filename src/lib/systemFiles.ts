@@ -4,9 +4,8 @@
  * What only shows the state of the machine (/proc, /dev, the programs) is in
  * liveFiles.ts and is never saved.
  */
-import { KERNEL_MESSAGES } from "./hardware";
-import { logTime } from "./journal";
 import { NGINX_FILES } from "./nginxFiles";
+import { UNIT_DIRECTORY } from "./unitFiles";
 import { FileSystemData, FileSystemItem, newDirectory, newFile, newLink } from "./vfs";
 
 const PASSWD = `root:x:0:0:root:/root:/bin/bash
@@ -173,44 +172,11 @@ const etc = (hostname: string): Record<string, Spec> => ({
   "/etc/sysctl.conf": "# /etc/sysctl.conf - Configuration file for setting system variables\n#net.ipv4.ip_forward=1\n",
 });
 
-/** What the logs already say: the computer started a while ago, and someone tried to get in. */
-const logs = (hostname: string): Record<string, Spec> => {
-  const start = Date.now() - 84 * 60_000;
-  const lines = (list: [seconds: number, who: string, text: string][]) => list.map(([s, who, text]) => `${logTime(new Date(start + s * 1000))} ${hostname} ${who}: ${text}\n`).join("");
-  const booting = KERNEL_MESSAGES.map(([at, , text]): [number, string, string] => {
-    // systemd writes there too while nothing else can keep its messages.
-    const [, who, words] = text.match(/^(systemd\[1\]): (.*)/) ?? ["", "kernel", text];
-    return [Math.floor(at), who, words];
-  });
-  const protect = { mode: "-rw-r-----", owner: "syslog", group: "adm" };
-  return {
-    "/var/log/syslog": {
-      ...protect,
-      content: lines([
-        ...booting,
-        [3, "systemd[1]", "Starting rsyslog.service - System Logging Service..."],
-        [3, "systemd[1]", "Started cron.service - Regular background program processing daemon."],
-        [4, "systemd[1]", "Started ssh.service - OpenBSD Secure Shell server."],
-        [4, "systemd[1]", "Reached target multi-user.target - Multi-User System."],
-        [5, "systemd[1]", "Startup finished in 2.131s (kernel) + 3.902s (userspace) = 6.033s."],
-        [1020, "CRON[1101]", "(root) CMD (cd / && run-parts --report /etc/cron.hourly)"],
-      ]),
-    },
-    "/var/log/auth.log": {
-      ...protect,
-      content: lines([
-        [4, "sshd[812]", "Server listening on 0.0.0.0 port 22."],
-        [1800, "sshd[901]", "Failed password for root from 203.0.113.9 port 50412 ssh2"],
-        [1803, "sshd[901]", "Failed password for root from 203.0.113.9 port 50412 ssh2"],
-        [1809, "sshd[901]", "Connection closed by authenticating user root 203.0.113.9 port 50412 [preauth]"],
-        [2400, "sshd[934]", "Accepted publickey for user from 192.0.2.10 port 40022 ssh2: ED25519 SHA256:uJ4rUZk3mXo2yqPcw7J5T0a9QfH1sVbN8dLeK6gRtWA"],
-        [2400, "sshd[934]", "pam_unix(sshd:session): session opened for user user(uid=1000) by user(uid=0)"],
-      ]),
-    },
-    "/var/log/kern.log": { ...protect, content: lines(booting.filter(([, who]) => who === "kernel")) },
-    "/var/log/dpkg.log": "",
-    "/var/log/apt/history.log": "",
-  };
+/** The logs, empty: starting the computer writes the first lines. */
+const LOGS: Record<string, Spec> = {
+  ...Object.fromEntries(["syslog", "auth.log", "kern.log"].map((name) => [`/var/log/${name}`, { content: "", mode: "-rw-r-----", owner: "syslog", group: "adm" }])),
+  "/var/log/dpkg.log": "",
+  "/var/log/apt/history.log": "",
 };
 
 const DIRECTORIES: Record<string, { mode?: string; group?: string; owner?: string }> = {
@@ -220,13 +186,12 @@ const DIRECTORIES: Record<string, { mode?: string; group?: string; owner?: strin
   "/etc/cron.d": {}, "/etc/cron.hourly": {}, "/etc/cron.daily": {}, "/etc/cron.weekly": {}, "/etc/cron.monthly": {}, "/etc/logrotate.d": {}, "/etc/ssh/sshd_config.d": {}, "/etc/apt/sources.list.d": {}, "/etc/systemd": {}, "/etc/systemd/system": {}, "/etc/systemd/system/multi-user.target.wants": {},
 };
 
-const UNITS = "/usr/lib/systemd/system";
 const WANTS = "/etc/systemd/system/multi-user.target.wants";
 
 const LINKS: Record<string, string> = {
   "/bin": "usr/bin", "/sbin": "usr/sbin", "/lib": "usr/lib",
   "/etc/localtime": "/usr/share/zoneinfo/Etc/UTC", "/etc/mtab": "../proc/self/mounts", "/var/run": "/run", "/var/lock": "/run/lock",
-  [`${WANTS}/cron.service`]: `${UNITS}/cron.service`, [`${WANTS}/rsyslog.service`]: `${UNITS}/rsyslog.service`, [`${WANTS}/ssh.service`]: `${UNITS}/ssh.service`,
+  [`${WANTS}/cron.service`]: `${UNIT_DIRECTORY}/cron.service`, [`${WANTS}/rsyslog.service`]: `${UNIT_DIRECTORY}/rsyslog.service`, [`${WANTS}/ssh.service`]: `${UNIT_DIRECTORY}/ssh.service`, "/etc/systemd/system/sshd.service": `${UNIT_DIRECTORY}/ssh.service`,
 };
 
 /** Add to a computer the system files it lacks. Changes `data`, and returns it. */
@@ -247,7 +212,8 @@ export const withSystemFiles = (data: FileSystemData, hostname = "linux-playgrou
   for (const [path, { mode = "drwxr-xr-x", group = "root" }] of Object.entries(DIRECTORIES)) add(path, { ...newDirectory("", mode, "root"), group });
   for (const [path, target] of Object.entries(LINKS)) add(path, newLink("", target, "root"));
   // A computer that already had users keeps its lists as they were.
-  const files = { ...etc(hostname), ...logs(hostname), ...(hostname === "linux-playground" ? NGINX_FILES : {}) };
+  if (hostname === "docker-playground") for (const name of ["containerd", "docker"]) add(`${WANTS}/${name}.service`, newLink("", `${UNIT_DIRECTORY}/${name}.service`, "root"));
+  const files = { ...etc(hostname), ...LOGS, ...(hostname === "docker-playground" ? {} : NGINX_FILES) };
   for (const [path, spec] of Object.entries(files)) {
     if (path.endsWith("/")) add(path.slice(0, -1), newDirectory("", "drwxr-xr-x", "root"));
     else if (typeof spec === "string") add(path, spec.startsWith("-> ") ? newLink("", spec.slice(3), "root") : newFile("", spec, "root"));

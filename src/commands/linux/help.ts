@@ -18,6 +18,7 @@ const TOPICS: [title: string, names: string][] = [
   ["System", "uname hostnamectl lsb_release lscpu nproc lsblk df mount umount dmesg tty sync arch"],
   ["Network", "ip ifconfig ping traceroute curl wget dig host nslookup getent hostname ss netstat nc telnet whois ssh scp ssh-keygen"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
+  ["Services and logs", "systemctl service journalctl nginx"],
 ];
 
 const SHELL_HELP = `The shell:

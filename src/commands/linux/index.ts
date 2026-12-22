@@ -50,6 +50,9 @@ import { fileops } from "./fileops";
 import { numbers } from "./numbers";
 import { jq } from "./jq";
 import { bc } from "./bc";
+import { journalctl } from "./journal";
+import { service, systemctl } from "./systemctl";
+import { nginx } from "@/commands/docker/nginx";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
@@ -168,4 +171,8 @@ export const commands: Record<string, Command> = {
   readlink,
   realpath,
   unlink,
+  nginx,
+  systemctl,
+  service,
+  journalctl,
 };
