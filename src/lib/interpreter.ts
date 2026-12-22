@@ -683,7 +683,7 @@ export class Interpreter {
 
   /** ${...}: a variable and whatever is done to it. */
   private *param(expr: string, quoted: boolean, io: IO): Running<string | string[]> {
-    if (/^#./.test(expr) && !/^#[-:+=?#%]/.test(expr)) {
+    if (/^#./.test(expr) && !/^#[?#%=+:-]/.test(expr)) {
       const item = expr.match(/^#(\w+)\[([^@*\]]+)\]$/);
       if (item) {
         const v = this.lookup(item[1]);
