@@ -1,0 +1,69 @@
+{
+  "files": {
+    "a.txt": "hello world\n",
+    "b.txt": "second\n",
+    "run.sh": "echo hi\n"
+  },
+  "cases": [
+    {
+      "script": "truncate -s 5 a.txt; cat a.txt; echo; truncate -s 8 a.txt; od -c a.txt; truncate -s 0 a.txt; wc -c a.txt",
+      "output": "hello\n0000000   h   e   l   l   o  \\0  \\0  \\0\n0000010\n0 a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "truncate -s 1M big; wc -c big; truncate -s +10 a.txt; truncate -s -3 b.txt; wc -c a.txt b.txt; truncate -s %8 b.txt; truncate -r a.txt c; wc -c b.txt c",
+      "output": "1048576 big\n22 a.txt\n 4 b.txt\n26 total\n 8 b.txt\n22 c\n30 total\n",
+      "status": 0
+    },
+    {
+      "script": "truncate a.txt; echo $?; truncate -s x a.txt; truncate -s 3; truncate -c -s 3 nothing; ls; truncate -s 3 no/such",
+      "output": "truncate: you must specify either ‘--size’ or ‘--reference’\nTry 'truncate --help' for more information.\n1\ntruncate: Invalid number: ‘x’\ntruncate: missing file operand\nTry 'truncate --help' for more information.\na.txt\nb.txt\ncase.sh\nrun.sh\ntruncate: cannot open 'no/such' for writing: No such file or directory\n",
+      "status": 1
+    },
+    {
+      "script": "t=$(mktemp); stat -c %a \"$t\"; echo \"$t\" | sed 's/tmp\\..*/NAME/'; d=$(mktemp -d); stat -c '%a %F' \"$d\"; mktemp -p . x.XXXX | wc -c; mktemp -u abc.XXXXXX.txt | sed 's/c\\..*\\./c.N./'; ls | wc -l",
+      "output": "600\n/tmp/NAME\n700 directory\n9\nabc.N.txt\n5\n",
+      "status": 0
+    },
+    {
+      "script": "mktemp x.XX; echo $?; mktemp /no/such/x.XXXX; mktemp a b; mktemp --suffix=.log -u /tmp/y.XXXXX | wc -c",
+      "output": "mktemp: too few X's in template ‘x.XX’\n1\nmktemp: failed to create file via template ‘/no/such/x.XXXX’: No such file or directory\nmktemp: too many templates\nTry 'mktemp --help' for more information.\n17\n",
+      "status": 0
+    },
+    {
+      "script": "dd if=/dev/zero of=z bs=1M count=3 2>&1 | sed '$s/copied.*/copied/'; wc -c z; dd if=/dev/zero bs=512 count=1 status=none | wc -c",
+      "output": "3+0 records in\n3+0 records out\n3145728 bytes (3.1 MB, 3.0 MiB) copied\n3145728 z\n512\n",
+      "status": 0
+    },
+    {
+      "script": "dd if=a.txt of=c bs=4 2>&1 | sed '$s/copied.*/copied/'; cat c; dd if=a.txt bs=1 skip=6 count=5 status=none; echo; echo abc | dd conv=ucase status=none",
+      "output": "3+0 records in\n3+0 records out\n12 bytes copied\nhello world\nworld\nABC\n",
+      "status": 0
+    },
+    {
+      "script": "dd if=b.txt of=a.txt bs=1 seek=6 conv=notrunc status=none; cat a.txt; dd if=b.txt of=a.txt bs=1 seek=3 status=none; cat a.txt; dd if=a.txt of=x bs=2k 2>&1 | head -2",
+      "output": "hello second\nhelsecond\n0+1 records in\n0+1 records out\n",
+      "status": 0
+    },
+    {
+      "script": "dd if=nothing; echo $?; dd foo=1; dd bs=0 if=a.txt; dd bs=abc if=a.txt; dd if=a.txt conv=weird; dd if=a.txt of=no/such/x",
+      "output": "dd: failed to open 'nothing': No such file or directory\n1\ndd: unrecognized operand 'foo=1'\nTry 'dd --help' for more information.\ndd: invalid number: '0'\ndd: invalid number: 'abc'\ndd: invalid conversion: ‘weird’\nTry 'dd --help' for more information.\ndd: failed to open 'no/such/x': No such file or directory\n",
+      "status": 1
+    },
+    {
+      "script": "install -m 644 a.txt c.txt; stat -c '%a %n' c.txt; install run.sh /tmp/run-test; stat -c %a /tmp/run-test; rm /tmp/run-test; install -d -v -m 700 x/y; stat -c %a x/y; install -Dv a.txt p/q/r.txt; cat p/q/r.txt",
+      "output": "644 c.txt\n755\ninstall: creating directory 'x'\ninstall: creating directory 'x/y'\n700\ninstall: creating directory 'p'\ninstall: creating directory 'p/q'\n'a.txt' -> 'p/q/r.txt'\nhello world\n",
+      "status": 0
+    },
+    {
+      "script": "install a.txt b.txt x; echo $?; mkdir x; install -v a.txt b.txt x; ls x; install -v a.txt x; install nothing x; install x y; install; install a.txt; install -m 9 a.txt q",
+      "output": "install: target 'x': No such file or directory\n1\n'a.txt' -> 'x/a.txt'\n'b.txt' -> 'x/b.txt'\na.txt\nb.txt\nremoved 'x/a.txt'\n'a.txt' -> 'x/a.txt'\ninstall: cannot stat 'nothing': No such file or directory\ninstall: omitting directory 'x'\ninstall: missing file operand\nTry 'install --help' for more information.\ninstall: missing destination file operand after 'a.txt'\nTry 'install --help' for more information.\ninstall: invalid mode ‘9’\n",
+      "status": 1
+    },
+    {
+      "script": "cp a.txt s; shred -v -n 2 -z s; wc -c s; shred -u s; ls; shred nothing; shred",
+      "output": "shred: s: pass 1/3 (random)...\nshred: s: pass 2/3 (random)...\nshred: s: pass 3/3 (000000)...\n4096 s\na.txt\nb.txt\ncase.sh\nrun.sh\nshred: nothing: failed to open for writing: No such file or directory\nshred: missing file operand\nTry 'shred --help' for more information.\n",
+      "status": 1
+    }
+  ]
+}

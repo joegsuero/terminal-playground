@@ -167,7 +167,7 @@ const sizeOf = (s: string) => {
 };
 const MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
 
-const byText = (a: string, b: string) => {
+export const byText = (a: string, b: string) => {
   // Like a UTF-8 locale: letters first by themselves, then by case.
   const plain = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, "");
   return plain(a).localeCompare(plain(b), "en") || a.localeCompare(b, "en");

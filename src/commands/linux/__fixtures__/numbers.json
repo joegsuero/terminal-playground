@@ -1,0 +1,57 @@
+{
+  "files": {
+    "sizes": "1500 a\n2048 b\n10000000 c\n"
+  },
+  "cases": [
+    {
+      "script": "factor 12 97 1 360 1000000007 0; echo 15 21 | factor; factor abc; echo $?",
+      "output": "12: 2 2 3\n97: 97\n1:\n360: 2 2 2 3 3 5\n1000000007: 1000000007\n0:\n15: 3 5\n21: 3 7\nfactor: ‘abc’ is not a valid positive integer\n1\n",
+      "status": 0
+    },
+    {
+      "script": "expr 2 + 3 \\* 4; expr \\( 2 + 3 \\) \\* 4; expr 7 / 2; expr -7 / 2; expr 7 % 3; expr 1 - 1; echo $?",
+      "output": "14\n20\n3\n-3\n1\n0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "expr length hello; expr substr hello 2 3; expr index hello lo; expr hello : 'h.*l'; expr file.txt : '\\(.*\\)\\.txt'; expr match abc 'x'; echo $?",
+      "output": "5\nell\n3\n4\nfile\n0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "expr 3 \\< 10; expr abc \\< abd; expr a = b; echo $?; expr \"\" \\| 5; expr 0 \\| 0; expr 3 \\& 4; expr 3 \\& 0; expr 10 \\>= 9",
+      "output": "1\n1\n0\n1\n5\n0\n3\n0\n1\n",
+      "status": 0
+    },
+    {
+      "script": "expr 1 +; echo $?; expr a + 1; echo $?; expr 1 / 0; echo $?; expr 1 2; expr; echo $?; expr \\( 1 + 2",
+      "output": "expr: syntax error: missing argument after ‘+’\n2\nexpr: non-integer argument\n2\nexpr: division by zero\n2\nexpr: syntax error: unexpected argument ‘2’\nexpr: missing operand\nTry 'expr --help' for more information.\n2\nexpr: syntax error: expecting ')' after ‘2’\n",
+      "status": 2
+    },
+    {
+      "script": "i=0; while [ $i -lt 3 ]; do i=$(expr $i + 1); done; echo $i",
+      "output": "3\n",
+      "status": 0
+    },
+    {
+      "script": "numfmt --to=iec 1024 1500 1048576 999 10240000; numfmt --to=si 1500 1000000 12345; numfmt --to=iec-i 2048 --suffix=B",
+      "output": "1.0K\n1.5K\n1.0M\n999\n9.8M\n1.5K\n1.0M\n13K\n2.0KiB\n",
+      "status": 0
+    },
+    {
+      "script": "numfmt --from=iec 1K 2M 1.5G; numfmt --from=si 1K 3M; numfmt --from=auto 1K 1Ki; numfmt 5K; echo $?; numfmt abc; echo $?",
+      "output": "1024\n2097152\n1610612736\n1000\n3000000\n1000\n1024\nnumfmt: rejecting suffix in input: ‘5K’ (consider using --from)\n2\nnumfmt: invalid number: ‘abc’\n2\n",
+      "status": 0
+    },
+    {
+      "script": "numfmt --to=iec --field=1 < sizes; numfmt --to=si < sizes; numfmt --to=iec --padding=8 5000; echo 'a,5000' | numfmt -d, --field=2 --to=si",
+      "output": "1.5K a\n2.0K b\n9.6M c\n1.5K a\n2.1K b\n10M c\n    4.9K\na,5.0K\n",
+      "status": 0
+    },
+    {
+      "script": "yes | head -3; yes no way | head -n 2; yes | head -c 4",
+      "output": "y\ny\ny\nno way\nno way\ny\ny\n",
+      "status": 0
+    }
+  ]
+}
