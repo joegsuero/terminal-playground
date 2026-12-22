@@ -95,17 +95,18 @@ const str = (v: Value, how = "%.6g"): string => (typeof v !== "number" ? v ?? ""
 
 /** A string that came from the input, which may be a number in disguise. */
 class Input extends String {}
+const isInput = (v: Value) => (v as unknown) instanceof Input;
 const input = (s: string): Value => new Input(s) as unknown as string;
-const plain = (v: Value): Value => (v instanceof Input ? v.toString() : v);
+const plain = (v: Value): Value => (isInput(v) ? v.toString() : v);
 
 const truth = (v: Value): boolean => {
   if (typeof v === "number") return v !== 0;
   const s = str(plain(v));
-  return s !== "" && !(v instanceof Input && NUMERIC.test(s) && num(s) === 0);
+  return s !== "" && !(isInput(v) && NUMERIC.test(s) && num(s) === 0);
 };
 
 const compare = (a: Value, b: Value): number => {
-  const looks = (v: Value) => v === undefined || typeof v === "number" || (v instanceof Input && NUMERIC.test(v.toString()));
+  const looks = (v: Value) => v === undefined || typeof v === "number" || (isInput(v) && NUMERIC.test(v.toString()));
   if (looks(a) && looks(b)) return num(plain(a)) - num(plain(b));
   const [x, y] = [str(plain(a)), str(plain(b))];
   return x < y ? -1 : x > y ? 1 : 0;
