@@ -21,7 +21,8 @@ export class MountedFileSystem extends VirtualFileSystem {
     super(data);
   }
 
-  mount(m: Mount): void {
+  mount(asked: Mount): void {
+    const m = { ...asked, at: this.resolve(asked.at) ?? asked.at, source: asked.from.resolve(asked.source) ?? asked.source };
     // Something has to be there for the mount to cover.
     const item = m.from.getItem(m.source);
     if (item?.type === "file") {
@@ -35,39 +36,41 @@ export class MountedFileSystem extends VirtualFileSystem {
     return this.mounts.find((m) => abs === m.at || abs.startsWith(`${m.at}/`));
   }
 
-  /** Run something on the side a path belongs to. */
-  private on<T>(abs: string, there: (fs: VirtualFileSystem, path: string) => T, here: () => T): T {
+  /**
+   * Run something on the side a path belongs to. Links are followed first, from
+   * here: one in a mount that points to /etc means the /etc of this side.
+   */
+  private on<T>(path: string, there: (fs: VirtualFileSystem, path: string) => T, here: () => T, last = false): T {
+    const abs = this.resolve(path, last) ?? path;
     const m = this.find(abs);
     return m ? there(m.from, m.source + abs.slice(m.at.length)) : here();
+  }
+
+  protected entry(abs: string): FileSystemItem | null {
+    const m = this.find(abs);
+    if (!m) return super.entry(abs);
+    const item = m.from.getItem(m.source + abs.slice(m.at.length));
+    return item && m.at === abs ? { ...item, name: abs.slice(abs.lastIndexOf("/") + 1) } : item;
   }
 
   /** The files of the container itself, without what is mounted. */
   own(): { getItem(abs: string): FileSystemItem | null; list(abs: string): FileSystemItem[]; covers(abs: string): boolean } {
     return {
-      getItem: (abs) => super.getItem(abs),
+      getItem: (abs) => super.entry(abs),
       list: (abs) => super.list(abs),
       covers: (abs) => this.mounts.some((m) => m.at === abs),
     };
   }
 
   isReadOnly(abs: string): boolean {
-    return this.find(abs)?.readOnly ?? false;
-  }
-
-  isDir(abs: string): boolean {
-    return this.on(abs, (fs, p) => fs.isDir(p), () => super.isDir(abs));
-  }
-
-  getItem(abs: string): FileSystemItem | null {
-    const item = this.on(abs, (fs, p) => fs.getItem(p), () => super.getItem(abs));
-    return item && this.mounts.some((m) => m.at === abs) ? { ...item, name: abs.slice(abs.lastIndexOf("/") + 1) } : item;
+    return this.find(this.resolve(abs) ?? abs)?.readOnly ?? false;
   }
 
   list(abs: string): FileSystemItem[] {
-    const items = this.on(abs, (fs, p) => fs.list(p), () => super.list(abs));
+    const items = this.on(abs, (fs, p) => fs.list(p), () => super.list(abs), true);
     if (this.mounts.length === 0) return items;
-    const base = abs === "/" ? "" : abs;
-    return items.map((i) => (this.mounts.some((m) => m.at === `${base}/${i.name}`) ? this.getItem(`${base}/${i.name}`) ?? i : i));
+    const base = (this.resolve(abs) ?? abs).replace(/^\/$/, "");
+    return items.map((i) => (this.mounts.some((m) => m.at === `${base}/${i.name}`) ? this.entry(`${base}/${i.name}`) ?? i : i));
   }
 
   mkdir(abs: string, parents = false): boolean {
@@ -75,15 +78,33 @@ export class MountedFileSystem extends VirtualFileSystem {
   }
 
   writeFile(abs: string, content: string): boolean {
-    return this.on(abs, (fs, p) => fs.writeFile(p, content), () => super.writeFile(abs, content));
+    return this.on(abs, (fs, p) => fs.writeFile(p, content), () => super.writeFile(abs, content), true);
   }
 
   put(abs: string, item: FileSystemItem): void {
     this.on(abs, (fs, p) => fs.put(p, item), () => super.put(abs, item));
   }
 
+  symlink(target: string, abs: string, owner?: string): boolean {
+    return this.on(abs, (fs, p) => fs.symlink(target, p, owner), () => super.symlink(target, abs, owner));
+  }
+
+  link(from: string, to: string): boolean {
+    const mount = this.find(this.resolve(from, false) ?? from);
+    if (mount !== this.find(this.resolve(to, false) ?? to)) return false;
+    return this.on(from, (fs, p) => this.on(to, (_, q) => fs.link(p, q), () => false), () => super.link(from, to));
+  }
+
+  links(abs: string): number {
+    return this.on(abs, (fs, p) => fs.links(p), () => super.links(abs));
+  }
+
+  inode(abs: string): number {
+    return this.on(abs, (fs, p) => fs.inode(p), () => super.inode(abs));
+  }
+
   touch(abs: string): boolean {
-    return this.on(abs, (fs, p) => fs.touch(p), () => super.touch(abs));
+    return this.on(abs, (fs, p) => fs.touch(p), () => super.touch(abs), true);
   }
 
   chmod(abs: string, permissions: string): boolean {
@@ -94,13 +115,15 @@ export class MountedFileSystem extends VirtualFileSystem {
     return this.on(abs, (fs, p) => fs.chown(p, owner, group), () => super.chown(abs, owner, group));
   }
 
-  remove(abs: string, recursive = false): boolean {
+  remove(path: string, recursive = false): boolean {
+    const abs = this.locate(path);
     // A mount cannot be removed from the inside, nor the directory it is in.
     if (this.mounts.some((m) => m.at === abs || m.at.startsWith(`${abs}/`))) return false;
     return this.on(abs, (fs, p) => fs.remove(p, recursive), () => super.remove(abs, recursive));
   }
 
-  move(from: string, to: string): boolean {
+  move(source: string, dest: string): boolean {
+    const [from, to] = [this.locate(source), this.locate(dest)];
     const a = this.find(from);
     const b = this.find(to);
     if (this.mounts.some((m) => m.at === from || m.at === to)) return false;
@@ -115,6 +138,7 @@ export class MountedFileSystem extends VirtualFileSystem {
 export const transfer = (source: VirtualFileSystem, from: string, target: VirtualFileSystem, to: string): void => {
   const item = source.getItem(from);
   if (!item) return;
+  if (item.type === "link") return target.put(to, item);
   if (item.type === "file") target.writeFile(to, item.content ?? "");
   else {
     target.mkdir(to);

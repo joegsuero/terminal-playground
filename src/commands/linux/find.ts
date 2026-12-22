@@ -11,7 +11,6 @@ import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
 import { formatDateForLs } from "@/lib/terminalUtils";
 import type { FileSystemItem } from "@/lib/vfs";
-import { inode } from "./ls";
 import { baseName, err, joinPath, lines, text } from "./util";
 
 interface Found {
@@ -43,9 +42,22 @@ const modeOf = (text: string): number | null => {
 
 const UNITS: Record<string, number> = { c: 1, w: 2, b: 512, k: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 
+const LETTER = { directory: "d", file: "f", link: "l" };
+/** The KiB something takes on the disk. */
+const disk = (item: FileSystemItem) => (item.type === "directory" ? 4 : item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 4);
+
+/** The line -ls prints. */
+const listed = ({ path, item }: Found, session: ShellSession): string => {
+  const at = session.resolvePath(path);
+  const numbers = `${String(session.vfs.inode(at)).padStart(9)} ${String(disk(item)).padStart(6)} ${item.permissions} ${String(session.vfs.links(at)).padStart(3)}`;
+  return `${numbers} ${item.owner.padEnd(8)} ${item.group.padEnd(8)} ${String(item.size).padStart(8)} ${formatDateForLs(item.modified)} ${path}${item.type === "link" ? ` -> ${item.target}` : ""}\n`;
+};
+
 const run = function* (args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
   let i = 0;
-  while (/^-[HLP]$/.test(args[i] ?? "")) i++;
+  // -L follows every link, -H only those it is given.
+  let mode = "P";
+  while (/^-[HLP]$/.test(args[i] ?? "")) mode = args[i++][1];
   const starts: string[] = [];
   while (i < args.length && !/^[-(!]/.test(args[i])) starts.push(args[i++]);
   if (starts.length === 0) starts.push(".");
@@ -111,7 +123,30 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
         const kinds = value().split(",");
         const bad = kinds.find((k) => !/^[fdlbcps]$/.test(k));
         if (bad !== undefined) throw new FindError(`Unknown argument to -type: ${bad}`);
-        return yes((f) => kinds.includes(f.item.type === "directory" ? "d" : "f"));
+        return yes((f) => kinds.includes(LETTER[f.item.type]));
+      }
+      case "-xtype": {
+        // The type of what a link leads to; a broken one is still a link.
+        const kinds = value().split(",");
+        return yes((f) => kinds.includes(LETTER[(session.getFile(f.path) ?? f.item).type]));
+      }
+      case "-lname":
+      case "-ilname": {
+        const regex = globRegex(value(), name === "-ilname" ? "i" : "");
+        return yes((f) => f.item.type === "link" && regex.test(f.item.target!));
+      }
+      case "-samefile": {
+        const other = value();
+        if (!session.getEntry(other)) throw new FindError(`‘${other}’: ${session.whyMissing(other)}`);
+        return yes((f) => f.item.type !== "link" && session.sameFile(f.path, other));
+      }
+      case "-links": {
+        const matches = amount(value(), "-links");
+        return yes((f) => matches(session.vfs.links(session.resolvePath(f.path))));
+      }
+      case "-inum": {
+        const matches = amount(value(), "-inum");
+        return yes((f) => matches(session.vfs.inode(session.resolvePath(f.path))));
       }
       case "-empty":
         return yes((f) => (f.item.type === "directory" ? session.getDirectory(f.path).length === 0 : f.item.size === 0));
@@ -163,14 +198,6 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
       case "-writable":
       case "-executable":
         return yes((f) => session.can(f.path, name === "-readable" ? "r" : name === "-writable" ? "w" : "x"));
-      case "-links": {
-        const matches = amount(value(), name);
-        return yes((f) => matches(f.item.type === "directory" ? 2 : 1));
-      }
-      case "-samefile": {
-        const other = session.resolvePath(value());
-        return yes((f) => session.resolvePath(f.path) === other);
-      }
       case "-perm": {
         const m = value().match(/^([-/]?)(.+)$/);
         const mode = m && modeOf(m[2]);
@@ -223,14 +250,14 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
       case "-printf": {
         acts = true;
         const template = value();
-        return yes((f) => (say(filled(template, f)), true));
+        return yes((f) => (say(filled(template, f, session)), true));
       }
       case "-quit":
         acts = true;
         return yes(() => (over = true));
       case "-ls":
         acts = true;
-        return yes((f) => (say(`${String(inode(f.item)).padStart(9)} ${String(f.item.type === "directory" ? 4 : Math.ceil(f.item.size / 4096) * 4).padStart(6)} ${f.item.permissions} ${String(f.item.type === "directory" ? 2 : 1).padStart(3)} ${f.item.owner.padEnd(8)} ${f.item.group.padEnd(8)} ${String(f.item.size).padStart(8)} ${formatDateForLs(f.item.modified)} ${f.path}\n`), true));
+        return yes((f) => (say(listed(f, session)), true));
       case "-delete":
         acts = true;
         depthFirst = true;
@@ -325,7 +352,7 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
     return 1;
   }
 
-  const visit = function* (f: Found): Running<void> {
+  const visit = function* (f: Found, above: string[] = []): Running<void> {
     if (over) return;
     const check = function* (): Running<void> {
       if (f.depth >= minDepth && (yield* test(f)) && !acts) say(f.path + "\n");
@@ -337,12 +364,22 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
         failed = true;
       }
       const inside = [...session.getDirectory(f.path)].sort((a, b) => a.name.localeCompare(b.name));
-      for (const item of inside) yield* visit({ path: joinPath(f.path, item.name), item, depth: f.depth + 1, start: f.start });
+      const real = session.realPath(f.path)!;
+      for (const item of inside) {
+        const path = joinPath(f.path, item.name);
+        const led = item.type === "link" && mode === "L" ? session.realPath(path) : null;
+        if (led !== null && [...above, real].includes(led)) {
+          io.write([err(`find: File system loop detected; ‘${path}’ is part of the same file system loop as ‘${path.split("/").slice(0, f.depth - above.length + 1 + [...above, real].indexOf(led)).join("/")}’.`)]);
+          failed = true;
+          continue;
+        }
+        yield* visit({ path, item: led === null ? item : session.getFile(path) ?? item, depth: f.depth + 1, start: f.start }, [...above, real]);
+      }
     }
     if (depthFirst) yield* check();
   };
   for (const start of starts) {
-    const item = session.getFile(start);
+    const item = (mode === "P" ? null : session.getFile(start)) ?? session.getEntry(start);
     if (item) yield* visit({ path: start, item, depth: 0, start });
     else {
       io.write([err(`find: ‘${start}’: ${session.whyMissing(start)}`)]);
@@ -355,13 +392,14 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
 };
 
 /** Fill a -printf format: %p, %-10f, \\n... */
-const filled = (template: string, { path, item, depth, start }: Found): string => {
+const filled = (template: string, { path, item, depth, start }: Found, session: ShellSession): string => {
   const date = (kind: string) => (kind === "@" ? `${Math.floor(item.modified.getTime() / 1000)}.0000000000` : kind === "+" ? strftime("%Y-%m-%d+%H:%M:%S.0000000000", item.modified) : strftime(`%${kind}`, item.modified));
-  const directory = item.type === "directory";
+  const blocks = disk(item);
+  const at = session.resolvePath(path);
   const values: Record<string, () => string> = {
     p: () => path, f: () => baseName(path), h: () => (path.includes("/") ? path.replace(/\/[^/]*$/, "") || "/" : "."), P: () => (path === start ? "" : path.slice(joinPath(start, "").length)), H: () => start, d: () => String(depth),
-    s: () => String(item.size), k: () => String(directory ? 4 : Math.ceil(item.size / 4096) * 4), b: () => String(directory ? 8 : Math.ceil(item.size / 4096) * 8), m: () => modeToNumber(item.permissions).toString(8), M: () => item.permissions,
-    u: () => item.owner, g: () => item.group, y: () => (directory ? "d" : "f"), Y: () => (directory ? "d" : "f"), l: () => "", n: () => (directory ? "2" : "1"), i: () => String(inode(item)), t: () => strftime("%a %b %e %H:%M:%S.0000000000 %Y", item.modified), a: () => date("c"), c: () => date("c"), "%": () => "%",
+    s: () => String(item.size), k: () => String(blocks), b: () => String(blocks * 2), m: () => modeToNumber(item.permissions).toString(8), M: () => item.permissions,
+    u: () => item.owner, g: () => item.group, y: () => LETTER[item.type], Y: () => (item.type === "link" && !session.getFile(path) ? "N" : LETTER[(session.getFile(path) ?? item).type]), l: () => item.target ?? "", n: () => String(session.vfs.links(at)), i: () => String(session.vfs.inode(at)), t: () => strftime("%a %b %e %H:%M:%S.0000000000 %Y", item.modified), a: () => date("c"), c: () => date("c"), "%": () => "%",
   };
   return unescape(template.replace(/%([-0]?)(\d*)([TAC])(.)|%([-0]?)(\d*)([a-zA-Z%])/g, (whole, _f1, _w1, dated, kind, flag, width, c) => {
     if (dated) return date(kind);
@@ -397,19 +435,23 @@ export const du: Command = {
     const rows: string[] = [];
     const problems: TerminalLine[] = [];
     // A file takes whole blocks of 4 KiB, unless -b asks for its real size.
-    const space = (item: FileSystemItem) => (flags.includes("b") ? item.size : item.type === "directory" ? 4096 : Math.ceil(item.size / 4096) * 4096);
+    const space = (item: FileSystemItem) => (flags.includes("b") ? item.size : item.type === "directory" ? 4096 : item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 4096);
+    const counted = new Set<number>();
     const measure = (path: string, item: FileSystemItem, level: number): number => {
       let total = space(item);
       if (item.type === "directory" && !session.can(path, "r")) problems.push(err(`du: cannot read directory '${path}': Permission denied`));
-      for (const child of session.getDirectory(path)) {
-        if (item.type === "directory") total += measure(joinPath(path, child.name), child, level + 1);
+      for (const child of item.type === "directory" ? session.getDirectory(path) : []) {
+        // A file with several names takes its space once.
+        if (child.inode !== undefined && counted.has(child.inode)) continue;
+        if (child.inode !== undefined) counted.add(child.inode);
+        total += measure(joinPath(path, child.name), child, level + 1);
       }
       if ((item.type === "directory" || flags.includes("a") || level === 0) && level <= limit) rows.push(`${show(total)}\t${path}`);
       return total;
     };
     let sum = 0;
     for (const start of starts.length > 0 ? starts : ["."]) {
-      const item = session.getFile(start);
+      const item = start.endsWith("/") || flags.includes("L") ? session.getFile(start) : session.getEntry(start);
       if (item) sum += measure(start, item, 0);
       else problems.push(err(`du: cannot access '${start}': ${session.whyMissing(start)}`));
     }

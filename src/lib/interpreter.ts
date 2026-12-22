@@ -25,7 +25,7 @@ import {
   ShellError,
   Sink,
 } from "./process";
-import type { ShellSession } from "./ShellSession";
+import { SHELL_COMMANDS, type ShellSession } from "./ShellSession";
 import { BINARY } from "./vfs";
 import { itemAt, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
 import { Assignment, List, literal, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
@@ -359,6 +359,8 @@ export class Interpreter {
         for (const l of lines) {
           if (l.type === "error" && !l.info) failed = true;
           if (isNote(l)) this.screen.write(l);
+          // The shell's own commands say where in the script they were.
+          else if (l.type === "error" && l.content.startsWith("bash: ") && SHELL_COMMANDS.has(name)) io.err.write({ ...l, content: this.where() + l.content.slice(6) });
           else (l.type === "error" ? io.err : io.out).write(l);
         }
       };
@@ -555,7 +557,9 @@ export class Interpreter {
           this.error(io, `${this.where()}${to}: Bad file descriptor`);
           return null;
         }
-        fds[r.fd as number] = to === "-" ? (r.fd === 0 ? new Input("") : nowhere) : fds[Number(to)];
+        const target = to === "-" ? (r.fd === 0 ? new Input("") : nowhere) : fds[Number(to)];
+        // Errors sent to the output are output from then on.
+        fds[r.fd as number] = r.fd === 2 && target === this.screen ? { write: (line) => this.screen.write(line.type === "error" ? { ...line, type: "output" } : line) } : target;
         continue;
       }
       const names = yield* this.words([r.target], io);
@@ -701,7 +705,7 @@ export class Interpreter {
         const regex = globRegex(segment);
         const names = this.sh
           .getDirectory(base === "" ? "." : base)
-          .filter((it) => (segment.startsWith(".") || !it.name.startsWith(".")) && regex.test(it.name) && (last || it.type === "directory"))
+          .filter((it) => (segment.startsWith(".") || !it.name.startsWith(".")) && regex.test(it.name) && (last || it.type === "directory" || (it.type === "link" && this.sh.isDirectory(base + it.name))))
           .map((it) => it.name)
           .sort((a, b) => a.localeCompare(b));
         next.push(...names.map((n) => base + n + (last ? "" : "/")));

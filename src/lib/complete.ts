@@ -3,6 +3,7 @@ import { manual } from "@/commands/linux/manual";
 import { listGroups, listUsers } from "./access";
 import type { CompletionResult } from "./repl";
 import type { ShellSession } from "./ShellSession";
+import type { FileSystemItem } from "./vfs";
 
 /** The words before the one under the cursor, and that word. */
 export interface Line {
@@ -94,10 +95,11 @@ export const completePath = (sh: ShellSession, word: string, quote = "", onlyDir
   const base = typed.slice(slash + 1);
   const kept = word.slice(0, word.lastIndexOf("/") + 1);
   if (typed === "~") return ["~/"];
+  const isDirectory = (it: FileSystemItem) => it.type === "directory" || (it.type === "link" && sh.isDirectory(dir + it.name));
   return sh
     .getDirectory(sh.resolvePath(dir || "."))
-    .filter((it) => it.name.startsWith(base) && (base.startsWith(".") || !it.name.startsWith(".")) && (!onlyDirs || it.type === "directory"))
-    .map((it) => kept + (quote ? it.name : escapeName(it.name)) + (it.type === "directory" ? "/" : ""))
+    .filter((it) => it.name.startsWith(base) && (base.startsWith(".") || !it.name.startsWith(".")) && (!onlyDirs || isDirectory(it)))
+    .map((it) => kept + (quote ? it.name : escapeName(it.name)) + (isDirectory(it) ? "/" : ""))
     .sort();
 };
 

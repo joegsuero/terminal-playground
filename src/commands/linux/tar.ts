@@ -3,12 +3,13 @@ import { ArchiveEntry, archiveKind, compress, Compression, contentSize, decompre
 import { formatDateForLs } from "@/lib/terminalUtils";
 import { CommandFs, err, info, joinPath, out, parseFlags, text } from "./util";
 
-/** Every file under `path`, directories first, as archive entries. */
-export const collectEntries = (fs: CommandFs, path: string, unreadable: (path: string) => void = () => {}): ArchiveEntry[] | null => {
-  const item = fs.getFile(path);
+/** Every file under `path`, directories first, as archive entries. Links go in as links, unless they are to be followed. */
+export const collectEntries = (fs: CommandFs, path: string, unreadable: (path: string) => void = () => {}, follow = false): ArchiveEntry[] | null => {
+  const item = follow ? fs.getFile(path) : fs.getEntry(path);
   if (!item) return null;
   const clean = path.replace(/\/+$/, "").replace(/^\/+/, "") || ".";
   const meta = { permissions: item.permissions, owner: item.owner, group: item.group, modified: item.modified.toISOString() };
+  if (item.type === "link") return [{ path: clean, target: item.target, ...meta }];
   if (!fs.can(path, "r")) {
     unreadable(path);
     return [];
@@ -16,7 +17,7 @@ export const collectEntries = (fs: CommandFs, path: string, unreadable: (path: s
   if (item.type === "file") return [{ path: clean, content: item.content ?? "", ...meta }];
   return [
     { path: `${clean}/`, ...meta },
-    ...fs.getDirectory(path).flatMap((child) => collectEntries(fs, joinPath(path, child.name), unreadable) ?? []),
+    ...fs.getDirectory(path).flatMap((child) => collectEntries(fs, joinPath(path, child.name), unreadable, follow) ?? []),
   ];
 };
 
@@ -31,7 +32,10 @@ export const extractEntries = (fs: CommandFs, entries: ArchiveEntry[], dir: stri
     }
     const parent = target.slice(0, target.lastIndexOf("/"));
     if (parent) fs.createDirectory(parent, true);
-    if (fs.createFile(target, e.content ?? "")) fs.setPermissions(target, e.permissions);
+    if (e.target !== undefined || fs.getEntry(target)?.type === "link") fs.removeItem(target);
+    if (e.target !== undefined) {
+      if (!fs.createLink(e.target, target)) failed.push(e.path);
+    } else if (fs.createFile(target, e.content ?? "")) fs.setPermissions(target, e.permissions);
     else failed.push(e.path);
   }
   return failed;
@@ -49,10 +53,10 @@ export const tar: Command = {
   execute: (args, session, _history, stdin) => {
     const fs = session as CommandFs;
     // The old style without a dash is still what most tutorials use: tar czf x.tgz dir
-    const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJaprk]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
+    const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJhaprk]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
     const o = parseFlags(argv, {
       value: "fC",
-      long: ["create", "extract", "get", "list", "verbose", "gzip"],
+      long: ["create", "extract", "get", "list", "verbose", "gzip", "dereference"],
       longValue: ["file", "directory"],
     });
     const modes = [o.has("c", "create") && "c", o.has("x", "extract", "get") && "x", o.has("t", "list") && "t"].filter(Boolean);
@@ -72,7 +76,7 @@ export const tar: Command = {
         const found = collectEntries(fs, dir === "." ? path : joinPath(dir, path), (denied) => {
           lines.push(err(`tar: ${denied}: Cannot open: Permission denied`));
           failed = true;
-        });
+        }, o.has("h", "dereference"));
         if (!found) {
           lines.push(err(`tar: ${path}: Cannot stat: ${fs.whyMissing(path)}`));
           failed = true;
@@ -122,7 +126,8 @@ export const tar: Command = {
     if (modes[0] === "t") {
       for (const e of chosen) {
         const size = e.content === undefined ? 0 : contentSize(e.content);
-        lines.push(out(verbose ? `${e.permissions} ${e.owner}/${e.group} ${String(size).padStart(9)} ${formatDateForLs(new Date(e.modified))} ${e.path}` : e.path));
+        const to = e.target === undefined ? "" : ` -> ${e.target}`;
+        lines.push(out(verbose ? `${e.permissions} ${e.owner}/${e.group} ${String(size).padStart(9)} ${formatDateForLs(new Date(e.modified))} ${e.path}${to}` : e.path));
       }
     } else {
       if (!fs.isDirectory(dir)) return [err(`tar: ${dir}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];

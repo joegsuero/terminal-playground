@@ -14,6 +14,9 @@ export interface Operand {
 
 export interface ConditionScope {
   file(path: string): FileSystemItem | null;
+  isLink(path: string): boolean;
+  /** Whether both are names of one file. */
+  same(a: string, b: string): boolean;
   /** Whether the user can read, write or run the file. */
   can(path: string, what: "r" | "w" | "x"): boolean;
   get(name: string): string | undefined;
@@ -51,7 +54,7 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
       case "-d": return f?.type === "directory";
       case "-s": return f !== null && f.size > 0;
       case "-L":
-      case "-h": return (f as { link?: string } | null)?.link !== undefined;
+      case "-h": return scope.isLink(arg);
       default: return f !== null && scope.can(arg, op[1] as "r" | "w" | "x");
     }
   };
@@ -76,7 +79,7 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
       }
       case "-nt": return (scope.file(left)?.modified.getTime() ?? 0) > (scope.file(r)?.modified.getTime() ?? 0);
       case "-ot": return (scope.file(left)?.modified.getTime() ?? 0) < (scope.file(r)?.modified.getTime() ?? 0);
-      case "-ef": return scope.file(left) !== null && scope.file(left) === scope.file(r);
+      case "-ef": return scope.same(left, r);
       default: {
         const [a, b] = [integer(left), integer(r)];
         return { "-eq": a === b, "-ne": a !== b, "-lt": a < b, "-le": a <= b, "-gt": a > b, "-ge": a >= b }[op]!;

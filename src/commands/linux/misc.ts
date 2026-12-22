@@ -3,7 +3,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { findUser, listGroups } from "@/lib/access";
 import { modeToOctal } from "@/lib/mode";
-import { baseName, err, lines, parseFlags } from "./util";
+import { badFlag, baseName, err, lines, parseFlags } from "./util";
 
 export const basename: Command = {
   name: "basename",
@@ -37,25 +37,30 @@ export const stat: Command = {
   name: "stat",
   description: "Show everything the system knows about a file",
   execute: (args, session: ShellSession) => {
-    const f = parseFlags(args, { value: "c", longValue: ["format"] });
+    const f = parseFlags(args, { bool: "Lt", value: "c", long: ["dereference", "terse"], longValue: ["format"] });
+    if (f.unknown) return [badFlag("stat", f.unknown)];
+    const follow = f.has("L", "dereference");
     if (f.operands.length === 0) return [err("stat: missing operand\nTry 'stat --help' for more information.")];
     const template = f.get("c", "format");
     return f.operands.flatMap((path) => {
-      const item = session.getFile(path);
-      if (!item) return [err(`stat: cannot stat '${path}': ${session.whyMissing(path)}`)];
-      const kind = item.type === "directory" ? "directory" : item.size === 0 ? "regular empty file" : "regular file";
+      const item = follow ? session.getFile(path) : session.getEntry(path);
+      if (!item) return [err(`stat: cannot statx '${path}': ${session.whyMissing(path)}`)];
+      const at = follow ? session.realPath(path)! : session.resolvePath(path);
+      const [links, inode] = [session.vfs.links(at), session.vfs.inode(at)];
+      const kind = item.type === "directory" ? "directory" : item.type === "link" ? "symbolic link" : item.size === 0 ? "regular empty file" : "regular file";
       const uid = findUser(session.vfs, item.owner)?.uid ?? 0;
       const gid = listGroups(session.vfs).find((g) => g.name === item.group)?.gid ?? 0;
       const octal = modeToOctal(item.permissions);
       const seconds = Math.floor(item.modified.getTime() / 1000);
       if (template !== undefined) {
-        const table: Record<string, string> = { n: path, s: String(item.size), a: octal.replace(/^0/, ""), A: item.permissions, U: item.owner, G: item.group, u: String(uid), g: String(gid), F: kind, Y: String(seconds), y: item.modified.toISOString().replace("T", " ").replace("Z", " +0000"), "%": "%" };
+        const table: Record<string, string> = { n: path, s: String(item.size), a: octal.replace(/^0/, ""), A: item.permissions, U: item.owner, G: item.group, u: String(uid), g: String(gid), F: kind, Y: String(seconds), y: item.modified.toISOString().replace("T", " ").replace("Z", " +0000"), h: String(links), i: String(inode), N: item.type === "link" ? `'${path}' -> '${item.target}'` : `'${path}'`, "%": "%" };
         return lines([template.replace(/%([a-zA-Z%])/g, (whole, c) => table[c] ?? whole)]);
       }
       const when = item.modified.toISOString().replace("T", " ").replace("Z", "000000 +0000");
       return lines([
-        `  File: ${path}`,
-        `  Size: ${String(item.size).padEnd(10)}\tBlocks: ${String(Math.ceil(item.size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}`,
+        `  File: ${path}${item.type === "link" ? ` -> ${item.target}` : ""}`,
+        `  Size: ${String(item.size).padEnd(10)}\tBlocks: ${String(item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}`,
+        `Device: 254,0\tInode: ${String(inode).padEnd(11)} Links: ${links}`,
         `Access: (${octal}/${item.permissions})  Uid: (${String(uid).padStart(5)}/${item.owner.padStart(8)})   Gid: (${String(gid).padStart(5)}/${item.group.padStart(8)})`,
         `Modify: ${when}`,
       ]);

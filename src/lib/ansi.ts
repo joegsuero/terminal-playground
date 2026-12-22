@@ -25,7 +25,9 @@ const segmentColor = (color: TerminalSegment["color"]): string => {
     case "exec":
       return ANSI.bold + ANSI.brightGreen;
     case "link":
-      return ANSI.brightCyan;
+      return ANSI.bold + ANSI.brightCyan;
+    case "broken":
+      return ANSI.bold + ANSI.red;
     case "compressed":
       return ANSI.red;
     case "note":

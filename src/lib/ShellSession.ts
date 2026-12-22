@@ -42,7 +42,7 @@ const defaultEnv = (): Record<string, string> => ({
 });
 
 /** Modules in commands/linux that bash itself provides. */
-const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
+export const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
 const KEYWORDS = new Set("if then elif else fi for while until do done case esac in function time { } ! [[ ]]".split(" "));
 
 export interface Located {
@@ -78,6 +78,14 @@ const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw
 
 /** Commands ~/.bash_history keeps, as HISTSIZE says. */
 const HISTORY_SIZE = 1000;
+
+export interface CopyOptions {
+  recursive?: boolean;
+  /** What the copy keeps: "timestamps", "mode", "ownership" (only for root) or "all". */
+  preserve?: string[];
+  /** Links: copy what they lead to, the links themselves, or only follow the ones given by name. */
+  links?: "follow" | "keep" | "top";
+}
 
 interface Guest {
   shell: ShellSession;
@@ -212,18 +220,43 @@ export class ShellSession implements ReplSession {
     this.envVars.PWD = path;
   }
 
+  /**
+   * The absolute path a command means. Links stay in it, except where the
+   * system follows them before it can go on: `link/..` is the directory above
+   * the one the link leads to, and `link/` is that directory.
+   */
   resolvePath(path: string, current: string = this.cwd): string {
     if (!path) return current;
-    if (path === "~") path = this.user.home;
-    else if (path.startsWith("~/")) path = this.user.home + path.slice(1);
-
-    const isAbsolute = path.startsWith("/");
-    const parts = isAbsolute ? [] : current.split("/").filter(Boolean);
-    for (const part of path.split("/").filter(Boolean)) {
-      if (part === "..") parts.pop();
-      else if (part !== ".") parts.push(part);
+    path = this.expandHome(path);
+    let at = path.startsWith("/") || current === "/" ? "" : current;
+    for (const part of path.split("/")) {
+      if (part === "..") {
+        const real = this.vfs.resolve(at || "/") ?? at;
+        at = real.slice(0, real.lastIndexOf("/"));
+      } else if (part !== "" && part !== ".") at += `/${part}`;
     }
-    return parts.length === 0 ? "/" : "/" + parts.join("/");
+    if (/\/\.?$/.test(path) && at) at = this.vfs.resolve(at) ?? at;
+    return at || "/";
+  }
+
+  private expandHome(path: string): string {
+    return path === "~" ? this.user.home : path.startsWith("~/") ? this.user.home + path.slice(1) : path;
+  }
+
+  /** The path as it reads, taking `..` away with the name before it: what `cd` does. */
+  logicalPath(path: string): string {
+    path = this.expandHome(path);
+    const parts = path.startsWith("/") ? [] : this.cwd.split("/").filter(Boolean);
+    for (const part of path.split("/")) {
+      if (part === "..") parts.pop();
+      else if (part !== "" && part !== ".") parts.push(part);
+    }
+    return `/${parts.join("/")}`;
+  }
+
+  /** Where a path leads through every link, or null when they go in circles. */
+  realPath(path: string): string | null {
+    return this.vfs.resolve(this.resolvePath(path));
   }
 
   isDirectory(path: string): boolean {
@@ -234,11 +267,32 @@ export class ShellSession implements ReplSession {
     return this.getFile(path) !== null;
   }
 
-  /** The entry at a path; null when it is not there or cannot be reached. */
+  /** What a path leads to; null when it is not there or cannot be reached. */
   getFile(path: string): FileSystemItem | null {
     const abs = this.resolvePath(path);
     if (abs === NULL.path) return NULL.item;
-    return blocked(this.vfs, abs, this.user) ? null : this.vfs.getItem(abs);
+    const item = blocked(this.vfs, abs, this.user) ? null : this.vfs.stat(abs);
+    // "notes.txt/" is nothing: a slash at the end asks for a directory.
+    return item && item.type !== "directory" && path.endsWith("/") ? null : item;
+  }
+
+  /** The entry with this name: a link is itself, not what it leads to. */
+  getEntry(path: string): FileSystemItem | null {
+    if (path.endsWith("/")) return this.getFile(path);
+    const abs = this.resolvePath(path);
+    if (abs === NULL.path) return NULL.item;
+    return blocked(this.vfs, abs, this.user, false) ? null : this.vfs.getItem(abs);
+  }
+
+  /** Whether the name is a link, even with a slash after it. */
+  isLink(path: string): boolean {
+    return this.getEntry(path.replace(/(.)\/+$/, "$1"))?.type === "link";
+  }
+
+  /** Whether two paths are names of one file. */
+  sameFile(a: string, b: string): boolean {
+    const [x, y] = [this.getFile(a), this.getFile(b)];
+    return x !== null && y !== null && (this.realPath(a) === this.realPath(b) || (x.inode !== undefined && x.inode === y.inode));
   }
 
   /** What a directory holds, or nothing if the user may not list it. */
@@ -248,7 +302,8 @@ export class ShellSession implements ReplSession {
 
   /** Why getFile found nothing. */
   whyMissing(path: string): string {
-    return blocked(this.vfs, this.resolvePath(path), this.user) ?? "No such file or directory";
+    const abs = this.resolvePath(path);
+    return blocked(this.vfs, abs, this.user) ?? (this.vfs.stat(abs) ? "Not a directory" : "No such file or directory");
   }
 
   // What follows changes files. Each returns false when it cannot, and leaves
@@ -265,12 +320,11 @@ export class ShellSession implements ReplSession {
       const parts = abs.split("/").filter(Boolean);
       return parts.every((_, i) => {
         const level = "/" + parts.slice(0, i + 1).join("/");
-        const item = this.vfs.getItem(level);
-        if (item) return item.type === "directory" || this.refuse(i === parts.length - 1 ? "File exists" : "Not a directory");
-        return this.createDirectory(level);
+        if (!this.vfs.getItem(level)) return this.createDirectory(level);
+        return this.vfs.isDir(level) || this.refuse(i === parts.length - 1 ? "File exists" : "Not a directory");
       });
     }
-    if (this.getFile(abs)) return this.refuse("File exists");
+    if (this.getEntry(abs)) return this.refuse("File exists");
     if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
     this.vfs.mkdir(abs);
     this.claim(abs, 0o777);
@@ -283,6 +337,25 @@ export class ShellSession implements ReplSession {
     return this.vfs.writeFile(this.resolvePath(path), content);
   }
 
+  /** Make a symbolic link to `target`, as it is written. */
+  createLink(target: string, path: string): boolean {
+    const abs = this.resolvePath(path);
+    if (this.getEntry(abs)) return this.refuse("File exists");
+    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    this.vfs.symlink(target, abs);
+    this.vfs.chown(abs, this.user.name, this.user.groups[0]);
+    return true;
+  }
+
+  /** Give a file another name. A link gets one too: it is not followed. */
+  createHardLink(source: string, path: string): boolean {
+    const [from, to] = [this.resolvePath(source), this.resolvePath(path)];
+    if (!this.getEntry(from)) return this.refuse(this.whyMissing(source));
+    if (this.getEntry(to)) return this.refuse("File exists");
+    if (!this.refuse(lockedIn(this.vfs, to, this.user))) return false;
+    return this.vfs.link(from, to) || this.refuse("Invalid cross-device link");
+  }
+
   touchFile(path: string): boolean {
     const abs = this.resolvePath(path);
     const item = this.getFile(abs);
@@ -292,18 +365,19 @@ export class ShellSession implements ReplSession {
   }
 
   setPermissions(path: string, permissions: string): boolean {
-    const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+    const item = this.getFile(path);
     if (!item) return this.refuse(this.whyMissing(path));
+    const abs = this.realPath(path)!;
     if (item.owner !== this.user.name && this.user.uid !== 0) return this.refuse("Operation not permitted");
     if (this.vfs.isReadOnly(abs)) return this.refuse("Read-only file system");
     return this.vfs.chmod(abs, permissions);
   }
 
-  setOwner(path: string, owner?: string, group?: string): boolean {
-    const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+  /** @param itself change a link, and not what it leads to. */
+  setOwner(path: string, owner?: string, group?: string, itself = false): boolean {
+    const item = itself ? this.getEntry(path) : this.getFile(path);
     if (!item) return this.refuse(this.whyMissing(path));
+    const abs = itself ? this.resolvePath(path) : this.realPath(path)!;
     // Only root gives files away. An owner may choose among their own groups.
     const allowed = this.user.uid === 0 || (item.owner === this.user.name && (owner ?? item.owner) === item.owner && (group === undefined || this.user.groups.includes(group)));
     if (!allowed) return this.refuse("Operation not permitted");
@@ -315,12 +389,12 @@ export class ShellSession implements ReplSession {
   takeOver(path: string): void {
     const abs = this.resolvePath(path);
     this.vfs.chown(abs, this.user.name, this.user.groups[0]);
-    for (const child of this.vfs.list(abs)) this.takeOver(`${abs}/${child.name}`);
+    if (this.vfs.getItem(abs)?.type === "directory") for (const child of this.vfs.list(abs)) this.takeOver(`${abs}/${child.name}`);
   }
 
   removeItem(path: string, recursive = false): boolean {
     const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+    const item = this.getEntry(abs);
     if (!item) return this.refuse(this.whyMissing(path));
     if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
     if (item.type === "directory") {
@@ -333,33 +407,53 @@ export class ShellSession implements ReplSession {
     return this.vfs.remove(abs, true) || this.refuse("Device or resource busy");
   }
 
-  copyItem(src: string, dest: string, recursive = false): boolean {
+  /** @param dest the name of the copy. */
+  copyItem(src: string, dest: string, options: CopyOptions = {}): boolean {
     const from = this.resolvePath(src);
-    const item = this.getFile(from);
+    const { recursive = false, preserve = [], links = recursive ? "keep" : "follow" } = options;
+    const item = links === "keep" ? this.getEntry(from) : this.getFile(from);
     if (!item) return this.refuse(this.whyMissing(src));
+    const to = this.resolvePath(dest);
+    // What it keeps of the original, for whoever may set it.
+    const finish = () => {
+      const keeps = (what: string) => preserve.includes(what) || preserve.includes("all");
+      const { modified, owner, group, permissions } = item;
+      const kept = { ...(keeps("timestamps") && { modified }), ...(keeps("mode") && { permissions }), ...(keeps("ownership") && this.user.uid === 0 && { owner, group }) };
+      if (Object.keys(kept).length > 0) this.vfs.put(to, { ...this.vfs.getItem(to)!, ...kept });
+      return true;
+    };
+    if (item.type === "link") {
+      if (this.vfs.exists(to) && !this.removeItem(to)) return false;
+      return this.createLink(item.target!, to) && finish();
+    }
     if (!this.can(from, "r")) return this.refuse("Permission denied");
-    let to = this.resolvePath(dest);
-    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
     if (item.type === "directory") {
       if (!recursive) return this.refuse("Is a directory");
-      if ((to + "/").startsWith(from + "/")) return this.refuse("cannot copy a directory into itself");
-      if (!this.vfs.exists(to) && !this.createDirectory(to)) return false;
-      return this.vfs.list(from).map((child) => this.copyItem(`${from}/${child.name}`, to, true)).every(Boolean);
+      if ((to + "/").startsWith(this.vfs.resolve(from) + "/")) return this.refuse("cannot copy a directory into itself");
+      const fresh = !this.vfs.exists(to);
+      if (fresh && !this.createDirectory(to)) return false;
+      // Only what is named on the command line is followed with -H.
+      const inside: CopyOptions = { ...options, links: links === "top" ? "keep" : links };
+      const copied = this.vfs.list(from).map((child) => this.copyItem(`${from}/${child.name}`, `${to}/${child.name}`, inside)).every(Boolean);
+      if (fresh) this.vfs.chmod(to, modeToString(modeToNumber(item.permissions) & ~this.umask, "d"));
+      return copied && finish();
     }
     const existed = this.vfs.exists(to);
     if (!this.createFile(to, item.content)) return false;
     // A new copy keeps the mode, but it belongs to whoever made it.
     if (!existed) this.vfs.chmod(to, modeToString(modeToNumber(item.permissions) & ~this.umask, "-"));
-    return true;
+    return finish();
   }
 
-  /** Rename: the file keeps its owner, mode and date. */
+  /**
+   * Rename: the file keeps its owner, mode and date.
+   * @param dest its new name.
+   */
   moveItem(src: string, dest: string): boolean {
     const from = this.resolvePath(src);
-    const item = this.getFile(from);
+    const item = this.getEntry(from);
     if (!item) return this.refuse(this.whyMissing(src));
-    let to = this.resolvePath(dest);
-    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
+    const to = this.resolvePath(dest);
     if (from === to) return this.refuse("are the same file");
     if ((to + "/").startsWith(from + "/")) return this.refuse("cannot move a directory into itself");
     const target = this.vfs.getItem(to);
@@ -387,10 +481,10 @@ export class ShellSession implements ReplSession {
    * cannot be, in the system's words, or null when it is ready.
    */
   openForWrite(path: string, append: boolean): string | null {
-    const abs = this.resolvePath(path);
-    if (abs === NULL.path) return null;
-    const reason = blocked(this.vfs, abs, this.user);
+    if (this.resolvePath(path) === NULL.path) return null;
+    const reason = blocked(this.vfs, this.resolvePath(path), this.user);
     if (reason) return reason;
+    const abs = this.realPath(path)!;
     const item = this.vfs.getItem(abs);
     if (item?.type === "directory" || path.endsWith("/")) return "Is a directory";
     if (this.vfs.isReadOnly(abs)) return "Read-only file system";
@@ -407,7 +501,7 @@ export class ShellSession implements ReplSession {
   /** Add text at the end of a file openForWrite prepared. */
   append(abs: string, text: string): void {
     if (abs === NULL.path) return;
-    this.vfs.writeFile(abs, (this.vfs.getItem(abs)?.content ?? "") + text);
+    this.vfs.writeFile(abs, (this.vfs.stat(abs)?.content ?? "") + text);
   }
 
   /** Content of a file, or the reason it cannot be read. */
@@ -477,6 +571,8 @@ export class ShellSession implements ReplSession {
   get conditionScope(): ConditionScope {
     return {
       file: (path) => (path === "" ? null : this.getFile(path)),
+      isLink: (path) => path !== "" && this.getEntry(path)?.type === "link",
+      same: (a, b) => this.sameFile(a, b),
       can: (path, what) => this.can(path, what),
       get: this.arithScope.get,
       set: (name, value) => {

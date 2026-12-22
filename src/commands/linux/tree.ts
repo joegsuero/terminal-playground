@@ -1,43 +1,34 @@
 import { Command } from "@/types/types";
+import type { ShellSession } from "@/lib/ShellSession";
+import { err, joinPath, lines } from "./util";
 
 export const tree: Command = {
   name: "tree",
   description: "List contents of directories in a tree-like format",
-  execute: (args, fs) => {
+  execute: (args, fs: ShellSession) => {
     const showAll = args.includes("-a");
     const start = args.find((a) => !a.startsWith("-")) || ".";
-    const startAbs = fs.resolvePath(start);
+    if (!fs.isDirectory(start)) return [err(`${start} [error opening dir]`)];
 
-    if (!fs.isDirectory(startAbs)) {
-      return [{ id: Date.now().toString(), type: "error", content: `${start} [error opening dir]`, timestamp: new Date() }];
-    }
-
-    const lines: string[] = [start];
+    const rows: string[] = [start];
     let dirs = 0;
     let files = 0;
-
-    const walk = (abs: string, prefix: string) => {
+    const walk = (path: string, prefix: string) => {
       const items = fs
-        .getDirectory(abs)
-        .filter((it: { name: string }) => showAll || !it.name.startsWith("."))
-        .sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
-      items.forEach((item: { name: string; type: string }, idx: number) => {
-        const isLast = idx === items.length - 1;
-        const branch = isLast ? "└── " : "├── ";
-        lines.push(prefix + branch + item.name);
-        if (item.type === "directory") {
-          dirs++;
-          walk(abs + "/" + item.name, prefix + (isLast ? "    " : "│   "));
-        } else {
-          files++;
-        }
+        .getDirectory(path)
+        .filter((it) => showAll || !it.name.startsWith("."))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      items.forEach((item, i) => {
+        const last = i === items.length - 1;
+        const at = joinPath(path, item.name);
+        rows.push(prefix + (last ? "└── " : "├── ") + item.name + (item.type === "link" ? ` -> ${item.target}` : ""));
+        // A link to a directory counts as one, but the tree does not go in.
+        if (fs.isDirectory(at)) dirs++;
+        else files++;
+        if (item.type === "directory") walk(at, prefix + (last ? "    " : "│   "));
       });
     };
-
-    walk(startAbs, "");
-    lines.push("");
-    lines.push(`${dirs} ${dirs === 1 ? "directory" : "directories"}, ${files} ${files === 1 ? "file" : "files"}`);
-
-    return [{ id: Date.now().toString(), type: "output", content: lines.join("\n"), timestamp: new Date() }];
+    walk(start, "");
+    return lines([...rows, "", `${dirs} ${dirs === 1 ? "directory" : "directories"}, ${files} ${files === 1 ? "file" : "files"}`]);
   },
 };

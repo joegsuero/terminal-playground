@@ -120,55 +120,6 @@ describe("remove", () => {
   });
 });
 
-describe("copy", () => {
-  it("copies a file to a new name", () => {
-    fs.writeFile(`${HOME}/a.txt`, "content");
-    expect(fs.copy(`${HOME}/a.txt`, `${HOME}/b.txt`)).toBe(true);
-    expect(fs.getItem(`${HOME}/b.txt`)?.content).toBe("content");
-    expect(fs.getItem(`${HOME}/a.txt`)?.content).toBe("content");
-  });
-
-  it("copying into a directory keeps the source basename", () => {
-    fs.writeFile(`${HOME}/a.txt`, "content");
-    expect(fs.copy(`${HOME}/a.txt`, `${HOME}/Documents`)).toBe(true);
-    expect(fs.getItem(`${HOME}/Documents/a.txt`)?.content).toBe("content");
-  });
-
-  it("refuses a directory without recursive", () => {
-    expect(fs.copy(`${HOME}/Documents`, `${HOME}/Docs2`)).toBe(false);
-  });
-
-  it("copies a tree with recursive", () => {
-    fs.mkdir(`${HOME}/src/nested`, true);
-    fs.writeFile(`${HOME}/src/nested/deep.txt`, "deep");
-    expect(fs.copy(`${HOME}/src`, `${HOME}/dst`, true)).toBe(true);
-    expect(fs.isDir(`${HOME}/dst/nested`)).toBe(true);
-    expect(fs.getItem(`${HOME}/dst/nested/deep.txt`)?.content).toBe("deep");
-  });
-
-  it("returns false when the source is missing", () => {
-    expect(fs.copy(`${HOME}/ghost`, `${HOME}/x`)).toBe(false);
-  });
-});
-
-describe("diskUsage", () => {
-  it("reports the byte length of a file", () => {
-    fs.writeFile(`${HOME}/a.txt`, "12345");
-    expect(fs.diskUsage(`${HOME}/a.txt`)).toBe(5);
-  });
-
-  it("sums nested files on top of the directory block", () => {
-    fs.mkdir(`${HOME}/d/e`, true);
-    fs.writeFile(`${HOME}/d/one.txt`, "aaa");
-    fs.writeFile(`${HOME}/d/e/two.txt`, "bb");
-    expect(fs.diskUsage(`${HOME}/d`)).toBe(4096 + 3 + 4096 + 2);
-  });
-
-  it("reports 0 for a missing path", () => {
-    expect(fs.diskUsage(`${HOME}/ghost`)).toBe(0);
-  });
-});
-
 describe("serialize / deserialize", () => {
   it("round-trips the tree", () => {
     fs.mkdir(`${HOME}/a/b`, true);

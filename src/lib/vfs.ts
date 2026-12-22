@@ -5,14 +5,19 @@
  * exactly like a real shell would resolve inodes. All methods operate on
  * already-resolved absolute paths; path normalization (cwd, ~, .., .) is the
  * caller's responsibility (see ShellSession.resolvePath).
+ * Links are not: see `resolve`.
  */
 
 import { contentSize } from "./archive";
 
 export interface FileSystemItem {
   name: string;
-  type: "file" | "directory";
+  type: "file" | "directory" | "link";
   content?: string;
+  /** Where a symbolic link points, as it was written. */
+  target?: string;
+  /** Shared by the names of one file (hard links). Files with a single name have none. */
+  inode?: number;
   permissions: string;
   owner: string;
   group: string;
@@ -53,6 +58,20 @@ const fileItem = (name: string, content: string, owner = "user", permissions = "
   modified: new Date(),
 });
 
+const linkItem = (name: string, target: string, owner = "user", group = owner): FileSystemItem => ({
+  name,
+  type: "link",
+  target,
+  permissions: "lrwxrwxrwx",
+  owner,
+  group,
+  size: contentSize(target),
+  modified: new Date(),
+});
+
+/** Hard links get numbers above those `inode` works out for the rest. */
+const FIRST_SHARED = 1_310_720;
+
 /** Who can log in, and which groups they are in. */
 const accounts = (): FileSystemItem[] => [
   fileItem("passwd", "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nuser:x:1000:1000:Playground user:/home/user:/bin/bash\n", "root"),
@@ -63,6 +82,7 @@ const accounts = (): FileSystemItem[] => [
 /** Files as one entry of a FileSystemData. */
 export const newFile = fileItem;
 export const newDirectory = dirItem;
+export const newLink = linkItem;
 
 export const createInitialData = (): FileSystemData => ({
   "/": [
@@ -105,6 +125,18 @@ export const createInitialData = (): FileSystemData => ({
   "/bin": [],
 });
 
+/** Links followed in one path before giving up, as Linux does. */
+const MAX_LINKS = 40;
+
+const parentOf = (abs: string): string => abs.substring(0, abs.lastIndexOf("/")) || "/";
+const baseName = (abs: string): string => abs.substring(abs.lastIndexOf("/") + 1);
+
+/**
+ * Paths may go through links: every method follows the ones on the way, like
+ * the system calls it stands for. Those about a name (getItem, put, remove,
+ * move, chmod, chown) act on the link itself when the path ends in one; those
+ * about what is there (stat, isDir, list, writeFile, touch) follow it.
+ */
 export class VirtualFileSystem {
   private data: FileSystemData;
 
@@ -112,87 +144,157 @@ export class VirtualFileSystem {
     this.data = data || createInitialData();
   }
 
-  /** Parent directory of an absolute path. */
-  private parentOf(abs: string): string {
-    return abs.substring(0, abs.lastIndexOf("/")) || "/";
+  // ---- Paths and links ----
+
+  /** An entry by its real path: no link is followed. */
+  protected entry(abs: string): FileSystemItem | null {
+    if (abs === "/") return dirItem("/", "drwxr-xr-x", "root");
+    const name = baseName(abs);
+    return this.data[parentOf(abs)]?.find((i) => i.name === name) ?? null;
   }
 
-  private baseName(abs: string): string {
-    return abs.substring(abs.lastIndexOf("/") + 1);
+  /**
+   * The real path a path leads to, or null when its links go in circles.
+   * @param last whether to follow the last part too, if it is a link.
+   * @param through called with every directory on the way.
+   */
+  resolve(abs: string, last = true, through?: (dir: string) => void): string | null {
+    const parts = abs.split("/").filter(Boolean);
+    let at = "";
+    let followed = 0;
+    while (parts.length > 0) {
+      const part = parts.shift()!;
+      if (part === ".") continue;
+      if (part === "..") {
+        at = parentOf(at || "/").replace(/^\/$/, "");
+        continue;
+      }
+      through?.(at || "/");
+      const next = `${at}/${part}`;
+      const item = this.entry(next);
+      if (item?.type !== "link" || (parts.length === 0 && !last)) {
+        at = next;
+        continue;
+      }
+      if (++followed > MAX_LINKS) return null;
+      if (item.target!.startsWith("/")) at = "";
+      parts.unshift(...item.target!.split("/").filter(Boolean));
+    }
+    return at || "/";
+  }
+
+  /** The path of an entry: only the links on the way to it are followed. */
+  protected locate(abs: string): string {
+    return this.resolve(abs, false) ?? abs;
+  }
+
+  /** The entry a path leads to, through links. */
+  stat(abs: string): FileSystemItem | null {
+    const real = this.resolve(abs);
+    return real === null ? null : this.entry(real);
   }
 
   isDir(abs: string): boolean {
-    return abs in this.data;
+    return this.stat(abs)?.type === "directory";
   }
 
   exists(abs: string): boolean {
-    return this.isDir(abs) || this.getItem(abs) !== null;
+    return this.getItem(abs) !== null;
   }
 
+  /** The entry with this name: a link is not followed. */
   getItem(abs: string): FileSystemItem | null {
-    if (abs === "/") return dirItem("/", "drwxr-xr-x", "root");
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    return (this.data[parent] || []).find((i) => i.name === name) || null;
+    return this.entry(this.locate(abs));
   }
 
   list(abs: string): FileSystemItem[] {
-    return this.data[abs] || [];
+    return this.data[this.resolve(abs) ?? ""] || [];
   }
 
-  mkdir(abs: string, parents = false): boolean {
-    if (abs === "/") return false;
+  // ---- Changes ----
 
-    if (parents) {
-      const segments = abs.split("/").filter(Boolean);
-      let built = "";
-      for (const seg of segments) {
-        const parent = built || "/";
-        built = built === "" ? "/" + seg : built + "/" + seg;
-        if (!(built in this.data)) {
-          if (!(this.data[parent] || []).some((i) => i.name === seg)) {
-            this.data[parent] = [...(this.data[parent] || []), dirItem(seg)];
-          }
-          this.data[built] = this.data[built] || [];
-        }
-      }
-      return true;
+  /** Change an entry, and the other names of the same file. */
+  private update(abs: string, change: Partial<FileSystemItem>): boolean {
+    const item = this.entry(abs);
+    if (!item || abs === "/") return false;
+    const others = item.inode === undefined ? [parentOf(abs)] : Object.keys(this.data);
+    for (const dir of others) {
+      const same = (i: FileSystemItem) => (item.inode === undefined ? i.name === item.name : i.inode === item.inode);
+      if (this.data[dir].some(same)) this.data[dir] = this.data[dir].map((i) => (same(i) ? { ...i, ...change } : i));
     }
-
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (this.exists(abs)) return false;
-    if (!(parent in this.data)) return false;
-    this.data[parent] = [...(this.data[parent] || []), dirItem(name)];
-    this.data[abs] = [];
     return true;
   }
 
-  writeFile(abs: string, content: string): boolean {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!(parent in this.data)) return false;
-    if (this.isDir(abs)) return false;
+  private add(abs: string, item: FileSystemItem): void {
+    const parent = parentOf(abs);
+    const name = baseName(abs);
+    this.data[parent] = [...this.data[parent].filter((i) => i.name !== name), { ...item, name }];
+    if (item.type === "directory") this.data[abs] ??= [];
+  }
 
-    const items = this.data[parent] || [];
-    const idx = items.findIndex((i) => i.name === name);
-    if (idx >= 0) {
-      this.data[parent] = items.map((i, k) =>
-        k === idx ? { ...i, content, size: contentSize(content), modified: new Date() } : i
-      );
-    } else {
-      this.data[parent] = [...items, fileItem(name, content)];
+  mkdir(path: string, parents = false): boolean {
+    const abs = this.locate(path);
+    if (abs === "/") return false;
+    if (parents) {
+      const above = parentOf(abs);
+      if (!this.isDir(above)) this.mkdir(above, true);
+      return this.isDir(abs) || this.mkdir(abs);
     }
+    if (this.entry(abs) || !this.isDir(parentOf(abs))) return false;
+    this.add(abs, dirItem(""));
+    return true;
+  }
+
+  writeFile(path: string, content: string): boolean {
+    const abs = this.resolve(path);
+    if (abs === null || !(parentOf(abs) in this.data) || abs in this.data) return false;
+    if (this.entry(abs)) return this.update(abs, { content, size: contentSize(content), modified: new Date() });
+    this.add(abs, fileItem("", content));
     return true;
   }
 
   /** Set an entry exactly as given: content, owner, mode and date. */
-  put(abs: string, item: FileSystemItem): void {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!(parent in this.data)) this.mkdir(parent, true);
-    this.data[parent] = [...this.data[parent].filter((i) => i.name !== name), { ...item, name }];
-    if (item.type === "directory") this.data[abs] ??= [];
+  put(path: string, item: FileSystemItem): void {
+    const above = parentOf(path);
+    if (!this.isDir(above)) this.mkdir(above, true);
+    this.add(this.locate(path), item);
+  }
+
+  /** Make a symbolic link. What it points to does not have to exist. */
+  symlink(target: string, path: string, owner = "user"): boolean {
+    const abs = this.locate(path);
+    if (this.entry(abs) || !(parentOf(abs) in this.data)) return false;
+    this.add(abs, linkItem("", target, owner));
+    return true;
+  }
+
+  /** Give a file one more name. */
+  link(from: string, to: string): boolean {
+    const [abs, other] = [this.locate(from), this.locate(to)];
+    const item = this.entry(abs);
+    if (!item || item.type === "directory" || this.entry(other) || !(parentOf(other) in this.data)) return false;
+    const inode = item.inode ?? Math.max(FIRST_SHARED, ...Object.values(this.data).flatMap((items) => items.map((i) => i.inode ?? 0))) + 1;
+    this.update(abs, { inode });
+    this.add(other, { ...item, inode });
+    return true;
+  }
+
+  /** How many names a file has. For a directory: itself, its "." and the ".." of those inside. */
+  links(path: string): number {
+    const abs = this.locate(path);
+    const item = this.entry(abs);
+    if (item?.type === "directory") return 2 + this.list(abs).filter((i) => i.type === "directory").length;
+    return item?.inode === undefined ? 1 : Object.values(this.data).reduce((n, items) => n + items.filter((i) => i.inode === item.inode).length, 0);
+  }
+
+  /** The number the system knows a file by. */
+  inode(path: string): number {
+    const abs = this.locate(path);
+    const own = this.entry(abs)?.inode;
+    if (own !== undefined) return own;
+    let n = 7;
+    for (const c of abs) n = (n * 31 + c.charCodeAt(0)) % 1_000_003;
+    return abs === "/" ? 2 : 131_072 + n;
   }
 
   /** Whether the entry is on something mounted read-only. */
@@ -200,45 +302,32 @@ export class VirtualFileSystem {
     return false;
   }
 
-  touch(abs: string): boolean {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!(parent in this.data)) return false;
-    const items = this.data[parent] || [];
-    if (items.some((i) => i.name === name)) {
-      this.data[parent] = items.map((i) =>
-        i.name === name ? { ...i, modified: new Date() } : i
-      );
-    } else {
-      this.data[parent] = [...items, fileItem(name, "")];
-    }
+  touch(path: string): boolean {
+    const abs = this.resolve(path);
+    if (abs === null || !(parentOf(abs) in this.data)) return false;
+    if (this.entry(abs)) return this.update(abs, { modified: new Date() });
+    this.add(abs, fileItem("", ""));
     return true;
   }
 
   /** Replace the permission string of an entry ("-rwxr-xr-x"). */
   chmod(abs: string, permissions: string): boolean {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!this.getItem(abs) || abs === "/") return false;
-    this.data[parent] = this.data[parent].map((i) => (i.name === name ? { ...i, permissions } : i));
-    return true;
+    return this.update(this.locate(abs), { permissions });
   }
 
   chown(abs: string, owner: string, group: string): boolean {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!this.getItem(abs) || abs === "/") return false;
-    this.data[parent] = this.data[parent].map((i) => (i.name === name ? { ...i, owner, group } : i));
-    return true;
+    return this.update(this.locate(abs), { owner, group });
   }
 
   /** Rename an entry, with everything inside it, replacing what was there. */
-  move(from: string, to: string): boolean {
-    const item = this.getItem(from);
-    if (!item || from === "/" || !(this.parentOf(to) in this.data)) return false;
+  move(source: string, dest: string): boolean {
+    const [from, to] = [this.locate(source), this.locate(dest)];
+    const item = this.entry(from);
+    if (!item || from === "/" || !(parentOf(to) in this.data)) return false;
     this.remove(to, true);
-    this.data[this.parentOf(from)] = this.data[this.parentOf(from)].filter((i) => i.name !== item.name);
-    this.data[this.parentOf(to)] = [...this.data[this.parentOf(to)], { ...item, name: this.baseName(to) }];
+    this.data[parentOf(from)] = this.data[parentOf(from)].filter((i) => i.name !== item.name);
+    this.data[parentOf(to)] = [...this.data[parentOf(to)], { ...item, name: baseName(to) }];
+    if (item.type !== "directory") return true;
     for (const key of Object.keys(this.data)) {
       if (key !== from && !key.startsWith(from + "/")) continue;
       this.data[to + key.slice(from.length)] = this.data[key];
@@ -247,79 +336,16 @@ export class VirtualFileSystem {
     return true;
   }
 
-  remove(abs: string, recursive = false): boolean {
-    const parent = this.parentOf(abs);
-    const name = this.baseName(abs);
-    if (!(parent in this.data)) return false;
-    const item = (this.data[parent] || []).find((i) => i.name === name);
-    if (!item) return false;
-    if (item.type === "directory" && !recursive) return false;
-
-    this.data[parent] = (this.data[parent] || []).filter((i) => i.name !== name);
+  remove(path: string, recursive = false): boolean {
+    const abs = this.locate(path);
+    const item = this.entry(abs);
+    if (!item || abs === "/" || (item.type === "directory" && !recursive)) return false;
+    const parent = parentOf(abs);
+    this.data[parent] = this.data[parent].filter((i) => i.name !== item.name);
     if (item.type === "directory") {
-      const prefix = abs + "/";
-      Object.keys(this.data).forEach((key) => {
-        if (key === abs || key.startsWith(prefix)) delete this.data[key];
-      });
+      for (const key of Object.keys(this.data)) if (key === abs || key.startsWith(`${abs}/`)) delete this.data[key];
     }
     return true;
-  }
-
-  copy(absSrc: string, absDest: string, recursive = false): boolean {
-    const srcItem = this.getItem(absSrc);
-    if (!srcItem) return false;
-
-    // Copying into an existing directory keeps the source basename.
-    let dest = absDest;
-    if (this.isDir(dest)) {
-      dest = (dest === "/" ? "" : dest) + "/" + srcItem.name;
-    }
-    const destParent = this.parentOf(dest);
-    const destName = this.baseName(dest);
-    if (!(destParent in this.data)) return false;
-
-    if (srcItem.type === "file") {
-      const items = this.data[destParent] || [];
-      const copy: FileSystemItem = { ...srcItem, name: destName, modified: new Date() };
-      const idx = items.findIndex((i) => i.name === destName);
-      this.data[destParent] =
-        idx >= 0 ? items.map((i, k) => (k === idx ? copy : i)) : [...items, copy];
-      return true;
-    }
-
-    if (!recursive) return false;
-
-    const walk = (from: string, to: string) => {
-      const toParent = this.parentOf(to);
-      const toName = this.baseName(to);
-      const fromMeta = this.getItem(from);
-      this.data[toParent] = [
-        ...(this.data[toParent] || []).filter((i) => i.name !== toName),
-        { ...(fromMeta || dirItem(toName)), name: toName },
-      ];
-      this.data[to] = [];
-      for (const child of this.data[from] || []) {
-        if (child.type === "directory") walk(from + "/" + child.name, to + "/" + child.name);
-        else this.data[to] = [...this.data[to], { ...child }];
-      }
-    };
-    walk(absSrc, dest);
-    return true;
-  }
-
-  /** Recursively sum the byte size of a path (files + nested files). */
-  diskUsage(abs: string): number {
-    const item = this.getItem(abs);
-    if (!item) return 0;
-    if (item.type === "file") return item.content?.length || 0;
-    let total = 4096;
-    for (const child of this.list(abs)) {
-      total +=
-        child.type === "directory"
-          ? this.diskUsage(abs + "/" + child.name)
-          : child.content?.length || 0;
-    }
-    return total;
   }
 
   // ---- Persistence ----

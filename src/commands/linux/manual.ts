@@ -16,7 +16,7 @@ export interface Manual {
 export const manual: Record<string, Manual> = {
   ls: {
     synopsis: "ls [OPTION]... [FILE]...",
-    options: [["-l", "long format: permissions, owner, size and date"], ["-a", "include names that start with a dot"], ["-h", "with -l, sizes like 1K or 2M"], ["-t", "newest first"], ["-S", "largest first"], ["-r", "reverse the order"], ["-R", "list subdirectories too"], ["-d", "show the directory itself, not what is inside"], ["-1", "one name per line"], ["-F", "mark directories with / and programs with *"]],
+    options: [["-l", "long format: permissions, owner, size and date"], ["-a", "include names that start with a dot"], ["-h", "with -l, sizes like 1K or 2M"], ["-t", "newest first"], ["-S", "largest first"], ["-r", "reverse the order"], ["-R", "list subdirectories too"], ["-d", "show the directory itself, not what is inside"], ["-1", "one name per line"], ["-F", "mark directories with /, programs with * and links with @"], ["-i", "the number of each file"], ["-L", "show what links lead to"]],
     examples: [["ls -la", "everything, in detail"], ["ls -lt | head -5", "the newest files"]],
   },
   cd: { synopsis: "cd [DIRECTORY]", examples: [["cd /etc", "go to /etc"], ["cd ..", "go up one level"], ["cd -", "go back to where you were"], ["cd", "go home"]] },
@@ -25,7 +25,7 @@ export const manual: Record<string, Manual> = {
     options: [["-n", "number every line"], ["-b", "number the lines that are not empty"], ["-s", "squeeze empty lines"], ["-A", "show tabs as ^I and line ends as $"]],
     examples: [["cat notes.md", "print a file"], ["cat a.txt b.txt > all.txt", "join two files"], ["cat > new.txt", "write a file: type, then Ctrl+D"]],
   },
-  cp: { synopsis: "cp [OPTION]... SOURCE... DESTINATION", options: [["-r", "copy directories and what they hold"], ["-v", "say what is copied"], ["-n", "do not overwrite"]], examples: [["cp a.txt b.txt", "copy a file"], ["cp -r projects backup", "copy a directory"]] },
+  cp: { synopsis: "cp [OPTION]... SOURCE... DESTINATION", options: [["-r", "copy directories and what they hold"], ["-a", "the same, keeping dates, modes and links"], ["-L", "copy what links lead to"], ["-P", "copy the links themselves"], ["-v", "say what is copied"], ["-n", "do not overwrite"]], examples: [["cp a.txt b.txt", "copy a file"], ["cp -r projects backup", "copy a directory"]] },
   mv: { synopsis: "mv [OPTION]... SOURCE... DESTINATION", options: [["-v", "say what is moved"], ["-n", "do not overwrite"]], examples: [["mv old.txt new.txt", "rename"], ["mv *.txt Documents/", "move several files"]] },
   rm: { synopsis: "rm [OPTION]... FILE...", options: [["-r", "remove directories and what they hold"], ["-f", "do not complain about missing files"], ["-i", "ask before each removal"], ["-v", "say what is removed"]], examples: [["rm notes.txt", "remove a file"], ["rm -r old/", "remove a directory"]] },
   mkdir: { synopsis: "mkdir [OPTION]... DIRECTORY...", options: [["-p", "create the missing parents too, without errors if it exists"], ["-v", "say what is created"], ["-m MODE", "permissions, as in chmod"]], examples: [["mkdir -p src/lib", "create both levels"]] },
@@ -45,7 +45,7 @@ export const manual: Record<string, Manual> = {
   },
   find: {
     synopsis: "find [PATH]... [TEST]... [ACTION]",
-    options: [["-name PATTERN", "by name (quote the pattern)"], ["-iname PATTERN", "ignoring case"], ["-type f|d", "files or directories"], ["-size +10k", "larger than 10 KiB"], ["-mtime -7", "changed in the last week"], ["-empty", "nothing inside"], ["-maxdepth N", "how many levels to go down"], ["! TEST, TEST -o TEST", "not, or"], ["-exec CMD {} \\;", "run a command for each match"], ["-delete", "remove each match"]],
+    options: [["-name PATTERN", "by name (quote the pattern)"], ["-iname PATTERN", "ignoring case"], ["-type f|d|l", "files, directories or links"], ["-size +10k", "larger than 10 KiB"], ["-mtime -7", "changed in the last week"], ["-empty", "nothing inside"], ["-maxdepth N", "how many levels to go down"], ["! TEST, TEST -o TEST", "not, or"], ["-exec CMD {} \\;", "run a command for each match"], ["-delete", "remove each match"]],
     examples: [['find . -name "*.txt"', "text files under this directory"], ["find . -type f -exec wc -l {} +", "count their lines"]],
   },
   head: { synopsis: "head [OPTION]... [FILE]...", options: [["-n N", "how many lines (10)"], ["-n -N", "all but the last N"], ["-c N", "bytes instead of lines"]], examples: [["head -3 log.txt", "the first three lines"]] },
@@ -94,4 +94,8 @@ export const manual: Record<string, Manual> = {
   ...processPages,
   ...systemPages,
   ...networkPages,
+  ln: { synopsis: "ln [OPTION]... TARGET... LINK_NAME|DIRECTORY", options: [["-s", "a symbolic link: a name that points to another path"], ["-f", "replace what has that name"], ["-n", "with -f, replace a link to a directory instead of going into it"], ["-T", "the last name is the link, never a directory to put it in"], ["-r", "work out the path from the link to the target"], ["-v", "say what is made"]], examples: [["ln -s /var/log logs", "logs leads to /var/log"], ["ln -sfn releases/2 current", "move a link to a new version"], ["ln a.txt b.txt", "one file with two names"]] },
+  readlink: { synopsis: "readlink [OPTION]... FILE...", options: [["-f", "follow every link, down to the real path"], ["-e", "like -f, but it must exist"], ["-m", "like -f, whatever is missing"], ["-n", "no line break at the end"]], examples: [["readlink current", "where the link points"], ["readlink -f current", "where it ends up"]] },
+  realpath: { synopsis: "realpath [OPTION]... FILE...", options: [["-e", "it must exist"], ["-m", "whatever is missing"], ["-s", "leave the links in"], ["--relative-to=DIR", "from that directory"]], examples: [["realpath .", "where you really are"]] },
+  unlink: { synopsis: "unlink FILE", examples: [["unlink old", "take one name away"]] },
 };

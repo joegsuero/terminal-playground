@@ -39,6 +39,7 @@ import { htop, kill, pgrep, pkill, top, uptime } from "./processes";
 import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
+import { ln, readlink, realpath, unlink } from "./links";
 import { basename, dirname, stat, sleep } from "./misc";
 import { checksums } from "./checksums";
 import { patch } from "./patch";
@@ -163,4 +164,8 @@ export const commands: Record<string, Command> = {
   apropos,
   ...networkTools,
   "ssh-keygen": sshKeygen,
+  ln,
+  readlink,
+  realpath,
+  unlink,
 };

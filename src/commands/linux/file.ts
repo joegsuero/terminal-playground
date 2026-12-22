@@ -37,11 +37,13 @@ export const file: Command = {
   execute: (args, session) => {
     const fs = session as CommandFs;
     const names = args.filter((a) => !a.startsWith("-"));
+    const follow = args.some((a) => /^-[A-Za-z]*L/.test(a));
     if (names.length === 0) return [err("Usage: file [-bLz] file ...")];
     const width = Math.max(...names.map((n) => n.length)) + 1;
     return names.map((name) => {
+      const link = fs.getEntry(name);
       const item = fs.getFile(name);
-      const what = !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? "directory" : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
+      const what = link?.type === "link" && !(follow && item) ? `${item ? "" : "broken "}symbolic link to ${link.target}` : !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? "directory" : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
       return out(`${`${name}:`.padEnd(width)} ${what}`);
     });
   },

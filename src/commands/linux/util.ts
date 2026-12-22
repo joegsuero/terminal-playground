@@ -121,6 +121,10 @@ export const flagProblem = (cmd: string, f: ParsedFlags): TerminalLine | null =>
     : f.lacks
       ? err(`${cmd}: option ${f.lacks.startsWith("--") ? `'${f.lacks}' requires an argument` : `requires an argument -- '${f.lacks}'`}\nTry '${cmd} --help' for more information.`)
       : null;
+export const missing = (cmd: string, what: string): TerminalLine => err(`${cmd}: missing ${what}\nTry '${cmd} --help' for more information.`);
+
+/** Whether the answer to a question starts with a y. */
+export const yes = (reply: string | null | undefined) => /^\s*[yY]/.test(reply ?? "");
 
 /** The part of the session most commands use. */
 export interface CommandFs {
@@ -129,7 +133,13 @@ export interface CommandFs {
   resolvePath(path: string): string;
   isDirectory(path: string): boolean;
   pathExists(path: string): boolean;
+  /** What a path leads to. */
   getFile(path: string): FileSystemItem | null;
+  /** The entry with this name: a link is not followed. */
+  getEntry(path: string): FileSystemItem | null;
+  /** Where a path leads through every link, or null when they go in circles. */
+  realPath(path: string): string | null;
+  createLink(target: string, path: string): boolean;
   getDirectory(path: string): FileSystemItem[];
   createDirectory(path: string, parents?: boolean): boolean;
   createFile(path: string, content?: string): boolean;

@@ -3,12 +3,10 @@ import { Command, TerminalLine } from "@/types/types";
 import { findUser, listGroups } from "@/lib/access";
 import { applyMode, modeToNumber, modeToOctal } from "@/lib/mode";
 import type { ProcessIO, Running } from "@/lib/process";
-import type { ShellSession } from "@/lib/ShellSession";
+import type { CopyOptions, ShellSession } from "@/lib/ShellSession";
 import { parseDate } from "@/lib/parseDate";
 import type { FileSystemItem } from "@/lib/vfs";
-import { badFlag, baseName, confirm, err, flagProblem, joinPath, lines, out, parseFlags, ParsedFlags, setTime } from "./util";
-
-const missing = (cmd: string, what: string) => err(`${cmd}: missing ${what}\nTry '${cmd} --help' for more information.`);
+import { badFlag, baseName, confirm, err, flagProblem, joinPath, lines, missing, out, parseFlags, ParsedFlags, setTime } from "./util";
 
 // ---- mkdir, rmdir, touch ---------------------------------------------------------
 
@@ -46,8 +44,8 @@ export const rmdir: Command = {
     // -p also removes the ones above it: a/b/c, a/b and a.
     const chain = (dir: string) => [dir, ...(f.has("p", "parents") ? [...dir.matchAll(/\/+[^/]/g)].map((m) => dir.slice(0, m.index)).filter(Boolean).reverse() : [])];
     const remove = (dir: string): TerminalLine[] | null => {
-      const item = fs.getFile(dir);
-      const reason = !item ? fs.whyMissing(dir) : item.type !== "directory" ? "Not a directory" : fs.vfs.list(fs.resolvePath(dir)).length > 0 ? "Directory not empty" : null;
+      const item = fs.getEntry(dir);
+      const reason = fs.isLink(dir) ? (dir.endsWith("/") ? "Symbolic link not followed" : "Not a directory") : !item ? fs.whyMissing(dir) : item.type !== "directory" ? "Not a directory" : fs.vfs.list(fs.resolvePath(dir)).length > 0 ? "Directory not empty" : null;
       if (reason === "Directory not empty" && f.has("ignore-fail-on-non-empty")) return null;
       if (f.has("v", "verbose")) said.push(out(`rmdir: removing directory, '${dir}'`));
       return reason || !fs.removeItem(dir, true) ? [err(`rmdir: failed to remove ${first ? "" : "directory "}'${dir}': ${reason ?? fs.problem}`)] : [];
@@ -95,7 +93,7 @@ export const touch: Command = {
     return f.operands.flatMap((file) => {
       if (f.has("c", "no-create") && !fs.pathExists(file)) return [];
       if (!fs.touchFile(file)) return [err(`touch: cannot touch '${file}': ${fs.problem}`)];
-      if (when) setTime(fs, file, when);
+      if (when) setTime(fs, fs.realPath(file)!, when);
       return [];
     });
   },
@@ -118,7 +116,12 @@ const BACKUPS = /^(none|off|t|numbered|nil|existing|never|simple)$/;
 const transfer = (cmd: "cp" | "mv") =>
   function* (args: string[], fs: ShellSession, io: ProcessIO): Running<number | void> {
     const shared = { long: ["force", "interactive", "verbose", "no-clobber", "update", "no-target-directory", "backup", "strip-trailing-slashes"], longValue: ["target-directory", "suffix"] };
-    const f = parseFlags(args, { bool: cmd === "cp" ? "rRafivnuTpb" : "fivnuTb", value: "tS", long: cmd === "cp" ? [...shared.long, "recursive", "archive", "preserve", "parents"] : shared.long, longValue: shared.longValue });
+    const f = parseFlags(args, {
+      bool: cmd === "cp" ? "rRafivnuTpbdPHLsl" : "fivnuTb",
+      value: "tS",
+      long: cmd === "cp" ? [...shared.long, "recursive", "archive", "preserve", "parents", "dereference", "no-dereference", "symbolic-link", "link"] : shared.long,
+      longValue: shared.longValue,
+    });
     const say = (...list: TerminalLine[]) => io.write(list);
     const problem = flagProblem(cmd, f);
     if (problem) return void say(problem);
@@ -136,14 +139,24 @@ const transfer = (cmd: "cp" | "mv") =>
     if ((operands.length > 1 || target.endsWith("/")) && !fs.isDirectory(target)) {
       return void say(err(operands.length > 1 ? `${cmd}: target '${target}': ${fs.pathExists(target) ? "Not a directory" : fs.whyMissing(target)}` : `${cmd}: cannot ${cmd === "cp" ? "create regular file" : "move"} '${cmd === "cp" ? target : `${operands[0]}' to '${target}`}': Not a directory`));
     }
+    const recursive = cmd === "mv" || f.has("r", "R", "a", "recursive", "archive");
+    const options: CopyOptions = {
+      recursive,
+      preserve: f.has("p", "a", "preserve", "archive") ? f.get("preserve")?.split(",") ?? ["all"] : [],
+      // Without -r a link is copied as what it leads to; with it, as a link.
+      links: f.has("L", "dereference") ? "follow" : f.has("P", "d", "a", "no-dereference", "archive") ? "keep" : f.has("H") ? "top" : recursive ? "keep" : "follow",
+    };
 
     for (const source of operands) {
-      const item = fs.getFile(source);
+      const item = cmd === "mv" || options.links === "keep" ? fs.getEntry(source) : fs.getFile(source);
       if (!item) {
         say(err(`${cmd}: cannot stat '${source}': ${fs.whyMissing(source)}`));
         continue;
       }
-      const recursive = cmd === "mv" || f.has("r", "R", "a", "recursive", "archive");
+      if (cmd === "mv" && source.endsWith("/") && fs.isLink(source)) {
+        say(err(`mv: cannot move '${source}' to '${target}': Not a directory`));
+        continue;
+      }
       if (item.type === "directory" && !recursive) {
         say(err(`cp: -r not specified; omitting directory '${source}'`));
         continue;
@@ -151,21 +164,23 @@ const transfer = (cmd: "cp" | "mv") =>
       // Where it goes: with --parents, with the directories it was in.
       const dest = parents ? joinPath(target, source.replace(/^\/+|\/+$/g, "")) : fs.isDirectory(target) && !exact ? joinPath(target, baseName(fs.resolvePath(source))) : target;
       if (parents) fs.createDirectory(dest.replace(/\/[^/]*$/, ""), true);
-      const existing = fs.getFile(dest);
-      if (fs.resolvePath(dest) === fs.resolvePath(source)) {
+      const existing = fs.getEntry(dest);
+      const same = item.type === "link" || cmd === "mv" ? fs.resolvePath(dest) === fs.resolvePath(source) || (existing?.inode !== undefined && existing.inode === item.inode) : fs.sameFile(source, dest);
+      if (same && !(cmd === "cp" && f.has("l", "s", "link", "symbolic-link"))) {
         say(err(`${cmd}: '${source}' and '${dest}' are the same file`));
         continue;
       }
-      if ((fs.resolvePath(dest) + "/").startsWith(fs.resolvePath(source) + "/") && item.type === "directory") {
+      if ((fs.resolvePath(dest) + "/").startsWith((cmd === "mv" ? fs.resolvePath(source) : fs.realPath(source)) + "/") && item.type === "directory") {
         say(err(cmd === "cp" ? `cp: cannot copy a directory, '${source}', into itself, '${dest}'` : `mv: cannot move '${source}' to a subdirectory of itself, '${dest}'`));
         continue;
       }
       if (existing) {
-        if (existing.type === "directory" && item.type !== "directory") {
+        const isDirectory = existing.type === "directory" || (cmd === "cp" && fs.isDirectory(dest));
+        if (isDirectory && item.type !== "directory") {
           say(err(`${cmd}: cannot overwrite directory '${dest}' with non-directory`));
           continue;
         }
-        if (existing.type !== "directory" && item.type === "directory") {
+        if (!isDirectory && item.type === "directory") {
           say(err(`${cmd}: cannot overwrite non-directory '${dest}' with directory '${source}'`));
           continue;
         }
@@ -175,32 +190,35 @@ const transfer = (cmd: "cp" | "mv") =>
         }
         if (f.has("n", "no-clobber") || (f.has("u", "update") && existing.modified >= item.modified)) continue;
         if (f.has("i", "interactive") && !f.has("n") && !(yield* confirm(`${cmd}: overwrite '${dest}'? `, fs, io))) continue;
+        if (cmd === "cp" && item.type === "file" && backup === "none" && !fs.pathExists(dest)) {
+          say(err(`cp: not writing through dangling symlink '${dest}'`));
+          continue;
+        }
       }
-      if (cmd === "cp" && !fs.can(source, "r")) {
+      if (cmd === "cp" && item.type !== "link" && !fs.can(source, "r")) {
         say(err(`cp: cannot ${item.type === "directory" ? `access '${source}'` : `open '${source}' for reading`}: Permission denied`));
         continue;
       }
       const aside = existing && existing.type !== "directory" ? setAside(fs, dest, backup, suffix) : null;
-      // Into a directory of that name it goes under its own name, except with -T.
-      const into = exact || parents ? dest : target;
-      const inside = exact && existing?.type === "directory" && item.type === "directory" ? fs.getDirectory(source).map((child) => child.name) : null;
-      const done = inside && cmd === "cp" ? inside.map((name) => fs.copyItem(joinPath(source, name), dest, true)).every(Boolean) : cmd === "cp" ? fs.copyItem(source, parents && existing?.type === "directory" ? joinPath(dest, "..") : into, recursive) : fs.moveItem(source, into);
-      if (!done) say(err(cmd === "cp" ? `cp: cannot ${existing || item.type === "directory" ? "copy" : "create regular file"} '${existing || item.type === "directory" ? source : dest}': ${fs.problem}` : `mv: cannot move '${source}' to '${dest}': ${fs.problem}`));
-      else {
-        // Everything copied, for -v and to keep the dates.
-        const each = function* (from: string, to: string): Generator<[string, string]> {
-          yield [from, to];
-          if (cmd === "cp" && item.type === "directory") for (const child of fs.getDirectory(from)) yield* each(joinPath(from, child.name), joinPath(to, child.name));
+      const shown = (from: string, to: string) => say(out(`${cmd === "cp" ? "" : "renamed "}'${from}' -> '${to}'${aside ? ` (backup: '${aside}')` : ""}`));
+      if (cmd === "cp" && f.has("s", "l", "symbolic-link", "link")) {
+        const soft = f.has("s", "symbolic-link");
+        if (soft && !source.startsWith("/") && /\//.test(dest.replace(/^\.\//, ""))) say(err(`cp: '${dest}': can make relative symbolic links only in current directory`));
+        else if (item.type === "directory") say(err(`cp: cannot link the directory '${source}': make a link to it with ln -s`));
+        else if (existing && !aside && !(f.has("f", "force") && fs.removeItem(dest))) say(err(`cp: cannot create ${soft ? "symbolic" : "hard"} link '${dest}' to '${source}': File exists`));
+        else if (!(soft ? fs.createLink(source, dest) : fs.createHardLink(source, dest))) say(err(`cp: cannot create ${soft ? "symbolic" : "hard"} link '${dest}' to '${source}': ${fs.problem}`));
+        else if (f.has("v", "verbose")) shown(source, dest);
+        continue;
+      }
+      const done = cmd === "cp" ? fs.copyItem(source, dest, options) : fs.moveItem(source, dest);
+      if (!done) say(err(cmd === "cp" ? `cp: cannot ${existing || item.type !== "file" ? "copy" : "create regular file"} '${existing || item.type !== "file" ? source : dest}': ${fs.problem}` : `mv: cannot move '${source}' to '${dest}': ${fs.problem}`));
+      else if (f.has("v", "verbose")) {
+        const each = (from: string, to: string) => {
+          shown(from, to);
+          // What was copied, and not only linked to.
+          if (cmd === "cp" && fs.getEntry(to)?.type === "directory") for (const child of fs.getDirectory(from)) each(joinPath(from, child.name), joinPath(to, child.name));
         };
-        const kept = f.get("preserve")?.split(",") ?? ["mode", "timestamps", "ownership"];
-        for (const [from, to] of each(source, dest)) {
-          if (f.has("v", "verbose")) say(out(`${cmd === "cp" ? "" : "renamed "}'${from}' -> '${to}'${aside ? ` (backup: '${aside}')` : ""}`));
-          const before = fs.getFile(from);
-          if (cmd === "mv" || !before || !f.has("a", "p", "preserve", "archive")) continue;
-          if (kept.some((k) => /^(mode|all)$/.test(k))) fs.setPermissions(to, before.permissions);
-          if (kept.some((k) => /^(ownership|all)$/.test(k)) && fs.user.uid === 0) fs.setOwner(to, before.owner, before.group);
-          if (kept.some((k) => /^(timestamps|all)$/.test(k))) setTime(fs, to, before.modified);
-        }
+        each(source, dest);
       }
     }
   };
@@ -225,7 +243,7 @@ export const rm: Command = {
     const recursive = f.has("r", "R", "recursive");
     const count = f.operands.length;
     if (once && (recursive || count > 3) && !(yield* confirm(`rm: remove ${count} argument${count === 1 ? "" : "s"}${recursive ? " recursively" : ""}? `, fs, io))) return;
-    const kindOf = (item: FileSystemItem) => (item.type === "directory" ? "directory" : item.size === 0 ? "regular empty file" : "regular file");
+    const kindOf = (item: FileSystemItem) => (item.type === "directory" ? "directory" : item.type === "link" ? "symbolic link" : item.size === 0 ? "regular empty file" : "regular file");
     /** One by one, asking and telling: what -i and -v do with a directory. */
     const remove = function* (path: string, item: FileSystemItem): Running<boolean> {
       if (item.type === "directory") {
@@ -253,7 +271,13 @@ export const rm: Command = {
         say(err("rm: it is dangerous to operate recursively on '/'\nrm: use --no-preserve-root to override this failsafe"));
         continue;
       }
-      const item = fs.getFile(path);
+      const item = fs.getEntry(path);
+      if (path.endsWith("/") && fs.isLink(path)) {
+        // With -r it empties the directory before it finds that it cannot remove a link that way.
+        if (recursive) for (const child of [...fs.vfs.list(abs)]) fs.removeItem(joinPath(path, child.name), true);
+        say(err(`rm: cannot remove '${path}': ${recursive ? "Not a directory" : "Is a directory"}`));
+        continue;
+      }
       if (!item) {
         const reason = fs.whyMissing(path);
         if (!force || reason === "Permission denied") say(err(`rm: cannot remove '${path}': ${reason}`));
@@ -277,20 +301,23 @@ export const rm: Command = {
 
 // ---- chmod, chown, chgrp, umask -----------------------------------------------------
 
-/** Apply a change to each path and, with -R, to what is inside. */
-const each = (cmd: string, fs: ShellSession, paths: string[], recursive: boolean, change: (path: string, item: FileSystemItem) => TerminalLine | null): TerminalLine[] => {
+/** Apply a change to each path and, with -R, to what is inside. Links found on the way down are left alone. */
+const each = (cmd: string, fs: ShellSession, paths: string[], recursive: boolean, change: (path: string, item: FileSystemItem) => TerminalLine | null, itself = false): TerminalLine[] => {
   const said: TerminalLine[] = [];
-  const visit = (path: string) => {
-    const item = fs.getFile(path);
-    if (!item) {
-      said.push(err(`${cmd}: cannot access '${path}': ${fs.whyMissing(path)}`));
+  const visit = (path: string, inside = false) => {
+    const entry = fs.getEntry(path);
+    if (inside && entry?.type === "link" && !itself) return;
+    if (!entry || (!itself && !fs.pathExists(path))) {
+      const reason = fs.whyMissing(path);
+      const dangling = entry && reason === "No such file or directory";
+      said.push(err(!dangling ? `${cmd}: cannot access '${path}': ${reason}` : cmd === "chmod" ? `chmod: cannot operate on dangling symlink '${path}'` : `${cmd}: cannot dereference '${path}': ${reason}`));
       return;
     }
-    const line = change(path, item);
+    const line = change(path, itself ? entry : fs.getFile(path)!);
     if (line) said.push(line);
-    if (recursive && item.type === "directory") for (const child of fs.getDirectory(path)) visit(joinPath(path, child.name));
+    if (recursive && entry.type === "directory") for (const child of fs.getDirectory(path)) visit(joinPath(path, child.name), true);
   };
-  paths.forEach(visit);
+  paths.forEach((path) => visit(path));
   return said;
 };
 
@@ -352,14 +379,15 @@ const setOwner = (cmd: "chown" | "chgrp"): Command["run"] =>
     }
     if (owner !== undefined && !findUser(fs.vfs, owner)) return wrong(err(`chown: invalid user: ‘${spec}’`));
     if (group && group !== "root" && !listGroups(fs.vfs).some((g) => g.name === group)) return wrong(err(`${cmd}: invalid group: ‘${spec}’`));
+    const itself = f.has("h", "no-dereference");
     const what = cmd === "chown" ? "ownership" : "group";
     return tell(io, each(cmd, fs, files, f.has("R", "recursive"), (path, item) => {
-      if (!fs.setOwner(path, owner, group)) return err(`${cmd}: changing ${what} of '${path}': ${fs.problem}`);
-      const now = fs.getFile(path)!;
+      if (!fs.setOwner(path, owner, group, itself)) return err(`${cmd}: changing ${what} of '${path}': ${fs.problem}`);
+      const now = (itself ? fs.getEntry(path) : fs.getFile(path))!;
       const shown = (i: FileSystemItem) => [...(owner !== undefined ? [i.owner] : []), ...(group ? [i.group] : [])].join(":");
       if (shown(now) !== shown(item)) return f.has("v", "verbose", "c", "changes") ? out(`changed ${what} of '${path}' from ${shown(item)} to ${shown(now)}`) : null;
       return f.has("v", "verbose") ? out(`${what} of '${path}' retained as ${shown(now)}`) : null;
-    }), f.has("f", "silent", "quiet"));
+    }, itself), f.has("f", "silent", "quiet"));
   };
 
 export const chown: Command = { name: "chown", description: "Change the owner of a file", execute: () => [], run: setOwner("chown") };
