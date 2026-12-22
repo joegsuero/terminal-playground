@@ -317,7 +317,7 @@ export class Interpreter {
     const fn = options.functions === false ? undefined : this.sh.functions[name];
     if (fn) return yield* this.callFunction(fn, args, io);
 
-    if (Object.hasOwn(builtins, name)) return (yield* builtins[name](args, this, io)) ?? 0;
+    if (Object.hasOwn(builtins, name)) return ((yield* builtins[name](args, this, io)) as number | undefined) ?? 0;
 
     const known = name.match(BIN)?.[3] ?? name;
     const command = !name.includes("/") || (known !== name && !this.sh.getFile(name)) ? this.sh.findCommand(known) : undefined;
@@ -339,7 +339,7 @@ export class Interpreter {
       }
 
       if (command.run) {
-        const code = yield* command.run(args, this.sh, { ...io, write, interpreter: this });
+        const code = (yield* command.run(args, this.sh, { ...io, write, interpreter: this })) as number | undefined;
         return code ?? status();
       }
 
