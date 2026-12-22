@@ -58,7 +58,7 @@ export const parseLine = (text: string): Omit<Instruction, "line" | "end" | "doc
   return { name, word, args, flags, mounts, source };
 };
 
-const HEREDOC = /<<(-?)(["']?)([A-Za-z_]\w*)\2/g;
+const HEREDOC = /<<(-?)(["']?)([A-Za-z_][\w.-]*)\2/g;
 
 export const parseDockerfile = (text: string, file: string): Instruction[] => {
   const lines = text.split("\n");

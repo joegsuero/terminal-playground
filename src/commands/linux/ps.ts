@@ -11,9 +11,10 @@ const two = (n: number) => String(n).padStart(2, "0");
 const DAY = 86_400_000;
 
 
-/** The table, with the command that is asking for it. */
+/** The table, with the command that is asking for it. When a container runs nothing else, it is there already. */
 export const table = (session: ShellSession, self: string): Process[] => {
   const all = session.machine.list();
+  if (session.process.command === self) return all;
   return [...all, { pid: Math.max(0, ...all.map((p) => p.pid)) + 1, ppid: session.pid, user: session.user.name, tty: session.process.tty, command: self, started: Date.now(), memory: 3_200 }];
 };
 

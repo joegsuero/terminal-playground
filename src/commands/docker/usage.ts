@@ -143,7 +143,7 @@ export const USAGE: Record<string, Usage> = {
   -t, --tag stringArray               Name and optionally a tag (format: "name:tag")
       --target string                 Set the target build stage to build
       --ulimit ulimit                 Ulimit options (default [])`,
-    missing: ["--add-host", "--build-context", "--builder", "--cache-to", "--ssh", "--shm-size", "--ulimit", "--allow", "--annotation", "--attest", "--cgroup-parent", "--metadata-file"],
+    missing: ["--add-host", "--build-context", "--builder", "--cache-from", "--cache-to", "--sbom", "--ssh", "--shm-size", "--ulimit", "--allow", "--annotation", "--attest", "--cgroup-parent", "--metadata-file"],
   }),
   commit: line("commit [OPTIONS] CONTAINER [REPOSITORY[:TAG]]", "Create a new image from a container's changes", {
     aliases: "docker container commit, docker commit",
