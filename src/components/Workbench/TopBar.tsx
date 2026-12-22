@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ENVIRONMENTS, ENVIRONMENTS_BY_ID, ReadyEnvironmentId } from "@/lib/environments";
 import { useTerminalStore } from "@/store/terminalStore";
 import { AboutDialog } from "./AboutDialog";
+import { ResetDialog } from "./ResetDialog";
 import { cn } from "@/lib/utils";
 import { lessons as linuxLessons } from "@/data/linuxLessons";
 import { dockerLessons } from "@/data/dockerLessons";
@@ -20,6 +21,8 @@ interface TopBarProps {
   onEnvChange: (env: ReadyEnvironmentId) => void;
   guideOpen: boolean;
   onToggleGuide: () => void;
+  /** Put the open environment back to how it starts. */
+  onReset: () => void;
 }
 
 const iconBtn =
@@ -28,7 +31,7 @@ const iconBtn =
 const accentVar = (id: keyof typeof ENVIRONMENTS_BY_ID, mode: "light" | "dark") =>
   `hsl(${ENVIRONMENTS_BY_ID[id].accent[mode].hsl})`;
 
-export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onToggleGuide }) => {
+export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onToggleGuide, onReset }) => {
   const { resolvedTheme, setTheme } = useTheme();
   const mode = resolvedTheme === "light" ? "light" : "dark";
   const streak = useTerminalStore((s) => s.streak);
@@ -183,6 +186,8 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
         >
           {mode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
+
+        <ResetDialog name={ENVIRONMENTS_BY_ID[env].name} onReset={onReset} triggerClassName={iconBtn} />
 
         <AboutDialog triggerClassName={iconBtn} />
 

@@ -118,6 +118,8 @@ export interface CommandFs {
   readForRedirect(path: string): { content: string } | { error: string };
   /** Get a file ready to be written: null, or why it cannot be. */
   openForWrite(path: string, append: boolean): string | null;
+  /** Width of the pane, when there is one. */
+  columns?: number;
   /** Exit status, when it is not simply 1 after an error and 0 otherwise. */
   status?: number;
 }

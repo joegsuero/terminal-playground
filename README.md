@@ -46,6 +46,8 @@ but every file, process and container is simulated in your browser.
   `ps`, `logs`, `inspect`, `build`, volumes, networks, `commit`, `save` /
   `load`, `system prune`… The error messages are the real ones: name
   conflicts, busy ports, images in use.
+- **Break it, then start over.** Your work is saved in your browser, and one
+  button puts an environment back to how it was.
 - **Lessons that check your work.** 22 guided lessons (10 Linux, 12 Docker).
   The guide never types for you: it watches the commands you run and moves on
   when you get the step right.

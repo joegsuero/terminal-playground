@@ -16,6 +16,14 @@ const screen = (cmd: string) =>
 const failed = (cmd: string) => sh.execute(cmd).lines.some((l) => l.type === "error" && !l.info);
 
 describe("ls", () => {
+  it("fits the names in columns", () => {
+    run("mkdir d; touch d/{aa,b,cccc,dd,e}");
+    sh.columns = 14;
+    expect(screen("ls d")).toBe("aa  cccc  e\nb   dd");
+    sh.columns = 80;
+    expect(screen("ls d")).toBe("aa  b  cccc  dd  e");
+  });
+
   it("prints one row on screen and one name per line into a pipe", () => {
     expect(screen("ls")).toBe("Documents  Downloads  notes.md  projects  welcome.txt");
     expect(run("ls | wc -l").trim()).toBe("5");

@@ -3,9 +3,8 @@ import { TerminalBase } from "./TerminalBase";
 import { TmuxTerminal } from "./TmuxTerminal";
 import { VirtualFileSystem } from "@/lib/vfs";
 import { ShellSession } from "@/lib/ShellSession";
+import { loadSaved, STORAGE_KEYS } from "./storage";
 import type { EnvironmentTerminalProps } from "./types";
-
-const STORAGE_KEY = "linux-vfs-v1";
 
 export const LinuxTerminal: React.FC<EnvironmentTerminalProps> = ({
   themeMode,
@@ -15,7 +14,7 @@ export const LinuxTerminal: React.FC<EnvironmentTerminalProps> = ({
   // One VFS shared by every pane; loaded from localStorage if present.
   const vfsRef = useRef<VirtualFileSystem>();
   if (!vfsRef.current) {
-    const stored = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
+    const stored = loadSaved(STORAGE_KEYS.linux);
     vfsRef.current = stored ? VirtualFileSystem.deserialize(stored) : new VirtualFileSystem();
   }
 
@@ -28,7 +27,7 @@ export const LinuxTerminal: React.FC<EnvironmentTerminalProps> = ({
         themeMode={themeMode}
         createSession={createSession}
         serialize={serialize}
-        storageKey={STORAGE_KEY}
+        storageKey={STORAGE_KEYS.linux}
         accentHex={accentHex}
         label="linux"
         onInput={onInput}

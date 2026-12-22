@@ -3,12 +3,8 @@ import { TerminalBase } from "./TerminalBase";
 import { TmuxTerminal } from "./TmuxTerminal";
 import { DockerEngine } from "@/lib/DockerEngine";
 import { DockerSession } from "@/lib/DockerSession";
+import { loadSaved, STORAGE_KEYS } from "./storage";
 import type { EnvironmentTerminalProps } from "./types";
-
-// v2: a fresh daemon starts empty, the way the lessons expect. v1 saves held
-// demo containers that clashed with them, so they are dropped.
-const STORAGE_KEY = "docker-engine-v2";
-const LEGACY_KEYS = ["docker-engine-v1"];
 
 export const DockerTerminal: React.FC<EnvironmentTerminalProps> = ({
   themeMode,
@@ -18,8 +14,7 @@ export const DockerTerminal: React.FC<EnvironmentTerminalProps> = ({
   // One Docker daemon state shared by every pane; persisted to localStorage.
   const engineRef = useRef<DockerEngine>();
   if (!engineRef.current) {
-    if (typeof localStorage !== "undefined") LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
-    const stored = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
+    const stored = loadSaved(STORAGE_KEYS.docker);
     engineRef.current = stored ? DockerEngine.deserialize(stored) : new DockerEngine();
   }
 
@@ -32,7 +27,7 @@ export const DockerTerminal: React.FC<EnvironmentTerminalProps> = ({
         themeMode={themeMode}
         createSession={createSession}
         serialize={serialize}
-        storageKey={STORAGE_KEY}
+        storageKey={STORAGE_KEYS.docker}
         accentHex={accentHex}
         label="docker"
         onInput={onInput}
