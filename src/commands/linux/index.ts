@@ -42,6 +42,8 @@ import { columns } from "./columns";
 import { encoders } from "./encode";
 import { fileops } from "./fileops";
 import { numbers } from "./numbers";
+import { jq } from "./jq";
+import { bc } from "./bc";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
@@ -146,4 +148,6 @@ export const commands: Record<string, Command> = {
   ...encoders,
   ...fileops,
   ...numbers,
+  jq,
+  bc,
 };

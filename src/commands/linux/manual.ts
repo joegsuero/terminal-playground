@@ -1,6 +1,7 @@
 /** What `man`, `--help` and `help NAME` say about each command. */
 import { bytesPages } from "./pages/bytes";
 import { textPages } from "./pages/text";
+import { dataPages } from "./pages/data";
 
 export interface Manual {
   synopsis: string;
@@ -91,4 +92,5 @@ export const manual: Record<string, Manual> = {
   bash: { synopsis: "bash [-x] [-c COMMAND] [SCRIPT [ARGUMENT]...]", options: [["-x", "show each command before it runs"], ["-c COMMAND", "run this text"]], examples: [["bash script.sh one two", "run a script with arguments"]] },
   ...bytesPages,
   ...textPages,
+  ...dataPages,
 };

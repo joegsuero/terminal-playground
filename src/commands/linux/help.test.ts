@@ -18,7 +18,7 @@ describe("help, man and which", () => {
   });
 
   it("every manual page is about a command that exists", () => {
-    for (const name of Object.keys(manual)) expect(run(`man ${name}`), name).toContain("EXAMPLES");
+    for (const name of Object.keys(manual)) expect(run(`man ${name} | cat`), name).toContain("EXAMPLES");
   });
 
   it("man and --help explain options with examples", () => {
