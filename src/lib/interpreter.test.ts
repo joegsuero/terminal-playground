@@ -150,7 +150,8 @@ describe("scripts", () => {
     const other = new ShellSession(sh.vfs);
     expect(other.aliases.ll).toBe("ls -l");
     expect(other.envVars.GREETING).toBe("hi");
-    expect(other.commandHistory).toEqual([]);
+    // And the history of the last one is there.
+    expect(other.commandHistory).toHaveLength(1);
   });
 });
 

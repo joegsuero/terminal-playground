@@ -1,6 +1,5 @@
 /** ANSI rendering helpers for the xterm-based terminal. */
 import { TerminalLine, TerminalSegment } from "@/types/types";
-import { ShellSession } from "./ShellSession";
 import { HOME } from "./vfs";
 
 export const ANSI = {
@@ -66,23 +65,4 @@ export const prettyCwd = (cwd: string, home = HOME): string => {
   if (cwd === home) return "~";
   if (cwd.startsWith(home + "/")) return "~" + cwd.slice(home.length);
   return cwd;
-};
-
-/** Build the colored shell prompt for a session. */
-export const buildPrompt = (session: ShellSession): string => {
-  const user = session.user.name;
-  const host = session.envVars.HOSTNAME || "linux-playground";
-  const cwd = prettyCwd(session.currentPath, session.user.home);
-  return (
-    ANSI.bold +
-    ANSI.brightGreen +
-    `${user}@${host}` +
-    ANSI.reset +
-    ":" +
-    ANSI.bold +
-    ANSI.brightBlue +
-    cwd +
-    ANSI.reset +
-    (session.user.uid === 0 ? "# " : "$ ")
-  );
 };

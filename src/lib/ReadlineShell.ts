@@ -14,6 +14,13 @@ const CTRL_C = String.fromCharCode(3);
 // eslint-disable-next-line no-control-regex
 const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
+/** Where a word starts and ends for Alt+B, Alt+F and friends: letters and digits. */
+const WORD = /[\p{L}\p{N}]/u;
+/** How many options a completion lists without asking. */
+const MANY_OPTIONS = 100;
+/** Bracketed paste: the terminal marks what comes from the clipboard. */
+const PASTE = { on: "\x1b[?2004h", start: "\x1b[200~", end: "\x1b[201~" };
+
 /** Columns a character takes: two for CJK and most emoji. */
 const widthOf = (char: string) => {
   const code = char.codePointAt(0)!;
@@ -31,6 +38,10 @@ interface ReadlineOptions {
    * usable without it.
    */
   onCommand?: (line: string, success: boolean, cwd?: string) => void;
+  /** Show, dimmed, how the last similar command went on. */
+  suggestions?: () => boolean;
+  /** Change what the keyboard sent: a phone's key bar has its own Ctrl. */
+  translate?: (data: string) => string;
 }
 
 export class ReadlineShell {
@@ -52,10 +63,25 @@ export class ReadlineShell {
   /** The running command wants a line: what is typed goes to it, not to the shell. */
   private question: Question | null = null;
 
-  // Reverse search (Ctrl+R) state.
+  /** Keys typed while a command ran: they are for the next prompt. */
+  private ahead = "";
+  /** Set while the text between the two marks of a paste arrives. */
+  private pasting = false;
+  /** What Ctrl+_ goes back to. */
+  private undoStack: { buffer: string; cursor: number }[] = [];
+  /** Alt+. pressed again goes one command further back. */
+  private lastArgument: { at: number; length: number } | null = null;
+  /** Waiting for a yes or no before a long list of options. */
+  private listing: string[] | null = null;
+
+  // Reverse search (Ctrl+R) state: where in the history the match is.
   private rsActive = false;
   private rsQuery = "";
+  private rsAt = 0;
+  private rsBefore = "";
 
+  /** The prompt of this line: worked out once, since it may run commands. */
+  private promptText = "";
   /** What the input line shows now, so the next redraw knows where it starts. */
   private drawn = { text: "", cursor: 0 };
   /** Column the input line starts at: not 0 after `echo -n`. */
@@ -75,7 +101,8 @@ export class ReadlineShell {
       if (banner) this.term.write(banner);
     }
     this.session.onOutput = (lines) => this.interject(lines);
-    this.dataSub = this.term.onData((d) => this.onData(d));
+    this.dataSub = this.term.onData((d) => this.onData(this.opts.translate?.(d) ?? d));
+    this.term.write(PASTE.on);
     this.prompt();
   }
 
@@ -93,7 +120,21 @@ export class ReadlineShell {
 
   private prompt() {
     this.drawn = { text: "", cursor: 0 };
+    if (!this.live) this.promptText = this.session.prompt();
     this.refresh();
+    if (this.ahead && !this.live) {
+      const typed = this.ahead;
+      this.ahead = "";
+      this.onData(typed);
+    }
+  }
+
+  /** The rest of the last command that began like this one. */
+  private suggestion(): string {
+    if (this.buffer === "" || this.cursor < this.buffer.length || this.question || this.rsActive || this.buffer.includes("\n") || this.opts.suggestions?.() === false) return "";
+    const hist = this.session.commandHistory;
+    for (let i = hist.length - 1; i >= 0; i--) if (hist[i].startsWith(this.buffer) && hist[i] !== this.buffer && !hist[i].includes("\n")) return hist[i].slice(this.buffer.length);
+    return "";
   }
 
   /** Re-render the current input line in place. */
@@ -107,7 +148,8 @@ export class ReadlineShell {
       this.draw(this.question.prompt, shown, Math.min(this.cursor, shown.length));
       return;
     }
-    this.draw(this.session.prompt(), this.buffer, this.cursor);
+    const rest = this.suggestion();
+    this.draw(this.promptText, this.buffer + (rest && `\x1b[2m${rest}\x1b[0m`), this.cursor);
   }
 
   /**
@@ -152,9 +194,14 @@ export class ReadlineShell {
   }
 
   /** Leave the input line as it is and go to the line below it. */
-  private newLine() {
+  private newLine(after = "") {
+    // The suggestion was never typed: it does not stay on the screen.
+    if (this.drawn.text.startsWith("\x1b[2m", this.drawn.cursor)) {
+      this.term.write("\x1b[J");
+      this.drawn.text = this.drawn.text.slice(0, this.drawn.cursor);
+    }
     const down = this.position(this.drawn.text).row - this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
-    this.term.write((down > 0 ? `\x1b[${down}B` : "") + "\r\n");
+    this.term.write((down > 0 ? `\x1b[${down}B` : "") + after + "\r\n");
     this.drawn = { text: "", cursor: 0 };
     this.column = 0;
   }
@@ -164,234 +211,282 @@ export class ReadlineShell {
   private onData(data: string) {
     if (this.disposed || this.editorOpen) return;
 
-    // While a command runs, the only key that matters is Ctrl+C.
-    if (this.live && !this.question) {
-      if (data.includes(CTRL_C)) {
+    let i = 0;
+    while (i < data.length) {
+      // While a command runs, Ctrl+C stops it. The rest waits for the prompt.
+      if (this.live && !this.question) {
+        const stop = data.lastIndexOf(CTRL_C);
+        if (stop < i) {
+          this.ahead += data.slice(i);
+          return;
+        }
+        this.ahead = "";
+        i = stop + 1;
         this.term.write("^C\r\n");
         this.column = 0;
         this.interrupt();
-      }
-      return;
-    }
-
-    let i = 0;
-    while (i < data.length) {
-      const c = data[i];
-
-      // Escape sequences (arrows, home/end, delete).
-      if (c === "\x1b") {
-        const seq = data.slice(i);
-        const consumed = this.handleEscape(seq);
-        if (consumed > 0) {
-          i += consumed;
-          continue;
-        }
-        // Unknown escape: consume the whole CSI so it never leaks as text.
-        // eslint-disable-next-line no-control-regex
-        const m = seq.match(/^\x1b\[[0-9;]*[A-Za-z~]/) || seq.match(/^\x1b./);
-        i += m ? m[0].length : 1;
         continue;
       }
-
-      if (this.rsActive) {
-        i += this.handleReverseSearchKey(c);
-        continue;
-      }
-
-      switch (c) {
-        case "\r": // Enter
-        case "\n":
-          this.acceptLine();
-          break;
-        case "\x7f": // Backspace
-          this.backspace();
-          break;
-        case "\t": // Tab
-          this.complete();
-          break;
-        case "\x03": // Ctrl+C
-          this.term.write("^C");
-          this.newLine();
-          this.buffer = "";
-          this.cursor = 0;
-          this.histIndex = -1;
-          if (this.live) {
-            this.interrupt();
-            return;
-          }
-          this.session.cancel?.();
-          this.prompt();
-          break;
-        case "\x04": // Ctrl+D
-          // Runs `exit` through the session, so inside a container it leaves
-          // the container instead of closing the pane.
-          if (this.buffer.length > 0) break;
-          if (this.question) this.answer(null);
-          else {
-            this.insert("exit");
-            this.acceptLine();
-          }
-          break;
-        case "\x01": // Ctrl+A -> start of line
-          this.cursor = 0;
-          this.refresh();
-          break;
-        case "\x05": // Ctrl+E -> end of line
-          this.cursor = this.buffer.length;
-          this.refresh();
-          break;
-        case "\x02": // Ctrl+B -> left
-          if (this.cursor > 0) this.cursor--;
-          this.refresh();
-          break;
-        case "\x06": // Ctrl+F -> right
-          if (this.cursor < this.buffer.length) this.cursor++;
-          this.refresh();
-          break;
-        case "\x0b": // Ctrl+K -> kill to end
-          this.killRing = this.buffer.slice(this.cursor);
-          this.buffer = this.buffer.slice(0, this.cursor);
-          this.refresh();
-          break;
-        case "\x15": // Ctrl+U -> kill to start
-          this.killRing = this.buffer.slice(0, this.cursor);
-          this.buffer = this.buffer.slice(this.cursor);
-          this.cursor = 0;
-          this.refresh();
-          break;
-        case "\x17": // Ctrl+W -> kill previous word
-          this.killWord();
-          break;
-        case "\x19": // Ctrl+Y -> yank
-          this.insert(this.killRing);
-          break;
-        case "\x0c": // Ctrl+L -> clear screen
-          this.term.write("\x1b[2J\x1b[H");
-          this.column = 0;
-          this.prompt();
-          break;
-        case "\x12": // Ctrl+R -> reverse search
-          this.startReverseSearch();
-          break;
-        default:
-          if (c >= " " && c !== "\x7f") this.insert(c);
-      }
-      i++;
+      i += this.handleKey(data.slice(i));
     }
   }
 
-  /** Returns the number of input chars consumed (0 if not an escape we know). */
-  private handleEscape(seq: string): number {
-    const map: Record<string, () => void> = {
-      "\x1b[A": () => this.historyPrev(),
-      "\x1b[B": () => this.historyNext(),
-      "\x1b[C": () => {
-        if (this.cursor < this.buffer.length) this.cursor++;
-        this.refresh();
-      },
-      "\x1b[D": () => {
-        if (this.cursor > 0) this.cursor--;
-        this.refresh();
-      },
-      "\x1b[H": () => {
-        this.cursor = 0;
-        this.refresh();
-      },
-      "\x1b[F": () => {
-        this.cursor = this.buffer.length;
-        this.refresh();
-      },
-      "\x1b[1~": () => {
-        this.cursor = 0;
-        this.refresh();
-      },
-      "\x1b[4~": () => {
-        this.cursor = this.buffer.length;
-        this.refresh();
-      },
-      "\x1b[3~": () => this.deleteForward(),
-      "\x1bb": () => {
-        this.cursor = this.prevWordStart();
-        this.refresh();
-      },
-      "\x1bf": () => {
-        this.cursor = this.nextWordEnd();
-        this.refresh();
-      },
-    };
-    const keys = Object.keys(map).sort((a, b) => b.length - a.length);
-    for (const k of keys) {
-      if (seq.startsWith(k)) {
-        if (this.rsActive && (k === "\x1b[A" || k === "\x1b[B")) this.endReverseSearch(true);
-        map[k]();
-        return k.length;
-      }
+  /** Act on the first key of `data`. Returns how many characters it took. */
+  private handleKey(data: string): number {
+    if (this.pasting) return this.paste(data);
+    if (this.listing) return this.answerListing(data[0]);
+    const c = data[0];
+    if (c === "\x1b") {
+      const known = this.handleEscape(data);
+      if (known > 0) return known;
+      // Unknown escape: consume the whole CSI so it never leaks as text.
+      // eslint-disable-next-line no-control-regex
+      return (data.match(/^\x1b\[[0-9;]*[A-Za-z~]/) ?? data.match(/^\x1b[^]/) ?? [c])[0].length;
     }
-    return 0;
+    if (c !== "\x1f") this.lastArgument = null;
+    if (this.rsActive && this.handleReverseSearchKey(c)) return 1;
+
+    const action = this.keys[c];
+    if (action) action();
+    else if (c >= " ") {
+      // A run of ordinary characters goes in at once.
+      // eslint-disable-next-line no-control-regex
+      const text = data.match(/^[^\x00-\x1f\x7f]+/)![0];
+      this.insert(text);
+      return text.length;
+    }
+    return 1;
+  }
+
+  /** Pasted text goes into the line as it is, line breaks included, and waits for Enter. */
+  private paste(data: string): number {
+    const end = data.indexOf(PASTE.end);
+    const text = end === -1 ? data : data.slice(0, end);
+    if (text) this.insert(text.replace(/\r\n?/g, "\n").replace(/\t/g, "    "));
+    if (end === -1) return data.length;
+    this.pasting = false;
+    // The last line break of a copied command is not part of it.
+    if (this.buffer.endsWith("\n") && this.cursor === this.buffer.length) this.change(this.buffer.replace(/\n+$/, ""), this.buffer.replace(/\n+$/, "").length);
+    return end + PASTE.end.length;
+  }
+
+  private readonly keys: Record<string, () => void> = {
+    "\r": () => this.acceptLine(),
+    "\n": () => this.acceptLine(),
+    "\x7f": () => this.erase(this.before(1), this.cursor), // Backspace
+    "\b": () => this.erase(this.before(1), this.cursor), // Ctrl+H
+    "\t": () => this.complete(),
+    "\x03": () => this.abandon(), // Ctrl+C
+    "\x04": () => this.endOfInput(), // Ctrl+D
+    "\x01": () => this.moveTo(0), // Ctrl+A
+    "\x05": () => this.moveToEnd(), // Ctrl+E
+    "\x02": () => this.moveTo(this.before(1)), // Ctrl+B
+    "\x06": () => this.moveRight(), // Ctrl+F
+    "\x0b": () => this.kill(this.cursor, this.buffer.length), // Ctrl+K
+    "\x15": () => this.kill(0, this.cursor), // Ctrl+U
+    "\x17": () => this.kill(this.spaceBefore(), this.cursor), // Ctrl+W
+    "\x19": () => this.insert(this.killRing), // Ctrl+Y
+    "\x14": () => this.transpose(), // Ctrl+T
+    "\x1f": () => this.undo(), // Ctrl+_
+    "\x10": () => this.historyPrev(), // Ctrl+P
+    "\x0e": () => this.historyNext(), // Ctrl+N
+    "\x12": () => this.startReverseSearch(), // Ctrl+R
+    "\x0c": () => {
+      // Ctrl+L: the line being typed stays.
+      this.term.write("\x1b[2J\x1b[H");
+      this.column = 0;
+      this.prompt();
+    },
+  };
+
+  private readonly escapes: [string, () => void][] = (
+    [
+      [["\x1b[A", "\x1bOA"], () => this.historyPrev()],
+      [["\x1b[B", "\x1bOB"], () => this.historyNext()],
+      [["\x1b[C", "\x1bOC"], () => this.moveRight()],
+      [["\x1b[D", "\x1bOD"], () => this.moveTo(this.before(1))],
+      [["\x1b[H", "\x1b[1~", "\x1bOH"], () => this.moveTo(0)],
+      [["\x1b[F", "\x1b[4~", "\x1bOF"], () => this.moveToEnd()],
+      [["\x1b[3~"], () => this.erase(this.cursor, this.after(1))], // Delete
+      [["\x1bb", "\x1b[1;5D", "\x1b[1;3D"], () => this.moveTo(this.wordStart())], // Alt+B, Ctrl+Left
+      [["\x1bf", "\x1b[1;5C", "\x1b[1;3C"], () => this.moveWordRight()], // Alt+F, Ctrl+Right
+      [["\x1bd", "\x1b[3;5~"], () => this.kill(this.cursor, this.wordEnd())], // Alt+D, Ctrl+Delete
+      [["\x1b\x7f", "\x1b\b"], () => this.kill(this.wordStart(), this.cursor)], // Alt+Backspace
+      [["\x1bu"], () => this.recase((w) => w.toUpperCase())],
+      [["\x1bl"], () => this.recase((w) => w.toLowerCase())],
+      [["\x1bc"], () => this.recase((w) => w.replace(/[\p{L}\p{N}]/u, (c) => c.toUpperCase()))],
+      [["\x1b<"], () => this.historyGo(this.session.commandHistory.length - 1)],
+      [["\x1b>"], () => this.historyGo(-1)],
+      [["\x1b.", "\x1b_"], () => this.insertLastArgument()],
+      [[PASTE.start], () => (this.pasting = true)],
+    ] as [string[], () => void][]
+  ).flatMap(([keys, act]) => keys.map((k): [string, () => void] => [k, act])).sort(([a], [b]) => b.length - a.length);
+
+  /** Returns the number of input chars consumed (0 if not an escape we know). */
+  private handleEscape(data: string): number {
+    const found = this.escapes.find(([k]) => data.startsWith(k));
+    // Any key that moves keeps the command the search found.
+    if (this.rsActive) this.endReverseSearch(true);
+    if (!found) return 0;
+    if (!/^\x1b[._]/.test(found[0])) this.lastArgument = null; // eslint-disable-line no-control-regex
+    found[1]();
+    return found[0].length;
   }
 
   // ---- Editing primitives -------------------------------------------------
 
+  private moveTo(cursor: number) {
+    this.cursor = cursor;
+    this.refresh();
+  }
+
+  /** At the end of the line, going right takes the suggestion. */
+  private moveToEnd() {
+    const rest = this.suggestion();
+    if (rest) this.insert(rest);
+    else this.moveTo(this.buffer.length);
+  }
+
+  private moveRight() {
+    if (this.cursor === this.buffer.length) this.moveToEnd();
+    else this.moveTo(this.after(1));
+  }
+
+  private moveWordRight() {
+    const rest = this.suggestion();
+    if (rest) this.insert(rest.match(/^[^\p{L}\p{N}]*[\p{L}\p{N}]*/u)![0] || rest);
+    else this.moveTo(this.wordEnd());
+  }
+
+  /** The place `n` characters before or after the cursor. An emoji is one character. */
+  private before(n: number): number {
+    return this.cursor - [...this.buffer.slice(0, this.cursor)].slice(-n).join("").length;
+  }
+  private after(n: number): number {
+    return this.cursor + [...this.buffer.slice(this.cursor)].slice(0, n).join("").length;
+  }
+
+  private change(buffer: string, cursor: number) {
+    this.undoStack.push({ buffer: this.buffer, cursor: this.cursor });
+    if (this.undoStack.length > 200) this.undoStack.shift();
+    this.buffer = buffer;
+    this.cursor = cursor;
+    this.refresh();
+  }
+
+  private undo() {
+    const last = this.undoStack.pop();
+    if (!last) return;
+    this.buffer = last.buffer;
+    this.moveTo(last.cursor);
+  }
+
   private insert(text: string) {
-    this.buffer = this.buffer.slice(0, this.cursor) + text + this.buffer.slice(this.cursor);
-    this.cursor += text.length;
-    this.refresh();
+    if (text) this.change(this.buffer.slice(0, this.cursor) + text + this.buffer.slice(this.cursor), this.cursor + text.length);
   }
 
-  private backspace() {
-    if (this.cursor === 0) return;
-    this.buffer = this.buffer.slice(0, this.cursor - 1) + this.buffer.slice(this.cursor);
-    this.cursor--;
-    this.refresh();
+  private erase(from: number, to: number) {
+    if (from < to) this.change(this.buffer.slice(0, from) + this.buffer.slice(to), from);
   }
 
-  private deleteForward() {
-    if (this.cursor >= this.buffer.length) return;
-    this.buffer = this.buffer.slice(0, this.cursor) + this.buffer.slice(this.cursor + 1);
-    this.refresh();
+  /** Erase and keep, for Ctrl+Y. */
+  private kill(from: number, to: number) {
+    if (from >= to) return;
+    this.killRing = this.buffer.slice(from, to);
+    this.erase(from, to);
   }
 
-  private prevWordStart(): number {
+  private spaceBefore(): number {
+    return this.buffer.slice(0, this.cursor).search(/\S*\s*$/);
+  }
+
+  private wordStart(): number {
     let i = this.cursor;
-    while (i > 0 && this.buffer[i - 1] === " ") i--;
-    while (i > 0 && this.buffer[i - 1] !== " ") i--;
+    while (i > 0 && !WORD.test(this.buffer[i - 1])) i--;
+    while (i > 0 && WORD.test(this.buffer[i - 1])) i--;
     return i;
   }
 
-  private nextWordEnd(): number {
+  private wordEnd(): number {
     let i = this.cursor;
-    while (i < this.buffer.length && this.buffer[i] === " ") i++;
-    while (i < this.buffer.length && this.buffer[i] !== " ") i++;
+    while (i < this.buffer.length && !WORD.test(this.buffer[i])) i++;
+    while (i < this.buffer.length && WORD.test(this.buffer[i])) i++;
     return i;
   }
 
-  private killWord() {
-    const start = this.prevWordStart();
-    this.killRing = this.buffer.slice(start, this.cursor);
-    this.buffer = this.buffer.slice(0, start) + this.buffer.slice(this.cursor);
-    this.cursor = start;
-    this.refresh();
+  private recase(how: (word: string) => string) {
+    const end = this.wordEnd();
+    this.change(this.buffer.slice(0, this.cursor) + how(this.buffer.slice(this.cursor, end)) + this.buffer.slice(end), end);
+  }
+
+  /** Swap the two characters around the cursor. */
+  private transpose() {
+    const at = Math.min(this.cursor, this.buffer.length - 1);
+    if (at < 1) return;
+    this.change(this.buffer.slice(0, at - 1) + this.buffer[at] + this.buffer[at - 1] + this.buffer.slice(at + 1), at + 1);
+  }
+
+  /** Ctrl+C at the prompt. */
+  private abandon() {
+    this.newLine("^C");
+    this.clearLine();
+    if (this.live) {
+      this.interrupt();
+      return;
+    }
+    this.session.cancel?.();
+    this.prompt();
+  }
+
+  /** Ctrl+D: deletes forward, or on an empty line ends the input. */
+  private endOfInput() {
+    if (this.buffer.length > 0) this.erase(this.cursor, this.after(1));
+    else if (this.question) this.answer(null);
+    else {
+      // Runs `exit` through the session, so inside a container it leaves
+      // the container instead of closing the pane.
+      this.insert("exit");
+      this.acceptLine();
+    }
+  }
+
+  private clearLine() {
+    this.buffer = "";
+    this.cursor = 0;
+    this.histIndex = -1;
+    this.undoStack = [];
   }
 
   // ---- History ------------------------------------------------------------
 
-  private historyPrev() {
+  /** Show the command `n` places back; -1 is the line that was being typed. */
+  private historyGo(n: number) {
     const hist = this.session.commandHistory;
-    if (hist.length === 0 || this.question) return;
+    if (this.question || n >= hist.length || n < -1 || n === this.histIndex) return;
     if (this.histIndex === -1) this.stash = this.buffer;
-    this.histIndex = Math.min(this.histIndex + 1, hist.length - 1);
-    this.buffer = hist[hist.length - 1 - this.histIndex];
-    this.cursor = this.buffer.length;
-    this.refresh();
+    this.histIndex = n;
+    this.buffer = n === -1 ? this.stash : hist[hist.length - 1 - n];
+    this.undoStack = [];
+    this.moveTo(this.buffer.length);
+  }
+
+  private historyPrev() {
+    this.historyGo(this.histIndex + 1);
   }
 
   private historyNext() {
+    if (this.histIndex >= 0) this.historyGo(this.histIndex - 1);
+  }
+
+  /** Alt+.: the last word of the command before, and of the one before that... */
+  private insertLastArgument() {
     const hist = this.session.commandHistory;
-    if (this.histIndex === -1) return;
-    this.histIndex--;
-    this.buffer = this.histIndex === -1 ? this.stash : hist[hist.length - 1 - this.histIndex];
-    this.cursor = this.buffer.length;
-    this.refresh();
+    const at = this.lastArgument ? this.lastArgument.at - 1 : hist.length - 1;
+    if (at < 0 || this.question) return;
+    const word = hist[at].match(/(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+\s*$/)?.[0].trim() ?? "";
+    const from = this.cursor - (this.lastArgument?.length ?? 0);
+    this.change(this.buffer.slice(0, from) + word + this.buffer.slice(this.cursor), from + word.length);
+    this.lastArgument = { at, length: word.length };
   }
 
   // ---- Reverse search (Ctrl+R) -------------------------------------------
@@ -400,60 +495,58 @@ export class ReadlineShell {
     if (this.question) return;
     this.rsActive = true;
     this.rsQuery = "";
-    this.renderReverseSearch();
+    this.rsBefore = this.buffer;
+    this.rsAt = this.session.commandHistory.length;
+    this.refresh();
   }
 
   private renderReverseSearch() {
-    const match = this.findReverseMatch();
-    this.draw(`(reverse-i-search)\`${this.rsQuery}': `, match, match.length);
+    const found = this.rsQuery === "" || this.found().includes(this.rsQuery);
+    const match = this.rsQuery === "" ? this.rsBefore : this.found();
+    this.draw(`(${found ? "" : "failed "}reverse-i-search)\`${this.rsQuery}': `, match, found && this.rsQuery ? match.lastIndexOf(this.rsQuery) : match.length);
   }
 
-  private findReverseMatch(): string {
+  private found(): string {
+    return this.session.commandHistory[this.rsAt] ?? this.rsBefore;
+  }
+
+  /** Look for the query from this place of the history back. */
+  private search(from: number) {
     const hist = this.session.commandHistory;
-    for (let i = hist.length - 1; i >= 0; i--) {
-      if (hist[i].includes(this.rsQuery)) return hist[i];
+    for (let i = Math.min(from, hist.length - 1); i >= 0; i--) {
+      if (!hist[i].includes(this.rsQuery) || (i < this.rsAt && hist[i] === hist[this.rsAt])) continue;
+      this.rsAt = i;
+      return;
     }
-    return "";
   }
 
-  private handleReverseSearchKey(c: string): number {
-    if (c === "\r" || c === "\n") {
-      this.endReverseSearch(true);
-      this.acceptLine();
-      return 1;
-    }
+  /** Whether the key was for the search. Any other ends it and does what it does. */
+  private handleReverseSearchKey(c: string): boolean {
     if (c === "\x03" || c === "\x07") {
-      // Ctrl+C / Ctrl+G cancels.
       this.endReverseSearch(false);
-      return 1;
+      return true;
     }
-    if (c === "\x7f") {
+    if (c === "\x12") this.search(this.rsAt - 1);
+    else if (c === "\x7f" || c === "\b") {
       this.rsQuery = this.rsQuery.slice(0, -1);
-      this.renderReverseSearch();
-      return 1;
-    }
-    if (c === "\x12") {
-      // another Ctrl+R: keep current match (simplified)
-      this.renderReverseSearch();
-      return 1;
-    }
-    if (c >= " ") {
+      this.rsAt = this.session.commandHistory.length;
+      if (this.rsQuery) this.search(this.rsAt);
+    } else if (c >= " ") {
       this.rsQuery += c;
-      this.renderReverseSearch();
-      return 1;
+      this.search(this.rsAt);
+    } else {
+      this.endReverseSearch(true);
+      return false;
     }
-    return 1;
+    this.refresh();
+    return true;
   }
 
   private endReverseSearch(accept: boolean) {
-    if (!this.rsActive) return;
     this.rsActive = false;
-    if (accept) {
-      this.buffer = this.findReverseMatch();
-      this.cursor = this.buffer.length;
-    }
+    this.buffer = accept && this.rsQuery ? this.found() : this.rsBefore;
     this.histIndex = -1;
-    this.refresh();
+    this.moveTo(this.buffer.length);
   }
 
   // ---- Tab completion -----------------------------------------------------
@@ -461,40 +554,63 @@ export class ReadlineShell {
   private complete() {
     if (this.question) return;
     const before = this.buffer.slice(0, this.cursor);
-    const { word, options } = this.session.complete(before);
+    const { word, options, suffix = " " } = this.session.complete(before);
     if (options.length === 0) return;
 
     if (options.length === 1) {
-      const completed = options[0];
-      this.replaceWord(word, completed.endsWith("/") ? completed : completed + " ");
+      const [completed] = options;
+      this.replaceWord(word, /[/=]$/.test(completed) ? completed : completed + suffix);
       return;
     }
-
     const common = this.commonPrefix(options);
-    if (common.length > word.length) {
-      this.replaceWord(word, common);
-    } else {
-      // List the options (basenames only), then redraw prompt + buffer.
-      const display = options.map((o) => o.replace(/\/$/, "").split("/").pop()).join("  ");
+    if (common.length > word.length) this.replaceWord(word, common);
+    else if (options.length > MANY_OPTIONS) {
       this.newLine();
-      this.term.write(display + "\r\n");
+      this.term.write(`Display all ${options.length} possibilities? (y or n)`);
+      this.listing = options;
+    } else this.list(options);
+  }
+
+  private answerListing(key: string): number {
+    const options = this.listing!;
+    if (/[yY \t]/.test(key)) {
+      this.listing = null;
+      this.term.write("\r\n");
+      this.list(options);
+    } else if (/[nN\x03\x7f\x1b]/.test(key)) { // eslint-disable-line no-control-regex
+      this.listing = null;
+      this.term.write("\r\n");
       this.refresh();
     }
+    return 1;
+  }
+
+  /** The options in columns, like ls: only the last part of a path. Then the line again. */
+  private list(options: string[]) {
+    const names = options.map((o) => o.replace(/^.*\/(?=.)/, "").replace(/\\(.)/g, "$1"));
+    const width = Math.max(...names.map((n) => n.length)) + 2;
+    const columns = Math.max(1, Math.floor((this.term.cols || 80) / width));
+    const rows = Math.ceil(names.length / columns);
+    const lines = Array.from({ length: rows }, (_, r) =>
+      names
+        .filter((_, i) => i % rows === r)
+        .map((n) => (n.endsWith("/") ? `\x1b[1;94m${n.slice(0, -1)}\x1b[0m/` : n) + " ".repeat(width - n.length))
+        .join("")
+        .trimEnd()
+    );
+    if (this.drawn.text) this.newLine();
+    this.term.write(lines.join("\r\n") + "\r\n");
+    this.refresh();
   }
 
   private replaceWord(oldWord: string, replacement: string) {
     const start = this.cursor - oldWord.length;
-    this.buffer = this.buffer.slice(0, start) + replacement + this.buffer.slice(this.cursor);
-    this.cursor = start + replacement.length;
-    this.refresh();
+    this.change(this.buffer.slice(0, start) + replacement + this.buffer.slice(this.cursor), start + replacement.length);
   }
 
   private commonPrefix(items: string[]): string {
-    if (items.length === 0) return "";
-    let prefix = items[0];
-    for (const it of items) {
-      while (!it.startsWith(prefix)) prefix = prefix.slice(0, -1);
-    }
+    let prefix = items[0] ?? "";
+    for (const it of items) while (!it.startsWith(prefix)) prefix = prefix.slice(0, -1);
     return prefix;
   }
 
@@ -503,9 +619,7 @@ export class ReadlineShell {
   private acceptLine() {
     const line = this.buffer;
     this.newLine();
-    this.buffer = "";
-    this.cursor = 0;
-    this.histIndex = -1;
+    this.clearLine();
 
     if (this.question) {
       this.answer(line);
@@ -518,8 +632,8 @@ export class ReadlineShell {
 
     if (line.trim() !== "" && !res.more) {
       const failed = res.code !== undefined ? res.code !== 0 : res.lines.some((l) => l.type === "error" && !l.info);
-      const whole = this.session.commandHistory[this.session.commandHistory.length - 1];
-      this.opts.onCommand?.(line === whole || !whole?.includes("\n") ? line : whole, !failed, this.session.currentPath);
+      // A command typed over several lines counts as one.
+      this.opts.onCommand?.(res.source?.includes("\n") ? res.source : line, !failed, this.session.currentPath);
     }
 
     if (res.clear) this.term.write("\x1b[2J\x1b[H");
@@ -605,10 +719,9 @@ export class ReadlineShell {
   /** Type a command into the prompt without running it. */
   setBuffer(cmd: string) {
     if (this.live) return;
+    this.clearLine();
     this.buffer = cmd;
-    this.cursor = cmd.length;
-    this.histIndex = -1;
-    this.refresh();
+    this.moveTo(cmd.length);
     this.focus();
   }
 

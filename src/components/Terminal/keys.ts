@@ -1,0 +1,28 @@
+/** The keyboard shortcuts of the terminal, as the help panels list them. */
+export const EDITING_KEYS: [keys: string, what: string][] = [
+  ["Tab", "Complete a command, an option or a file"],
+  ["→", "Take the suggestion in grey"],
+  ["↑ ↓", "Earlier and later commands"],
+  ["Ctrl R", "Search the history"],
+  ["Alt .", "Last word of the command before"],
+  ["Ctrl A / Ctrl E", "Start and end of the line"],
+  ["Ctrl ← / Ctrl →", "One word back and forward"],
+  ["Ctrl U / Ctrl K", "Cut to the start, to the end"],
+  ["Ctrl W / Ctrl Y", "Cut a word, paste what was cut"],
+  ["Ctrl _", "Undo"],
+  ["Ctrl L", "Clear the screen"],
+  ["Ctrl C", "Stop the command, or copy when text is selected"],
+  ["Ctrl V", "Paste"],
+];
+
+/** After Ctrl+B. */
+export const PANE_KEYS: [keys: string, what: string][] = [
+  ['%  "', "Split side by side, top and bottom"],
+  ["← ↑ ↓ →", "Go to another pane"],
+  ["Ctrl ← ↑ ↓ →", "Resize the pane"],
+  ["z", "Zoom the pane, and back"],
+  ["x", "Close the pane"],
+  ["c  &", "New window, close it"],
+  ["n  p  0-9", "Next, previous, or that window"],
+  ["?", "This help"],
+];

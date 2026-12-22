@@ -9,16 +9,21 @@ import { EditorOverlay } from "./EditorOverlay";
 import { useTerminalStore } from "@/store/terminalStore";
 import { xtermTheme as buildXtermTheme } from "./xtermTheme";
 import { KeyBar } from "./KeyBar";
+import { KeyHelp } from "./KeyHelp";
+import { useTerminalSettings } from "@/store/terminalSettings";
 
 // ---- Pane layout tree -----------------------------------------------------
 
 type PaneNode =
   | { kind: "pane"; id: string }
-  | { kind: "split"; id: string; dir: "h" | "v"; a: PaneNode; b: PaneNode };
+  /** `share` is the part of the space the first half takes, from 0 to 1. */
+  | { kind: "split"; id: string; dir: "h" | "v"; share: number; a: PaneNode; b: PaneNode };
 
 interface WindowState {
   id: string;
   root: PaneNode;
+  /** The pane that fills the window for now. */
+  zoomed?: string;
 }
 
 interface PaneRuntime {
@@ -47,6 +52,21 @@ const removeLeaf = (node: PaneNode, id: string): PaneNode | null => {
   if (a === null) return b;
   if (b === null) return a;
   return { ...node, a, b };
+};
+
+const clampShare = (share: number) => Math.min(0.9, Math.max(0.1, share));
+
+/** Give the split with this id another share. */
+const setShare = (node: PaneNode, id: string, share: number): PaneNode =>
+  node.kind === "pane" ? node : node.id === id ? { ...node, share: clampShare(share) } : { ...node, a: setShare(node.a, id, share), b: setShare(node.b, id, share) };
+
+/** Move the nearest border around a pane that runs in that direction. */
+const nudge = (node: PaneNode, pane: string, dir: "h" | "v", by: number): PaneNode => {
+  if (node.kind === "pane") return node;
+  const side = collectLeaves(node.a).includes(pane) ? "a" : "b";
+  const inner = nudge(node[side], pane, dir, by);
+  if (inner !== node[side]) return { ...node, [side]: inner };
+  return node.dir === dir ? { ...node, share: clampShare(node.share + by) } : node;
 };
 
 interface TmuxTerminalProps {
@@ -101,6 +121,11 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const [editor, setEditor] = useState<{ paneId: string; req: EditorRequest } | null>(null);
   const [clock, setClock] = useState(() => new Date());
   const [statusTick, setStatusTick] = useState(0);
+  const [keyHelp, setKeyHelp] = useState(false);
+  /** Ctrl of the key bar: read by the panes, shown by the bar. */
+  const ctrlHeld = useRef(false);
+  const [ctrl, setCtrl] = useState(false);
+  const settings = useTerminalSettings();
 
   const { commandToExecute, clearCommand } = useTerminalStore();
   const recordCommand = useTerminalStore((s) => s.recordCommand);
@@ -122,16 +147,31 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     });
   }, [xtermTheme]);
 
+  // The same for the text size and the rest of the settings.
+  useEffect(() => {
+    runtimes.current.forEach(({ term, fit }) => {
+      term.options.fontSize = settings.fontSize;
+      term.options.cursorBlink = settings.blink;
+      term.options.screenReaderMode = settings.screenReader;
+      try {
+        fit.fit();
+      } catch {
+        /* not on the screen yet */
+      }
+    });
+  }, [settings.fontSize, settings.blink, settings.screenReader]);
+
   const createPane = useCallback((): string => {
     const id = nextId("p");
     const term = new Terminal({
       convertEol: true,
-      cursorBlink: true,
+      cursorBlink: useTerminalSettings.getState().blink,
+      screenReaderMode: useTerminalSettings.getState().screenReader,
       fontFamily: '"JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace',
-      fontSize: window.innerWidth < 640 ? 13 : 14,
+      fontSize: useTerminalSettings.getState().fontSize,
       lineHeight: 1.2,
       theme: xtermTheme,
-      scrollback: 2000,
+      scrollback: 5000,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -143,6 +183,13 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       onUpdate: () => handlersRef.current.onUpdate(),
       onCommand: (line, success, cwd) =>
         handlersRef.current.onCommand(line, success, cwd),
+      translate: (data) => {
+        if (!ctrlHeld.current || !/^[a-z[\]\\_ ]$/i.test(data)) return data;
+        ctrlHeld.current = false;
+        setCtrl(false);
+        return String.fromCharCode(data.toUpperCase().charCodeAt(0) & 31);
+      },
+      suggestions: () => useTerminalSettings.getState().suggestions,
     });
 
     term.onData(() => handlersRef.current.onInput());
@@ -157,6 +204,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         return !swallow;
       }
       if (e.type !== "keydown") return true;
+      if (clipboardKey(term, e)) return false;
       const pass = handlersRef.current.onPrefixKey(id, e);
       swallowKeypress = !pass;
       return pass;
@@ -206,10 +254,11 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
             kind: "split",
             id: nextId("s"),
             dir,
+            share: 0.5,
             a: { kind: "pane", id: activePaneId },
             b: { kind: "pane", id: newId },
           };
-          return { ...w, root: replaceLeaf(w.root, activePaneId, repl) };
+          return { ...w, root: replaceLeaf(w.root, activePaneId, repl), zoomed: undefined };
         })
       );
       focusPane(newId);
@@ -248,7 +297,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         }
 
         focusPane(collectLeaves(newRoot)[0]);
-        return wins.map((w) => (w.id === activeWindowId ? { ...w, root: newRoot } : w));
+        return wins.map((w) => (w.id === activeWindowId ? { ...w, root: newRoot, zoomed: undefined } : w));
       });
     },
     [activeWindowId, createPane, focusPane]
@@ -291,6 +340,12 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     [activeWindowId, focusPane]
   );
 
+  /** Change the window on the screen. */
+  const changeWindow = useCallback(
+    (change: (w: WindowState) => WindowState) => setWindows((wins) => wins.map((w) => (w.id === activeWindowId ? change(w) : w))),
+    [activeWindowId]
+  );
+
   const moveFocus = useCallback(
     (delta: number) => {
       const win = windows.find((w) => w.id === activeWindowId);
@@ -298,10 +353,18 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       const leaves = collectLeaves(win.root);
       const i = leaves.indexOf(activePaneId);
       const next = leaves[(i + delta + leaves.length) % leaves.length];
-      if (next) focusPane(next);
+      if (!next) return;
+      // As in tmux, going to another pane ends the zoom.
+      if (win.zoomed) changeWindow(({ zoomed: _, ...w }) => w);
+      focusPane(next);
     },
-    [windows, activeWindowId, activePaneId, focusPane]
+    [windows, activeWindowId, activePaneId, focusPane, changeWindow]
   );
+
+  const closeWindow = useCallback(() => {
+    const win = windows.find((w) => w.id === activeWindowId);
+    if (win) collectLeaves(win.root).forEach(closePane);
+  }, [windows, activeWindowId, closePane]);
 
   // ---- tmux prefix key handling ------------------------------------------
   handlersRef.current.onPrefixKey = (paneId, e) => {
@@ -311,9 +374,22 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       return false;
     }
     if (prefixMode.current) {
+      // Shift on its own is on the way to % or ".
+      if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return false;
       prefixMode.current = false;
       const k = e.key;
-      if (k === "%") splitActive("v");
+      // Twice sends one to the program.
+      if (e.ctrlKey && k === "b") return true;
+      if (e.ctrlKey && k.startsWith("Arrow")) {
+        const by = k === "ArrowLeft" || k === "ArrowUp" ? -0.05 : 0.05;
+        changeWindow((w) => ({ ...w, root: nudge(w.root, paneId, /Left|Right/.test(k) ? "v" : "h", by) }));
+      } else if (k === "z") {
+        changeWindow((w) => ({ ...w, zoomed: w.zoomed || w.root.kind === "pane" ? undefined : paneId }));
+        // Moving it to another place of the page takes the keyboard from it.
+        focusPane(paneId);
+      } else if (k === "?") setKeyHelp(true);
+      else if (k === "&") closeWindow();
+      else if (k === "%") splitActive("v");
       else if (k === '"') splitActive("h");
       else if (k === "c") newWindow();
       else if (k === "x") closePane(paneId);
@@ -391,15 +467,12 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         />
       );
     }
-    return (
-      <div
-        key={node.id}
-        className={`flex ${node.dir === "v" ? "flex-row" : "flex-col"} flex-1 min-h-0 min-w-0 gap-[2px]`}
-      >
-        {renderNode(node.a)}
-        {renderNode(node.b)}
-      </div>
-    );
+    return <Split key={node.id} node={node} render={renderNode} onShare={(share) => changeWindow((w) => ({ ...w, root: setShare(w.root, node.id, share) }))} />;
+  };
+
+  const holdCtrl = (on: boolean) => {
+    ctrlHeld.current = on;
+    setCtrl(on);
   };
 
   const sendKeys = (data: string) => {
@@ -410,11 +483,20 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   return (
     <div className="relative flex flex-col h-full min-h-0 bg-terminal">
       <div className="flex flex-1 min-h-0 p-2 pr-1 gap-[3px]">
-        {activeWindow ? renderNode(activeWindow.root) : null}
+        {activeWindow ? renderNode(activeWindow.zoomed ? { kind: "pane", id: activeWindow.zoomed } : activeWindow.root) : null}
       </div>
 
       {/* Editor overlay */}
       {editor && <EditorOverlay request={editor.req} onClose={closeEditor} />}
+
+      {keyHelp && (
+        <KeyHelp
+          onClose={() => {
+            setKeyHelp(false);
+            focusPane(activePaneId);
+          }}
+        />
+      )}
 
       {/* tmux-style status bar */}
       <div className="flex items-center justify-between gap-3 h-6 px-2 text-xs font-mono bg-secondary text-muted-foreground border-t select-none">
@@ -433,6 +515,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
               }`}
             >
               {i}:bash{w.id === activeWindowId ? "*" : ""}
+              {w.zoomed ? "Z" : ""}
             </button>
           ))}
         </span>
@@ -442,7 +525,69 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         </span>
       </div>
 
-      <KeyBar onKey={sendKeys} />
+      <KeyBar onKey={sendKeys} ctrl={ctrl} onCtrl={holdCtrl} />
+    </div>
+  );
+};
+
+// ---- Clipboard --------------------------------------------------------------
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * Ctrl+C copies when text is selected and stops the command otherwise; Ctrl+V
+ * pastes. Returns whether the key was for the clipboard, so the terminal
+ * leaves it to the browser. On a Mac those are Cmd keys, which it already does.
+ */
+const clipboardKey = (term: Terminal, e: KeyboardEvent): boolean => {
+  if (isMac || !e.ctrlKey || e.altKey || e.metaKey) return false;
+  const key = e.key.toLowerCase();
+  if (key === "v") return e.shiftKey || term.buffer.active.type === "normal";
+  if (key !== "c" || (!e.shiftKey && !term.hasSelection())) return false;
+  // Ctrl+Shift+C would open the developer tools.
+  e.preventDefault();
+  if (term.hasSelection()) navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+  term.clearSelection();
+  return true;
+};
+
+// ---- Two halves and the border between them --------------------------------
+
+interface SplitProps {
+  node: Extract<PaneNode, { kind: "split" }>;
+  render: (node: PaneNode) => React.ReactNode;
+  onShare: (share: number) => void;
+}
+
+const Split: React.FC<SplitProps> = ({ node, render, onShare }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const row = node.dir === "v";
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId) || !box.current) return;
+    const r = box.current.getBoundingClientRect();
+    onShare(row ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height);
+  };
+  return (
+    <div ref={box} className={`flex ${row ? "flex-row" : "flex-col"} flex-1 min-h-0 min-w-0`}>
+      <div className="flex min-h-0 min-w-0" style={{ flex: `${node.share} 1 0` }}>
+        {render(node.a)}
+      </div>
+      <div
+        role="separator"
+        aria-orientation={row ? "vertical" : "horizontal"}
+        aria-label="Resize the panes"
+        aria-valuenow={Math.round(node.share * 100)}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={drag}
+        onDoubleClick={() => onShare(0.5)}
+        className={`shrink-0 touch-none hover:bg-primary/40 transition-colors ${row ? "w-[5px] cursor-col-resize" : "h-[5px] cursor-row-resize"}`}
+      />
+      <div className="flex min-h-0 min-w-0" style={{ flex: `${1 - node.share} 1 0` }}>
+        {render(node.b)}
+      </div>
     </div>
   );
 };

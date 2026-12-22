@@ -13,9 +13,9 @@ import { help as shellHelp } from "@/commands/linux/help";
 import { lines } from "@/commands/linux/util";
 import type { Command } from "@/types/types";
 import { ANSI } from "./ansi";
+import type { Completer } from "./complete";
 import type { ContainerSession } from "./ContainerSession";
 import { APP_DIR, DOCKER_HOSTNAME } from "./dockerHost";
-import type { CompletionResult } from "./repl";
 import { ShellSession } from "./ShellSession";
 import type { Host, ParsedUrl, WebResult } from "./web";
 
@@ -93,14 +93,7 @@ export class DockerSession extends ShellSession {
     return `${running}/${this.engine.containers.length} running`;
   }
 
-  complete(before: string): CompletionResult {
-    if (this.current !== this) return super.complete(before);
-    const word = before.match(/\S*$/)![0];
-    // Only the command being typed matters: what follows the last | && ; or (.
-    const words = before.slice(before.search(/[^|&;(]*$/), before.length - word.length).trim().split(/\s+/).filter(Boolean);
-    if (words[0] === "sudo") words.shift();
-    const options = words[0] === "docker" ? completeDocker(this.engine, words.slice(1)) : null;
-    if (!options) return super.complete(before);
-    return { word, options: [...new Set(options)].filter((o) => o.startsWith(word)).sort() };
-  }
+  protected readonly completers: Record<string, Completer> = {
+    docker: ({ words, word }, sh) => completeDocker((sh as DockerSession).engine, words, word) ?? "files",
+  };
 }

@@ -1,7 +1,9 @@
 /** Tab completion after `docker `. */
 import type { DockerEngine } from "@/lib/DockerEngine";
+import { optionsIn } from "@/lib/complete";
 import { SUBCOMMANDS } from ".";
 import { COMPOSE_COMMANDS } from "./compose";
+import { usageFor } from "./system";
 import { refString } from "./util";
 
 /** Subcommands whose next word is a container. */
@@ -12,10 +14,12 @@ const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save", "history", "pu
 /**
  * What can follow the words typed so far, or null when it is a file name.
  * @param words what comes after "docker", without the word under the cursor.
+ * @param word the word under the cursor, as far as it is typed.
  */
-export const completeDocker = (engine: DockerEngine, words: string[]): string[] | null => {
+export const completeDocker = (engine: DockerEngine, words: string[], word = ""): string[] | null => {
   const [sub, action] = words;
   if (sub === undefined) return SUBCOMMANDS;
+  if (word.startsWith("-") && !(sub === "exec" && words.length > 2)) return [...optionsIn(usageFor(sub) ?? ""), "--help"];
   const given = words.slice(1).filter((w) => !w.startsWith("-"));
   if (CONTAINER_ARG.includes(sub)) return engine.containers.map((c) => c.name);
   if (IMAGE_ARG.includes(sub)) return given.length === 0 ? engine.images.filter((i) => i.repository !== "<none>").map(refString) : [];
