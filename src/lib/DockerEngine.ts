@@ -28,6 +28,10 @@ export interface DockerNetwork {
   name: string;
   driver: string;
   createdAt: string;
+  /** Start of its addresses: "172.18". */
+  subnet?: string;
+  /** No way out to the internet. */
+  internal?: boolean;
   /** bridge, host and none: always present, cannot be removed. */
   builtin?: boolean;
 }

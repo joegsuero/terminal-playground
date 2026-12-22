@@ -16,6 +16,7 @@ import { curl } from "./curl";
 import { file } from "./file";
 import { tar } from "./tar";
 import { gunzip, gzip, unzip, zip } from "./compress";
+import { getent, hostname, netstat, nslookup, ss } from "./net";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
 import { nano, vim } from "./editors";
@@ -87,6 +88,11 @@ export const commands: Record<string, Command> = {
   zip: zip,
   unzip: unzip,
   sort: sort,
+  hostname: hostname,
+  getent: getent,
+  nslookup: nslookup,
+  ss: ss,
+  netstat: netstat,
   ping: ping,
   traceroute: traceroute,
   vim: vim,

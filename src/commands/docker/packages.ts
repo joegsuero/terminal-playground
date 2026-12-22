@@ -17,6 +17,8 @@ const PACKAGES: { deb: string; apk?: string; programs: string[] }[] = [
   { deb: "traceroute", programs: ["traceroute"] },
   { deb: "openssh-client", programs: ["ssh", "scp"] },
   { deb: "dnsutils", apk: "bind-tools", programs: ["nslookup"] },
+  { deb: "iproute2", programs: ["ss"] },
+  { deb: "net-tools", programs: ["netstat"] },
   { deb: "vim", programs: ["vim", "vi"] },
   { deb: "nano", programs: ["nano"] },
   { deb: "less", programs: ["less"] },
@@ -48,7 +50,7 @@ const PACKAGES: { deb: string; apk?: string; programs: string[] }[] = [
 /** Programs of the shell that an image only has when something put them there. */
 export const OPTIONAL = new Set(PACKAGES.flatMap((p) => p.programs));
 /** The ones BusyBox brings, so Alpine has them from the start. */
-export const BUSYBOX = ["wget", "ping", "traceroute", "vi", "less", "ps", "top", "free", "uptime", "pgrep", "pkill", "unzip", "nslookup"];
+export const BUSYBOX = ["wget", "ping", "traceroute", "vi", "less", "ps", "top", "free", "uptime", "pgrep", "pkill", "unzip", "nslookup", "netstat"];
 
 const packageOf = (program: string, os: Os): string | undefined => {
   const p = PACKAGES.find((x) => x.programs.includes(program));

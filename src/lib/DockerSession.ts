@@ -6,6 +6,7 @@
 import { DockerEngine } from "./DockerEngine";
 import { docker } from "@/commands/docker/cli";
 import { completeDocker } from "@/commands/docker/complete";
+import { hostNetwork, hostPorts } from "@/commands/docker/net";
 import { wake } from "@/commands/docker/runtime";
 import { HELP } from "@/commands/docker/system";
 import { help as shellHelp } from "@/commands/linux/help";
@@ -16,6 +17,7 @@ import type { ContainerSession } from "./ContainerSession";
 import { APP_DIR, DOCKER_HOSTNAME } from "./dockerHost";
 import type { CompletionResult } from "./repl";
 import { ShellSession } from "./ShellSession";
+import type { Host, ParsedUrl, WebResult } from "./web";
 
 const help: Command = {
   ...shellHelp,
@@ -51,6 +53,20 @@ export class DockerSession extends ShellSession {
       const process = this.engine.processes.get(c.id);
       return process && (process.session === current || process.guests.has(current as ContainerSession));
     });
+  }
+
+  // ---- Network ----------------------------------------------------------------
+
+  lookup(host: string): Host | null {
+    return hostNetwork(this.engine).lookup(host);
+  }
+
+  request(url: ParsedUrl, method = "GET", data?: string): WebResult {
+    return hostNetwork(this.engine).request(url, method, data);
+  }
+
+  openPorts() {
+    return hostPorts(this.engine).map(({ port, local }) => ({ port, local, name: "docker-proxy" }));
   }
 
   // ---- ReplSession surface --------------------------------------------------

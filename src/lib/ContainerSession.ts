@@ -11,12 +11,12 @@ import type { Machine } from "./machine";
 import type { User } from "./access";
 import { ShellSession } from "./ShellSession";
 import { BINARY, VirtualFileSystem } from "./vfs";
-import type { ParsedUrl, WebResult } from "./web";
+import type { Host, ParsedUrl, WebResult } from "./web";
 
 /** What a container can reach over its networks. */
 export interface ContainerNetwork {
-  /** Address of a name, or null. */
-  lookup(host: string): string | null;
+  lookup(host: string): Host | null;
+  isOffline(): boolean;
   /** The session of the main process of a container that listens there. */
   reach(host: string, port: number): ContainerSession | null;
   request(url: ParsedUrl, method: string, data?: string): WebResult;
@@ -80,8 +80,12 @@ export class ContainerSession extends ShellSession {
     return installHint(name, this.os);
   }
 
-  lookup(host: string): string | null {
+  lookup(host: string): Host | null {
     return this.network.lookup(host);
+  }
+
+  get offline(): boolean {
+    return this.network.isOffline();
   }
 
   reach(host: string, port: number): ContainerSession | null {

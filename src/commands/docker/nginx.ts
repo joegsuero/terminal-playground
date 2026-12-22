@@ -102,6 +102,11 @@ const problem = (session: ContainerSession): string | null => {
     const depth = (text.match(/{/g)?.length ?? 0) - (text.match(/}/g)?.length ?? 0);
     const path = `/etc/nginx/conf.d/${f.name}`;
     const last = text.trimEnd().split("\n").length;
+    for (const [i, l] of text.split("\n").entries()) {
+      // It looks its upstreams up when it starts, and gives up if one is missing.
+      const host = parseUrl(l.match(/\bproxy_pass\s+(https?:\/\/[^;\s$]+)/)?.[1] ?? "")?.host;
+      if (host && !session.lookup(host) && (session.offline || !/\.\w|^localhost$/.test(host))) return `host not found in upstream "${host}" in ${path}:${i + 1}`;
+    }
     if (depth > 0) return `unexpected end of file, expecting "}" in ${path}:${last}`;
     if (depth < 0) return `unexpected "}" in ${path}:${last}`;
     const open = text.split("\n").findIndex((l) => l.trim() !== "" && !/[;{}]\s*$/.test(l));

@@ -3,7 +3,7 @@ import { Lesson } from "@/types/types";
 /**
  * Docker lessons. They build on each other, starting from an empty daemon:
  * lesson 3 creates my-nginx, which lessons 4–6 use; lesson 11 cleans up.
- * src/lib/dockerLessons.test.ts runs all of them in order, so every step
+ * src/lib/docker.test.ts and lessons.test.ts run all of them in order, so every step
  * must work in the simulator.
  */
 export const dockerLessons: Lesson[] = [
@@ -45,16 +45,18 @@ export const dockerLessons: Lesson[] = [
     id: "3",
     title: "Running Containers",
     description: "Create and run your first containers",
-    commands: ["docker run hello-world", "docker run -d --name my-nginx -p 8080:80 nginx", "docker ps"],
+    commands: ["docker run hello-world", "docker run -d --name my-nginx -p 8080:80 nginx", "docker ps", "curl localhost:8080"],
     commandExplanations: [
       "Runs a tiny test image. Docker pulls it first because it is not on your machine yet",
       "Starts nginx in the background (-d), names it my-nginx and maps port 8080 on your machine to port 80 inside",
       "Lists running containers",
+      "Asks for the page at port 8080 of your machine. Docker passes it on to nginx, inside the container",
     ],
     expectedOutputs: [
       "'Unable to find image… locally', the pull, then 'Hello from Docker!'",
       "The new container's 64-character ID",
       "my-nginx, Up, with 0.0.0.0:8080->80/tcp. hello-world is not there: it already exited",
+      "The HTML of 'Welcome to nginx!'",
     ],
   },
   {
@@ -126,18 +128,20 @@ export const dockerLessons: Lesson[] = [
     id: "7",
     title: "Building Custom Images",
     description: "Turn the app in this folder into an image",
-    commands: ["cat Dockerfile", "docker build -t my-app .", "docker images", "docker run -d --name app1 -p 3000:3000 my-app"],
+    commands: ["cat Dockerfile", "docker build -t my-app .", "docker images", "docker run -d --name app1 -p 3000:3000 my-app", "curl localhost:3000"],
     commandExplanations: [
       "Shows the recipe: start from node:16-alpine, copy the app, install, run it",
       "Builds an image from the Dockerfile in this folder (.) and names it my-app",
       "Lists images: my-app is new",
       "Runs your image in the background and publishes its port 3000",
+      "Asks your app for a page. Change server.js, build and run again, and it answers something else",
     ],
     expectedOutputs: [
       "FROM node:16-alpine, WORKDIR, COPY, RUN npm install, CMD",
       "One line per Dockerfile step, then 'naming to docker.io/library/my-app'",
       "my-app latest, created seconds ago",
       "The container ID",
+      "Hello from my-app!",
     ],
   },
   {
@@ -189,23 +193,23 @@ export const dockerLessons: Lesson[] = [
   {
     id: "10",
     title: "Multi-container Applications",
-    description: "Run a database and a cache side by side",
+    description: "Let one container find another by its name",
     commands: [
-      "docker run -d --name db -e POSTGRES_PASSWORD=secret postgres",
-      "docker run -d --name cache redis",
-      "docker ps",
+      "docker network create shop",
+      "docker run -d --name db --network shop -e POSTGRES_PASSWORD=secret postgres",
+      "docker run --rm --network shop alpine ping -c 2 db",
       "docker logs db",
     ],
     commandExplanations: [
-      "Runs PostgreSQL. -e sets an environment variable: postgres refuses to start without a password",
-      "Runs Redis next to it. Each container does one job, and they start and stop on their own",
-      "Lists running containers",
+      "Creates a network for the containers of this app",
+      "Runs PostgreSQL on it. -e sets an environment variable: postgres refuses to start without a password",
+      "Runs a second container next to it, which reaches the database by its name. An app would connect to db:5432 the same way",
       "Shows what the database printed while it started",
     ],
     expectedOutputs: [
+      "The new network's ID",
       "The container ID (postgres is pulled first)",
-      "The container ID",
-      "db and cache, both Up",
+      "Two replies from db.shop, and the address Docker gave it",
       "'PostgreSQL init process complete' and, at the end, 'database system is ready to accept connections'",
     ],
   },
@@ -224,7 +228,7 @@ export const dockerLessons: Lesson[] = [
       "The ID of each container it stopped",
       "The ID of each container it removed",
       "'Untagged:' and 'Deleted:' lines for each image",
-      "Deleted Networks: my-network, then the space reclaimed",
+      "Deleted Networks: my-network and shop, then the space reclaimed",
     ],
   },
   {

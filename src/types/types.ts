@@ -25,8 +25,6 @@ export interface DockerContainer {
   workdir?: string;
   user?: string;
   hostname?: string;
-  /** Address on its network, from when it starts. */
-  ip?: string;
   /** `-t` and `-i`: it has a terminal, and its input stays open. */
   tty?: boolean;
   stdin?: boolean;
@@ -36,13 +34,24 @@ export interface DockerContainer {
   changes?: Changes;
   /** What its main process printed. */
   logs?: LogEntry[];
+  /** Older saves: the one network it was on. */
   network?: string;
+  networks?: NetworkAttachment[];
   links?: string[];
   exitCode?: number;
   /** `docker run --rm`: removed when it stops. */
   autoRemove?: boolean;
   startedAt?: string;
   finishedAt?: string;
+}
+
+/** A container on a network. */
+export interface NetworkAttachment {
+  name: string;
+  /** Its address there, from when it starts. */
+  ip?: string;
+  /** Other names it answers to there. */
+  aliases?: string[];
 }
 
 export interface LogEntry {

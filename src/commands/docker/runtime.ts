@@ -13,7 +13,7 @@ import { newFile } from "@/lib/vfs";
 import type { DockerContainer, LogEntry } from "@/types/types";
 import { detailsOf, filesOf } from "./files";
 import { networkFor } from "./net";
-import { containerIp, DockerError, freeIp, shortId } from "./util";
+import { assignAddresses, attachments, containerIp, DockerError, shortId } from "./util";
 
 const SHELLS = /^(\/(usr\/)?bin\/)?(ba|a|z)?sh$/;
 const SIGNALS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, KILL: 9, TERM: 15 };
@@ -245,12 +245,12 @@ const writeManaged = (engine: DockerEngine, c: DockerContainer) => {
   const links = (c.links ?? []).map((l) => {
     const [target, alias] = l.split(":");
     const other = engine.containers.find((o) => o.name === target || o.id.startsWith(target));
-    return `${(other && containerIp(engine, other)) || "172.17.0.3"}\t${alias ?? target}${other ? ` ${shortId(other.id)} ${other.name}` : ""}\n`;
+    return `${(other && containerIp(other)) || "172.17.0.3"}\t${alias ?? target}${other ? ` ${shortId(other.id)} ${other.name}` : ""}\n`;
   });
   if (!fs.isDir("/etc")) return;
   file("/etc/hostname", `${name}\n`);
-  file("/etc/hosts", `127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n${links.join("")}${c.ip ? `${c.ip}\t${name}\n` : ""}`);
-  file("/etc/resolv.conf", (c.network ?? "bridge") === "bridge" ? "nameserver 192.168.65.7\n" : "nameserver 127.0.0.11\noptions ndots:0\n");
+  file("/etc/hosts", `127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n${links.join("")}${attachments(c).filter((a) => a.ip).map((a) => `${a.ip}\t${name}\n`).join("")}`);
+  file("/etc/resolv.conf", attachments(c)[0]?.name === "bridge" ? "nameserver 192.168.65.7\n" : "nameserver 127.0.0.11\noptions ndots:0\n");
 };
 
 /** Entrypoint and command of a container, in words. */
@@ -305,7 +305,7 @@ export const wake = (engine: DockerEngine) => {
     const c = engine.containers.find((o) => o.id === id)!;
     if (c.status !== "running") continue;
     // Older saves did not keep the address.
-    if (!c.ip) engine.update(c.id, { ip: freeIp(engine, c.network ?? "bridge") });
+    if (!c.networks?.[0]?.ip) engine.update(c.id, { networks: assignAddresses(engine, c) });
     const running = engine.processes.get(c.id);
     if (running) {
       running.resume();

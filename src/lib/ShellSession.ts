@@ -23,7 +23,7 @@ import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep } fro
 import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
-import { ParsedUrl, request, WebResult } from "./web";
+import { Host, ParsedUrl, request, WebResult } from "./web";
 import { buildPrompt, prettyCwd, ANSI } from "./ansi";
 
 const defaultEnv = (): Record<string, string> => ({
@@ -520,9 +520,19 @@ export class ShellSession implements ReplSession {
 
   // ---- Network ----------------------------------------------------------------
 
-  /** Address of a host that only this computer knows (a container), or null. */
-  lookup(_host: string): string | null {
+  /** A host that only this computer knows (a container), or null. */
+  lookup(_host: string): Host | null {
     return null;
+  }
+
+  /** Whether there is no way out to the internet. */
+  get offline(): boolean {
+    return false;
+  }
+
+  /** Ports with a program behind them. */
+  openPorts(): { port: number; local?: boolean; name: string }[] {
+    return [...this.machine.servers].map(([port, s]) => ({ port, local: s.local, name: this.machine.get(1)?.command ?? "" }));
   }
 
   /** Ask a web server for something. */

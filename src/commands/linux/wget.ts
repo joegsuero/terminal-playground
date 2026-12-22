@@ -38,10 +38,10 @@ export const wget: Command = {
         lines.push(err(`--${stamp()}--  ${url}\nResolving ${u.host} (${u.host})... failed: Name or service not known.\nwget: unable to resolve host address '${u.host}'`));
         continue;
       }
-      const ip = u.host === "localhost" ? "127.0.0.1" : fs.lookup(u.host) ?? addressOf(u.host);
+      const ip = u.host === "localhost" ? "127.0.0.1" : fs.lookup(u.host)?.ip ?? addressOf(u.host);
       const intro = `--${stamp()}--  ${url}\nResolving ${u.host} (${u.host})... ${ip}\nConnecting to ${u.host} (${u.host})|${ip}|:${u.port}... `;
       if ("error" in res) {
-        lines.push(err(res.error === "empty" ? `${intro}connected.\nHTTP request sent, awaiting response... No data received.` : `${intro}failed: Connection refused.`));
+        lines.push(err(res.error === "empty" || res.error === "reset" ? `${intro}connected.\nHTTP request sent, awaiting response... ${res.error === "empty" ? "No data received." : "Read error (Connection reset by peer) in headers."}` : `${intro}failed: Connection refused.`));
         continue;
       }
       say(`${intro}connected.\nHTTP request sent, awaiting response... ${res.status} ${res.reason}`);

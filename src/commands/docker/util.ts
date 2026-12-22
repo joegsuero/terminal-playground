@@ -5,7 +5,7 @@
 import type { DockerEngine } from "@/lib/DockerEngine";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
-import type { DockerContainer, DockerImage } from "@/types/types";
+import type { DockerContainer, DockerImage, NetworkAttachment } from "@/types/types";
 import { parseSize } from "@/lib/imageArchive";
 
 export { parseSize };
@@ -278,23 +278,37 @@ export const portString = (p: string) => {
   return `0.0.0.0:${host}->${container}/tcp`;
 };
 
-/** 172.17 for the default bridge, 172.18, 172.19… for networks the learner creates. */
+/** The networks a container is on. The first one gives it its way out. */
+export const attachments = (c: DockerContainer): NetworkAttachment[] => c.networks ?? [{ name: c.network ?? "bridge" }];
+export const isOn = (c: DockerContainer, network: string) => attachments(c).some((a) => a.name === network);
+
+/** The start of the addresses of a network, "172.18", or null when it has none. */
 export const subnetOf = (engine: DockerEngine, network: string): string | null => {
   const bridges = engine.networks.filter((n) => n.driver === "bridge");
   const i = bridges.findIndex((n) => n.name === network);
-  return i === -1 ? null : `172.${17 + i}`;
+  return i === -1 ? null : bridges[i].subnet ?? `172.${17 + i}`;
 };
 
-/** The address of a running container on its network ("" when it has none). */
-export const containerIp = (_engine: DockerEngine, c: DockerContainer): string => (c.status === "running" ? c.ip ?? "" : "");
-
-/** The first address nobody uses on a network. .1 is the gateway. */
-export const freeIp = (engine: DockerEngine, network: string): string | undefined => {
-  const net = subnetOf(engine, network);
-  if (!net) return undefined;
-  const taken = new Set(engine.containers.filter((c) => c.status === "running").map((c) => c.ip));
-  for (let n = 2; ; n++) {
-    const ip = `${net}.${Math.floor(n / 256)}.${n % 256}`;
-    if (!taken.has(ip)) return ip;
-  }
+/** 172.18, 172.19...: the first one no network uses. */
+export const freeSubnet = (engine: DockerEngine): string => {
+  const taken = new Set(engine.networks.map((n) => subnetOf(engine, n.name)));
+  let n = 18;
+  while (taken.has(`172.${n}`)) n++;
+  return `172.${n}`;
 };
+
+/** The address of a running container on a network ("" when it has none). */
+export const containerIp = (c: DockerContainer, network = attachments(c)[0]?.name): string =>
+  (c.status === "running" && attachments(c).find((a) => a.name === network)?.ip) || "";
+
+/** Give a container an address on each of its networks. .1 is the gateway. */
+export const assignAddresses = (engine: DockerEngine, c: DockerContainer): NetworkAttachment[] =>
+  attachments(c).map((a) => {
+    const net = subnetOf(engine, a.name);
+    if (!net) return { ...a, ip: undefined };
+    const taken = new Set(engine.containers.filter((o) => o.id !== c.id && o.status === "running").map((o) => containerIp(o, a.name)));
+    if (a.ip && a.ip.startsWith(`${net}.`) && !taken.has(a.ip)) return a;
+    let n = 2;
+    while (taken.has(`${net}.${n >> 8}.${n & 255}`)) n++;
+    return { ...a, ip: `${net}.${n >> 8}.${n & 255}` };
+  });
