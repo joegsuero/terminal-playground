@@ -1,0 +1,12 @@
+/**
+ * The terminal of each environment. They load when their tab opens: someone
+ * who only wants a shell does not wait for a Docker daemon.
+ */
+import { lazy } from "react";
+import type { ReadyEnvironmentId } from "@/lib/environments";
+import type { EnvironmentTerminalProps } from "./types";
+
+export const TERMINALS: Record<ReadyEnvironmentId, React.LazyExoticComponent<React.FC<EnvironmentTerminalProps>>> = {
+  linux: lazy(() => import("./LinuxTerminal").then((m) => ({ default: m.LinuxTerminal }))),
+  docker: lazy(() => import("./DockerTerminal").then((m) => ({ default: m.DockerTerminal }))),
+};

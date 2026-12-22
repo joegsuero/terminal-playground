@@ -102,17 +102,17 @@ describe("recordCommand", () => {
 
 describe("lessons", () => {
   it("unlocks Linux Zen only when every lesson is done", () => {
-    for (let i = 1; i <= 9; i++) state().completeLinuxLesson(`lesson-${i}`);
+    for (let i = 1; i <= 9; i++) state().completeLesson("linux", String(i));
     expect(state().unlockedAchievements).not.toContain("linux-zen");
 
-    state().completeLinuxLesson("lesson-10");
+    state().completeLesson("linux", "10");
     expect(state().unlockedAchievements).toContain("linux-zen");
   });
 
   it("does not double-count a lesson completed twice", () => {
-    state().completeLinuxLesson("lesson-1");
-    state().completeLinuxLesson("lesson-1");
-    expect(state().linuxProgress).toEqual(["lesson-1"]);
+    state().completeLesson("linux", "1");
+    state().completeLesson("linux", "1");
+    expect(state().progress.linux).toEqual(["1"]);
   });
 });
 
@@ -164,7 +164,7 @@ describe("streak", () => {
 describe("resetAll", () => {
   it("clears progress and gamification together", () => {
     state().recordCommand("ls | wc -l", true);
-    state().completeLinuxLesson("lesson-1");
+    state().completeLesson("linux", "1");
     state().completeChallenge("2026-09-01");
     state().resetAll();
 
@@ -172,7 +172,7 @@ describe("resetAll", () => {
     expect(state().unlockedAchievements).toEqual([]);
     expect(state().pendingAchievements).toEqual([]);
     expect(state().completedChallenges).toEqual([]);
-    expect(state().linuxProgress).toEqual([]);
+    expect(state().progress).toEqual({});
     expect(state().visitedDirectories).toEqual([]);
   });
 });
@@ -222,10 +222,11 @@ describe("migrateTerminalState", () => {
 
   it("preserves lesson progress and fills in missing stats", () => {
     const migrated = migrateTerminalState(
-      { linuxProgress: ["lesson-1"], stats: { commandsExecuted: 7 } },
+      { linuxProgress: ["1"], dockerProgress: ["2"], stats: { commandsExecuted: 7 } },
       0
     );
-    expect(migrated.linuxProgress).toEqual(["lesson-1"]);
+    expect(migrated.progress).toEqual({ linux: ["1"], docker: ["2"] });
+    expect(migrated.linuxProgress).toBeUndefined();
     expect((migrated.stats as Record<string, number>).commandsExecuted).toBe(7);
     expect((migrated.stats as Record<string, number>).dockerUsed).toBe(0);
   });
@@ -238,7 +239,7 @@ describe("migrateTerminalState", () => {
 
   it("leaves an already-current state alone", () => {
     const current = { unlockedAchievements: ["vim-user"] };
-    expect(migrateTerminalState(current, 1)).toBe(current);
+    expect(migrateTerminalState(current, 2)).toBe(current);
   });
 
   it("handles a missing persisted state", () => {

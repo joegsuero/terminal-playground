@@ -170,9 +170,8 @@ export interface AchievementContext {
   stats: Stats;
   /** Distinct directories the user has visited. */
   visitedDirectories: number;
-  /** Linux lessons completed, and how many exist. */
-  lessonsCompleted: number;
-  lessonsTotal: number;
+  /** Environments with every lesson completed. */
+  finished: readonly string[];
 }
 
 const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
@@ -185,7 +184,7 @@ const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
   "vim-user": (c) => c.stats.vimUsed >= 1,
   "help-seeker": (c) => c.stats.helpUsed >= 1,
   "clear-freak": (c) => c.stats.clearUsed >= 10,
-  "linux-zen": (c) => c.lessonsTotal > 0 && c.lessonsCompleted >= c.lessonsTotal,
+  "linux-zen": (c) => c.finished.includes("linux"),
 };
 
 /**

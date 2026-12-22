@@ -20,6 +20,8 @@ import { commandMatches } from "@/lib/lessonCheck";
 import { useTerminalStore } from "@/store/terminalStore";
 import type { ReadyEnvironmentId } from "@/lib/environments";
 
+const NONE: string[] = [];
+
 /** How long a validated step stays green before the next one shows. */
 export const ADVANCE_DELAY_MS = 1100;
 
@@ -64,12 +66,9 @@ export const useLessonRunner = (
   const cursor = useTerminalStore((s) => s.lessonCursor[env]);
   const setCursor = useTerminalStore((s) => s.setLessonCursor);
   const lastRun = useTerminalStore((s) => s.lastRun);
-  const completedIds = useTerminalStore((s) =>
-    env === "linux" ? s.linuxProgress : s.dockerProgress
-  );
-  const completeLesson = useTerminalStore((s) =>
-    env === "linux" ? s.completeLinuxLesson : s.completeDockerLesson
-  );
+  const completedIds = useTerminalStore((s) => s.progress[env]) ?? NONE;
+  const complete = useTerminalStore((s) => s.completeLesson);
+  const completeLesson = useCallback((id: string) => complete(env, id), [complete, env]);
 
   const lessonIndex = Math.min(cursor?.lesson ?? 0, lessons.length - 1);
   const lesson = lessons[lessonIndex];

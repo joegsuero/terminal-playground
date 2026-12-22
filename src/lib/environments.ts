@@ -1,8 +1,8 @@
 /**
  * The registry of practice environments (Linux, Docker, and the CLIs that are
  * coming next). Everything the UI needs to show an environment as a tab, colour
- * it and describe it lives here, so adding Git or Kubernetes later is one entry
- * plus its engine, not a change to every layout component.
+ * it and describe it lives here, so a new one is an entry here, its lessons
+ * in `data/lessons.ts` and its terminal in `components/Terminal/terminals.ts`.
  *
  * Framework-agnostic on purpose: no React. The mapping from an environment id to
  * its terminal component lives in the UI layer.
@@ -10,7 +10,7 @@
 
 export type EnvironmentId = "linux" | "docker" | "git" | "kubernetes";
 
-/** Environments that have an engine today. Mirrors `TrainingMode`. */
+/** Environments that have an engine today. */
 export type ReadyEnvironmentId = "linux" | "docker";
 
 export interface EnvironmentAccent {

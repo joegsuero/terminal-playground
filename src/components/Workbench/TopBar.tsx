@@ -8,14 +8,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ENVIRONMENTS, ENVIRONMENTS_BY_ID, ReadyEnvironmentId } from "@/lib/environments";
+import { ENVIRONMENTS, ENVIRONMENTS_BY_ID, EnvironmentId, isReady, ReadyEnvironmentId } from "@/lib/environments";
 import { useTerminalStore } from "@/store/terminalStore";
 import { AboutDialog } from "./AboutDialog";
 import { TerminalSettings } from "./TerminalSettings";
 import { ResetDialog } from "./ResetDialog";
 import { cn } from "@/lib/utils";
-import { lessons as linuxLessons } from "@/data/linuxLessons";
-import { dockerLessons } from "@/data/dockerLessons";
+import { LESSONS } from "@/data/lessons";
 
 interface TopBarProps {
   env: ReadyEnvironmentId;
@@ -36,12 +35,8 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
   const { resolvedTheme, setTheme } = useTheme();
   const mode = resolvedTheme === "light" ? "light" : "dark";
   const streak = useTerminalStore((s) => s.streak);
-  const linuxDone = useTerminalStore((s) => s.linuxProgress.length);
-  const dockerDone = useTerminalStore((s) => s.dockerProgress.length);
-  const progress: Record<string, string> = {
-    linux: `${linuxDone}/${linuxLessons.length}`,
-    docker: `${dockerDone}/${dockerLessons.length}`,
-  };
+  const done = useTerminalStore((s) => s.progress);
+  const progress = (id: EnvironmentId) => (isReady(id) ? `${done[id]?.length ?? 0}/${LESSONS[id].length}` : "");
 
   return (
     <header className="h-12 shrink-0 flex items-center gap-2 sm:gap-4 pl-3 pr-2 sm:pl-4 border-b bg-card">
@@ -140,7 +135,7 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
                   <span className="block text-xs text-muted-foreground truncate">{e.tagline}</span>
                 </span>
                 <span className="font-mono text-[11px] text-faint">
-                  {soon ? "soon" : e.id === env ? <Check className="h-4 w-4 text-primary" /> : progress[e.id]}
+                  {soon ? "soon" : e.id === env ? <Check className="h-4 w-4 text-primary" /> : progress(e.id)}
                 </span>
               </DropdownMenuItem>
             );

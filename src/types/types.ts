@@ -2,8 +2,6 @@
 import type { Changes } from "@/lib/fsChanges";
 import type { ProcessIO, Running } from "@/lib/process";
 
-export type TrainingMode = "linux" | "docker";
-
 export interface DockerContainer {
   id: string;
   name: string;
