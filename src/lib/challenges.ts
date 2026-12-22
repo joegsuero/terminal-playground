@@ -44,13 +44,13 @@ export const DAILY_CHALLENGES: Challenge[] = [
   {
     id: "challenge-3",
     title: "Pattern Hunter",
-    description: 'Find every line containing "error" in a log file',
+    description: 'Make a log file, then find every line in it that contains "error"',
     difficulty: "medium",
-    commands: ['grep "error" logfile.txt'],
+    commands: ['echo -e "start ok\\nerror: disk full\\nstop ok" > logfile.txt', 'grep "error" logfile.txt'],
     hints: [
       "grep searches for patterns in files",
       'The format is: grep "pattern" file',
-      "Create a test log file first",
+      "Make the log first: echo -e turns \\n into line breaks",
     ],
   },
   {

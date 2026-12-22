@@ -31,6 +31,7 @@ import { man } from "./man";
 import { which } from "./which";
 import { file } from "./file";
 import { tar } from "./tar";
+import { gunzip, gzip, unzip, zip } from "./compress";
 import { sort } from "./sort";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
@@ -88,6 +89,10 @@ export const commands: Record<string, Command> = {
   which: which,
   file: file,
   tar: tar,
+  gzip: gzip,
+  gunzip: gunzip,
+  zip: zip,
+  unzip: unzip,
   sort: sort,
   ping: ping,
   traceroute: traceroute,

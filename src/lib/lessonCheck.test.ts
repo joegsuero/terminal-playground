@@ -66,18 +66,15 @@ describe("lesson data", () => {
     }
   });
 
-  // Run in order on a fresh shell, every Linux step must work as written: a
-  // step whose command errors cannot be validated, and the learner gets stuck.
-  // (Several Docker lessons still use commands the engine does not implement,
-  // such as `docker inspect` and `docker volume create`, so Docker is not held
-  // to this yet.)
+  // Run in order on a fresh shell, every Linux step must work as written. What
+  // each step prints, and whether it can be typed at all, is in lessons.test.ts.
   it("every linux lesson runs start to finish without errors", () => {
     const sh = new ShellSession(new VirtualFileSystem());
     for (const lesson of linuxLessons) {
       for (const cmd of lesson.commands) {
         const errors = sh
           .execute(cmd)
-          .lines.filter((l) => l.type === "error")
+          .lines.filter((l) => l.type === "error" && !l.info)
           .map((l) => l.content);
         expect(errors, `${lesson.title}: ${cmd}`).toEqual([]);
       }

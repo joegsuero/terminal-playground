@@ -430,7 +430,7 @@ export class ReadlineShell {
 
     this.opts.onCommand?.(
       line,
-      !res.lines.some((l) => l.type === "error"),
+      !res.lines.some((l) => l.type === "error" && !l.info),
       this.session.currentPath
     );
 

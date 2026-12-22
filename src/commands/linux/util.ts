@@ -1,0 +1,114 @@
+/** Small helpers shared by the Linux command modules. */
+import type { TerminalLine, TerminalSegment } from "@/types/types";
+import type { FileSystemItem } from "@/lib/vfs";
+import { generateId } from "@/lib/terminalUtils";
+
+const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
+  id: generateId(),
+  type,
+  content,
+  timestamp: new Date(),
+});
+
+/** A line of standard output. `segments` is how it looks on screen; pipes get `content`. */
+export const out = (content: string, segments?: TerminalSegment[]): TerminalLine => ({
+  ...line("output", content),
+  ...(segments ? { segments } : {}),
+});
+
+/** A line of standard error. */
+export const err = (content: string): TerminalLine => line("error", content);
+
+/** Printed to stderr without being a failure: progress, warnings. */
+export const info = (content: string): TerminalLine => ({ ...line("error", content), info: true });
+
+/** An aside from the simulator, dimmed so it is not mistaken for program output. */
+export const note = (text: string): TerminalLine => out(text, [{ text, color: "note" }]);
+
+export interface ParsedFlags {
+  has: (...names: string[]) => boolean;
+  /** The last value given for any of the names. */
+  get: (...names: string[]) => string | undefined;
+  /** Every value given for any of the names. */
+  all: (...names: string[]) => string[];
+  operands: string[];
+  /** The first flag that is neither in `bool` nor in `value`, if any. */
+  unknown?: string;
+}
+
+export interface FlagSpec {
+  /** Short letters without a value, e.g. "lah". Leave out to accept any letter. */
+  bool?: string;
+  /** Short letters that take a value, e.g. "n" for `-n 5` and `-n5`. */
+  value?: string;
+  /** Long flags without a value, e.g. ["recursive"]. */
+  long?: string[];
+  /** Long flags that take a value: `--name=x` or `--name x`. */
+  longValue?: string[];
+}
+
+/** getopt-style parsing: `-la`, `-n 5`, `-n5`, `--long`, `--long=value`, `--`. */
+export const parseFlags = (args: string[], spec: FlagSpec = {}): ParsedFlags => {
+  const seen: [string, string | true][] = [];
+  const operands: string[] = [];
+  let unknown: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      operands.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith("--")) {
+      const [name, value] = a.slice(2).split(/=(.*)/s);
+      if (spec.longValue?.includes(name)) seen.push([name, value ?? args[++i] ?? ""]);
+      else {
+        if (spec.long && !spec.long.includes(name)) unknown ??= a;
+        seen.push([name, value ?? true]);
+      }
+    } else if (a.startsWith("-") && a.length > 1) {
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j];
+        if (spec.value?.includes(c)) {
+          seen.push([c, a.slice(j + 1) || (args[++i] ?? "")]);
+          break;
+        }
+        if (spec.bool !== undefined && !spec.bool.includes(c)) unknown ??= c;
+        seen.push([c, true]);
+      }
+    } else {
+      operands.push(a);
+    }
+  }
+  const values = (names: string[]) => seen.filter(([n, v]) => names.includes(n) && v !== true).map(([, v]) => v as string);
+  return {
+    has: (...names) => seen.some(([n]) => names.includes(n)),
+    get: (...names) => values(names).pop(),
+    all: (...names) => values(names),
+    operands,
+    unknown,
+  };
+};
+
+/** What coreutils print for a flag they do not know. */
+export const badFlag = (cmd: string, flag: string): TerminalLine =>
+  err(
+    `${cmd}: ${flag.startsWith("--") ? `unrecognized option '${flag}'` : `invalid option -- '${flag}'`}\nTry '${cmd} --help' for more information.`
+  );
+
+/** The part of the session most commands use. */
+export interface CommandFs {
+  currentPath: string;
+  envVars: Record<string, string>;
+  resolvePath(path: string): string;
+  isDirectory(path: string): boolean;
+  pathExists(path: string): boolean;
+  getFile(path: string): FileSystemItem | null;
+  getDirectory(path: string): FileSystemItem[];
+  createDirectory(path: string, parents?: boolean): boolean;
+  createFile(path: string, content?: string): boolean;
+  removeItem(path: string, recursive?: boolean): boolean;
+  setPermissions(path: string, permissions: string): boolean;
+}
+
+export const joinPath = (dir: string, name: string) => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
+export const baseName = (path: string) => path.replace(/\/+$/, "").split("/").pop() || "/";

@@ -50,6 +50,8 @@ export interface TerminalLine {
   type: "command" | "output" | "error";
   content: string;
   segments?: TerminalSegment[];
+  /** On an "error" line: goes to stderr but is not a failure (wget's progress). */
+  info?: boolean;
   timestamp: Date;
 }
 
