@@ -3,7 +3,8 @@ import type { DockerEngine } from "@/lib/DockerEngine";
 import { optionsIn } from "@/lib/complete";
 import { SUBCOMMANDS } from ".";
 import { COMPOSE_COMMANDS } from "./compose";
-import { describe, GROUPS, optionsOf, subcommandsOf, usageOf } from "./usage";
+import { COMPOSE_HELP } from "./composeUsage";
+import { GROUPS, optionsOf, subcommandsOf, usageOf } from "./usage";
 import { refString } from "./util";
 
 /** What the options with a value take, when it is something the daemon has. */
@@ -27,6 +28,17 @@ const NAMES: [word: RegExp, names: (engine: DockerEngine) => string[]][] = [
   [/\bCONTEXT\b/, () => ["default"]],
 ];
 
+/** After `docker compose`, which has options of its own before the command. */
+const completeCompose = (engine: DockerEngine, words: string[], word: string): string[] | null => {
+  const at = words.findIndex((w, i) => COMPOSE_COMMANDS.includes(w) && !/^(-[fp]|--(file|project-name|profile|env-file|project-directory))$/.test(words[i - 1] ?? ""));
+  if (at < 0) return word.startsWith("-") ? optionsIn(COMPOSE_HELP.slice(0, COMPOSE_HELP.indexOf("Commands:"))) : /^(-f|--file|--env-file)$/.test(words[words.length - 1] ?? "") ? null : COMPOSE_COMMANDS;
+  const { bool = [], value = [] } = optionsOf(`compose ${words[at]}`);
+  if (word.startsWith("-")) return [...bool, ...value, "--help"];
+  const given = words.slice(at + 1).filter((w, i, all) => !w.startsWith("-") && !value.includes(all[i - 1]));
+  if (["exec", "run"].includes(words[at]) && given.length > 0) return null;
+  return [...new Set(engine.containers.map((c) => c.labels?.["com.docker.compose.service"]).filter(Boolean) as string[])].filter((n) => !given.includes(n));
+};
+
 /**
  * What can follow the words typed so far, or null when it is a file name.
  * @param words what comes after "docker", without the word under the cursor.
@@ -37,11 +49,7 @@ export const completeDocker = (engine: DockerEngine, words: string[], word = "")
   if (sub === undefined) return SUBCOMMANDS;
   const isGroup = Object.hasOwn(GROUPS, sub);
   if (isGroup && action === undefined) return word.startsWith("-") ? ["--help"] : subcommandsOf(sub);
-  if (sub === "compose") {
-    if (word.startsWith("-")) return [...optionsIn(describe(`compose ${action ?? ""}`)), "--help"];
-    const given = words.slice(1).filter((w) => !w.startsWith("-"));
-    return given.length === 0 ? COMPOSE_COMMANDS : [...new Set(engine.containers.map((c) => c.labels?.["com.docker.compose.service"]).filter(Boolean) as string[])];
-  }
+  if (sub === "compose") return completeCompose(engine, words.slice(1), word);
   const command = isGroup ? `${sub} ${action}` : sub;
   const options = optionsOf(command);
   const after = words.slice(isGroup ? 2 : 1);

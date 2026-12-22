@@ -3,6 +3,7 @@
  * also where a command's options are read from: `optionsOf` says which ones take
  * a value, and Tab offers them.
  */
+import { COMPOSE_USAGE } from "./composeUsage";
 import type { OptionSpec } from "./util";
 
 export interface Usage {
@@ -405,6 +406,7 @@ ${FORMAT}
   "buildx use": line("buildx use [OPTIONS] NAME", "Set the current builder instance", { options: "      --default   Set builder as default for current context\n      --global    Builder persists context changes" }),
   "buildx version": line("buildx version", "Show buildx version information"),
 
+  ...COMPOSE_USAGE,
   "context inspect": line("context inspect [OPTIONS] [CONTEXT] [CONTEXT...]", "Display detailed information on one or more contexts", { options: INSPECT_FORMAT }),
   "context ls": line("context ls [OPTIONS]", "List contexts", { aliases: "docker context ls, docker context list", options: `${FORMAT}\n  -q, --quiet           Only show context names` }),
   "context show": line("context show", "Print the name of the current context"),

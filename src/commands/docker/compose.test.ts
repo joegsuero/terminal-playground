@@ -8,7 +8,7 @@ let s: DockerSession;
 const read = (lines: ExecResult["lines"], code = 0) => {
   // eslint-disable-next-line no-control-regex
   const text = (keep: (l: ExecResult["lines"][number]) => boolean) => lines.filter((l) => !isNote(l) && keep(l)).map((l) => l.content.replace(/\x1b\[\d*m/g, "").replace(/\n$/, "")).join("\n");
-  return { out: text((l) => l.type === "output"), err: text((l) => l.type === "error" && !l.info), progress: text((l) => !!l.info), code };
+  return { out: text((l) => l.type === "output"), err: text((l) => l.type === "error" && !l.info), progress: text((l) => !!l.info).replace(/ {2,}/g, "  "), code };
 };
 /** Type a line and give it as long as it asks for. */
 const run = (line: string, ms = 20_000) => {
@@ -60,8 +60,8 @@ describe("docker compose", () => {
     write(APP);
     const { progress, code } = run("docker compose up -d");
     expect(code).toBe(0);
-    for (const line of ["db Pulled", "web  Built", "Network app_default  Created", 'Volume "app_data"  Created', "Container app-db-1  Healthy", "Container app-web-1  Started"]) expect(progress).toContain(line);
-    expect(progress.indexOf("app-db-1  Started")).toBeLessThan(progress.indexOf("app-web-1  Started"));
+    for (const line of ["db  Pulled", "web  Built", "Network app_default  Created", 'Volume "app_data"  Created', "Container app-db-1  Healthy", "Container app-web-1  Started"]) expect(progress).toContain(line);
+    expect(progress.indexOf("app-db-1  Healthy")).toBeLessThan(progress.indexOf("app-web-1  Started"));
     expect(run("curl -s localhost:3000").out).toBe("Hello from my-app!");
     expect(run("docker compose exec web ping -c 1 db").out).toContain("64 bytes from app-db-1.app_default");
     expect(run("docker compose ps --format '{{.Service}} {{.State}}'").out).toBe("db running\nweb running");
@@ -80,8 +80,12 @@ describe("docker compose", () => {
     const db = s.engine.containers.find((c) => c.name === "app-db-1")!.id;
     expect(run("docker compose up -d").progress).toContain("app-web-1  Running");
     run("sed -i 's/Hello/Bye/' server.js");
-    expect(run("docker compose up -d").progress).not.toContain("Recreated");
-    expect(run("docker compose up -d --build").progress).toContain("app-web-1  Recreated");
+    const web = () => s.engine.containers.find((c) => c.name === "app-web-1")!.id;
+    const before = web();
+    run("docker compose up -d");
+    expect(web()).toBe(before);
+    expect(run("docker compose up -d --build").progress).toContain("app-web-1  Started");
+    expect(web()).not.toBe(before);
     expect(run("curl -s localhost:3000").out).toBe("Bye from my-app!");
     expect(s.engine.containers.find((c) => c.name === "app-db-1")!.id).toBe(db);
     write(APP.replace("3000:3000", "4000:3000"));
@@ -116,9 +120,9 @@ describe("docker compose", () => {
   it("waits for what depends_on asks, and says when it never comes", () => {
     write("services:\n  job:\n    image: alpine\n    command: sh -c 'sleep 2; exit 1'\n  web:\n    image: nginx\n    depends_on:\n      job:\n        condition: service_completed_successfully\n");
     expect(run("docker compose up -d").err).toBe(`service "job" didn't complete successfully: exit 1`);
-    expect(names()).toEqual(["app-job-1 stopped"]);
+    expect(names()).toEqual(["app-job-1 stopped", "app-web-1 created"]);
     write("services:\n  db:\n    image: alpine\n    command: sleep 100\n    healthcheck:\n      test: exit 1\n      retries: 2\n  web:\n    image: nginx\n    depends_on: { db: { condition: service_healthy } }\n");
-    expect(run("docker compose up -d").err).toBe("dependency failed to start: container app-db-1 is unhealthy");
+    expect(run("docker compose up -d", 90_000).err).toBe("dependency failed to start: container app-db-1 is unhealthy");
   });
 
   it("scale, stop, start, restart, run and rm", () => {

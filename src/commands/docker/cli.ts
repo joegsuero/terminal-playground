@@ -18,7 +18,7 @@ const RUNNERS = new Set(["run", "exec", "create"]);
 
 /** `docker container run -d nginx` -> "container run" and what comes after. */
 const split = (args: string[]): { command: string; rest: string[] } => {
-  const n = Object.hasOwn(GROUPS, args[0]) && args[1] && !args[1].startsWith("-") ? 2 : 1;
+  const n = (Object.hasOwn(GROUPS, args[0]) || args[0] === "compose") && args[1] && !args[1].startsWith("-") ? 2 : 1;
   return { command: args.slice(0, n).join(" "), rest: args.slice(n) };
 };
 
@@ -26,7 +26,7 @@ const split = (args: string[]): { command: string; rest: string[] } => {
 const helpText = (args: string[]): string | null => {
   const [sub] = args;
   if (!sub) return HELP;
-  if (sub === "compose") return args.includes("--help") && !["exec", "run"].some((x) => args.includes(x)) ? COMPOSE_HELP : null;
+  if (sub === "compose" && args[1] === "--help") return COMPOSE_HELP;
   const { command, rest } = split(args);
   const at = rest.indexOf("--help");
   if (at < 0 || (RUNNERS.has(command.split(" ").pop()!) && rest.slice(0, at).some((w) => !w.startsWith("-")))) return null;
