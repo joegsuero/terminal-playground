@@ -8,6 +8,18 @@ describe("reading a node program", () => {
     expect(plan.port).toBeUndefined();
   });
 
+  it("adds numbers and joins text, and says when there is more to it", () => {
+    const prints = (code: string) => planNode(`console.log(${code})`, { HOSTNAME: "f00" });
+    expect(prints("1 + 1").prints).toEqual(["2"]);
+    expect(prints("2 * (3 + 4) / 7 - 0.5").prints).toEqual(["1.5"]);
+    expect(prints('"1" + 1').prints).toEqual(["11"]);
+    expect(prints("`${2 ** 3} on ${require('os').hostname()}`").prints).toEqual(["8 on f00"]);
+    expect(planNode("const a = 2;\nconst b = a * 3;\nconsole.log(a + b);", {}).prints).toEqual(["8"]);
+    expect(prints("[1, 2].map((x) => x * 2)")).toMatchObject({ prints: [], unclear: true });
+    expect(prints("nobody")).toMatchObject({ prints: [], unclear: true });
+    expect(planPython("import socket\nprint(7 % 4, socket.gethostname())", { HOSTNAME: "f00" }).prints).toEqual(["3 f00"]);
+  });
+
   it("finds the port, from the environment or its default", () => {
     const source = 'const PORT = process.env.PORT || 3000;\nrequire("http").createServer((q, r) => r.end("ok " + PORT)).listen(PORT, () => {\n  console.log(`on ${PORT}`);\n});';
     expect(planNode(source, {})).toMatchObject({ port: 3000, ready: ["on 3000"], routes: [{ path: "*", body: "ok 3000" }] });
