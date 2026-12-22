@@ -3,13 +3,42 @@
  * Both the Linux ShellSession and the DockerSession implement ReplSession, so
  * the terminal emulator, line editor and multiplexer are backend-agnostic.
  */
-import { CommandStream, TerminalLine } from "@/types/types";
+import { TerminalLine } from "@/types/types";
 
 export interface EditorRequest {
   editor: "vim" | "nano";
   path: string;
   content: string;
   existed: boolean;
+}
+
+/** A question for the user: the prompt to show, and whether to hide the answer. */
+export interface Question {
+  prompt: string;
+  secret?: boolean;
+}
+
+/** Where a running command stands after a step. */
+export interface LiveStep {
+  lines: TerminalLine[];
+  /** Milliseconds until the next step; null when finished or waiting for the user. */
+  next: number | null;
+  /** It waits for a line: pass it to `tick`, or null for Ctrl+D. */
+  ask?: Question;
+  /** It waits for the editor to close; then call `tick`. */
+  editor?: EditorRequest;
+  exit?: boolean;
+  /** Nothing left to run. `code` is the exit status. */
+  done?: boolean;
+  code?: number;
+}
+
+/** A command line that is still running. */
+export interface LiveRun {
+  delay: number;
+  tick(answer?: string | null): LiveStep;
+  /** Ctrl+C: stops everything and returns the last lines to print. */
+  interrupt(): TerminalLine[];
 }
 
 export interface ExecResult {
@@ -19,8 +48,14 @@ export interface ExecResult {
   editor?: EditorRequest;
   /** When the input was rewritten (e.g. history expansion), the echoed line. */
   echo?: string;
-  /** The command keeps printing (ping, tail -f) until it ends or Ctrl+C. */
-  stream?: CommandStream;
+  /** The line is not finished: it waits, keeps printing, asks or edits. */
+  stream?: LiveRun;
+  /** The line stopped to ask before doing anything else. */
+  ask?: Question;
+  /** The input is incomplete (an open quote, a loop without `done`): ask for more. */
+  more?: boolean;
+  /** Exit status, when the line finished. */
+  code?: number;
 }
 
 export interface CompletionResult {
@@ -41,6 +76,8 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
+  /** Forget a half-typed command (Ctrl+C at the "> " prompt). */
+  cancel?(): void;
   /** Tab-completion candidates for the text before the cursor. */
   complete(before: string): CompletionResult;
   /** Short text for the tmux status bar (cwd, container counts, ...). */

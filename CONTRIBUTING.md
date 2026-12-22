@@ -31,8 +31,10 @@ update a dependency, and do not add a `package-lock.json`.
 ```
 src/
 ├── lib/          Framework-agnostic engine. No React in here.
-│   ├── shell.ts          Tokenizer, parser, brace expansion
-│   ├── ShellSession.ts   Linux session: cwd, env, aliases, pipeline execution
+│   ├── syntax.ts         The bash grammar: source text to a tree
+│   ├── interpreter.ts    Runs the tree: expansions, pipes, control flow, scripts
+│   ├── builtins.ts       Commands that change the shell itself: export, read, test...
+│   ├── ShellSession.ts   Linux session: cwd, variables, aliases, history
 │   ├── DockerSession.ts  Docker session: host prompt or a shell inside a container
 │   ├── DockerEngine.ts   Simulated daemon state: containers, images, volumes, networks
 │   ├── vfs.ts            The virtual file system
@@ -61,14 +63,15 @@ Every command is a module exporting an object that satisfies the `Command`
 interface from `src/types/types.ts`:
 
 ```ts
-import { Command, TerminalLine } from "@/types/types";
+import { Command } from "@/types/types";
+import { err, lines } from "./util";
 
 export const myCommand: Command = {
   name: "mycmd",
   description: "One line, shown by help",
   execute: (args, fs, history, stdin) => {
-    // Return TerminalLine[]; use type "error" for anything that goes to stderr.
-    return [{ id: crypto.randomUUID(), type: "output", content: "hi", timestamp: new Date() }];
+    // Return TerminalLine[]; `err` lines go to stderr.
+    return args.length > 0 ? lines(args) : [err("mycmd: missing operand")];
   },
 };
 ```
@@ -78,7 +81,8 @@ the same idea with an `(args, engine)` signature; see `src/commands/docker/`.
 
 A command that keeps printing until Ctrl+C (like `ping` or `tail -f`) also
 implements `follow`, which returns a `CommandStream`. See
-[Live output](docs/ARCHITECTURE.md#live-output).
+[Live output](docs/ARCHITECTURE.md#live-output). One that runs other commands or
+asks questions implements `run`; `xargs.ts` is a short example.
 
 Guidelines:
 
@@ -89,7 +93,8 @@ Guidelines:
 - **Consume `stdin`** when the command can sensibly appear on the right-hand side
   of a pipe.
 - **Match real output formats** where it is cheap to do so. People compare what
-  they see here against a real shell.
+  they see here against a real shell. `src/lib/__fixtures__/bash-cases.json` is
+  the place for behaviour you have checked in a real bash.
 
 ## Tests
 

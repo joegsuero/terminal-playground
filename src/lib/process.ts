@@ -1,3 +1,39 @@
+/**
+ * What a running command is made of: where it reads and writes, and how it
+ * waits. Commands run as generators so that anything that takes time or asks a
+ * question (sleep, ping, tail -f, read) can pause; the prompt resumes them.
+ */
+import type { TerminalLine } from "@/types/types";
+import type { Interpreter } from "./interpreter";
+import type { EditorRequest } from "./repl";
+import { generateId } from "./terminalUtils";
+
+/** Why a command stopped for a moment. */
+export type Pause =
+  /** Continue after this many milliseconds. */
+  | { wait: number }
+  /** Continue with a line the user types; null when they press Ctrl+D. */
+  | { ask: { prompt: string; secret?: boolean } }
+  /** Continue when the editor closes. */
+  | { edit: EditorRequest };
+
+export type Running<T = number> = Generator<Pause, T, string | null | undefined>;
+
+/** Ctrl+C, thrown into whatever is running. */
+export class Interrupt {}
+/** `exit`, or `set -e` giving up. */
+export class Exit {
+  constructor(readonly code: number) {}
+}
+export class Return {
+  constructor(readonly code: number) {}
+}
+export class LoopControl {
+  constructor(
+    readonly kind: "break" | "continue",
+    public levels: number
+  ) {}
+}
 /** An error that ends the current command line with a message. */
 export class ShellError extends Error {
   constructor(
@@ -6,4 +42,111 @@ export class ShellError extends Error {
   ) {
     super(message);
   }
+}
+
+// ---- Output -------------------------------------------------------------------
+
+export interface Sink {
+  write(line: TerminalLine): void;
+}
+
+/** The exact characters a line stands for. */
+export const textOf = (line: TerminalLine) => (line.raw ? line.content : line.content + "\n");
+
+/** Simulator asides are for the person watching: they never enter a pipe or a file. */
+export const isNote = (line: TerminalLine) => line.segments?.[0]?.color === "note";
+
+export const nowhere: Sink = { write: () => {} };
+
+/** Collects text, for pipes and $(...). */
+export class Capture implements Sink {
+  text = "";
+  constructor(private screen: Sink) {}
+  write(line: TerminalLine) {
+    if (isNote(line)) this.screen.write(line);
+    else this.text += textOf(line);
+  }
+}
+
+/** The pane. Keeps the lines as they come until `flush`. */
+export class Screen implements Sink {
+  private lines: TerminalLine[] = [];
+  /** Standard error. What is sent there on purpose (echo >&2) is not a failure. */
+  readonly stderr: Sink = {
+    write: (line) => this.write(line.type === "error" || isNote(line) ? line : { ...line, type: "error", info: true }),
+  };
+  write(line: TerminalLine) {
+    this.lines.push(line);
+  }
+  /**
+   * What was written since the last call, one entry per write, without the
+   * final line break. Text that did not end its line (echo -n) is joined to
+   * what follows; if nothing does, the entry is marked `partial`.
+   */
+  flush(): TerminalLine[] {
+    const done: TerminalLine[] = [];
+    let open: TerminalLine | null = null;
+    for (const line of this.lines) {
+      if (line.raw && line.content === "") continue;
+      const ended = !line.raw || line.content.endsWith("\n");
+      const content = line.raw && ended ? line.content.slice(0, -1) : line.content;
+      const next: TerminalLine = { ...line, content, raw: undefined };
+      if (open) {
+        const before = open.segments ?? [{ text: open.content }];
+        const after = next.segments ?? [{ text: next.content }];
+        const plain = !open.segments && !next.segments;
+        open = { ...open, content: open.content + next.content, segments: plain ? undefined : [...before, ...after] };
+      } else open = next;
+      if (ended) {
+        done.push(open);
+        open = null;
+      }
+    }
+    if (open) done.push({ ...open, partial: true });
+    this.lines = [];
+    return done;
+  }
+}
+
+/** Text exactly as given, with no line break added. */
+export const rawText = (content: string, type: TerminalLine["type"] = "output"): TerminalLine => ({
+  id: generateId(),
+  type,
+  content,
+  raw: true,
+  timestamp: new Date(),
+});
+
+// ---- Input ----------------------------------------------------------------------
+
+/** Text on its way into a command. `read` takes a line; everything else, the rest. */
+export class Input {
+  private at = 0;
+  constructor(private text: string) {}
+  rest(): string {
+    return this.text.slice(this.at);
+  }
+  /** The next line without its break, or null at the end. */
+  line(): string | null {
+    if (this.at >= this.text.length) return null;
+    const end = this.text.indexOf("\n", this.at);
+    const line = this.text.slice(this.at, end === -1 ? undefined : end);
+    this.at = end === -1 ? this.text.length : end + 1;
+    return line;
+  }
+}
+
+/** Standard input, output and error of one command. `in` is null at the keyboard. */
+export interface IO {
+  in: Input | null;
+  out: Sink;
+  err: Sink;
+}
+
+/** What a command with `run` gets. */
+export interface ProcessIO extends IO {
+  /** Send lines where they belong: errors to stderr, the rest to stdout. */
+  write(lines: TerminalLine[]): void;
+  /** To run other commands: `yield* io.interpreter.call(argv, io)`. */
+  interpreter: Interpreter;
 }

@@ -1,4 +1,7 @@
 import { Command, TerminalLine } from "@/types/types";
+import type { ProcessIO, Running } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
+import { err } from "./util";
 
 const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
   id: Date.now().toString() + Math.random().toString(36).slice(2),
@@ -76,14 +79,30 @@ export const diff: Command = {
   },
 };
 
-export const sleep: Command = {
-  name: "sleep",
-  description: "Delay (no-op in the playground)",
-  execute: () => [],
+/** 5, 0.5, 2m, 1h: how `sleep` and `timeout` write a duration. */
+export const seconds = (text: string): number | null => {
+  const m = text.match(/^(\d+\.?\d*|\.\d+)([smhd]?)$/);
+  return m && Number(m[1]) * { "": 1, s: 1, m: 60, h: 3600, d: 86400 }[m[2] as "" | "s" | "m" | "h" | "d"];
 };
 
-export const exitCmd: Command = {
-  name: "exit",
-  description: "Close the current shell/pane",
+export const sleep: Command = {
+  name: "sleep",
+  description: "Wait for some seconds",
   execute: () => [],
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    if (args.length === 0) {
+      io.write([err("sleep: missing operand\nTry 'sleep --help' for more information.")]);
+      return 1;
+    }
+    let total = 0;
+    for (const a of args) {
+      const n = seconds(a);
+      if (n === null) {
+        io.write([err(`sleep: invalid time interval '${a}'\nTry 'sleep --help' for more information.`)]);
+        return 1;
+      }
+      total += n;
+    }
+    if (session.interactive) yield { wait: total * 1000 };
+  },
 };

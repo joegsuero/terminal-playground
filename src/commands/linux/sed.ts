@@ -1,4 +1,5 @@
 import { Command, TerminalLine } from "@/types/types";
+import { linesOf } from "./util";
 
 const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
   id: Date.now().toString() + Math.random().toString(36).slice(2),
@@ -77,8 +78,7 @@ export const sed: Command = {
       input = stdin;
     }
 
-    const result = input
-      .split("\n")
+    const result = linesOf(input)
       .map((l) => l.replace(regex, replacement))
       .join("\n");
 

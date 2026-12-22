@@ -1,104 +1,41 @@
 import { Command } from "@/types/types";
+import { err, lines } from "./util";
+
+const quoted = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 
 export const alias: Command = {
   name: "alias",
-  description: "Create command aliases",
-  execute: (args, fs) => {
-    if (args.length === 0) {
-      // Show all aliases
-      const aliases = fs.aliases || {};
-      const aliasList = Object.entries(aliases).map(([key, value]) => `alias ${key}='${value}'`);
-      
-      if (aliasList.length === 0) {
-        return [
-          {
-            id: Date.now().toString(),
-            type: "output",
-            content: "No aliases defined",
-            timestamp: new Date(),
-          },
-        ];
+  description: "Give a command a short name",
+  execute: (args, session) => {
+    const aliases: Record<string, string> = session.aliases;
+    const names = args.filter((a) => a !== "-p");
+    if (names.length === 0) return lines(Object.keys(aliases).sort().map((n) => `alias ${n}=${quoted(aliases[n])}`));
+    return names.flatMap((a) => {
+      const eq = a.indexOf("=");
+      const name = eq > 0 ? a.slice(0, eq) : a;
+      if (eq > 0) {
+        if (/[\s$`"'\\/&|;<>()]/.test(name)) return [err(`bash: alias: \`${name}': invalid alias name`)];
+        aliases[name] = a.slice(eq + 1);
+        return [];
       }
-      
-      return [
-        {
-          id: Date.now().toString(),
-          type: "output",
-          content: aliasList.join("\n"),
-          timestamp: new Date(),
-        },
-      ];
-    }
-
-    const arg = args.join(" ");
-    const parts = arg.split("=");
-    
-    if (parts.length < 2) {
-      return [
-        {
-          id: Date.now().toString(),
-          type: "error",
-          content: `alias: Invalid format. Usage: alias name='value'`,
-          timestamp: new Date(),
-        },
-      ];
-    }
-
-    const aliasName = parts[0];
-    const aliasValue = parts.slice(1).join("=").replace(/^'|'$/g, "");
-
-    if (!fs.aliases) {
-      fs.aliases = {};
-    }
-    fs.aliases[aliasName] = aliasValue;
-
-    return [
-      {
-        id: Date.now().toString(),
-        type: "output",
-        content: `alias ${aliasName}='${aliasValue}'`,
-        timestamp: new Date(),
-      },
-    ];
+      return Object.hasOwn(aliases, name) ? lines([`alias ${name}=${quoted(aliases[name])}`]) : [err(`bash: alias: ${name}: not found`)];
+    });
   },
 };
 
 export const unalias: Command = {
   name: "unalias",
-  description: "Remove command aliases",
-  execute: (args, fs) => {
-    if (args.length === 0) {
-      return [
-        {
-          id: Date.now().toString(),
-          type: "error",
-          content: "unalias: Usage: unalias name",
-          timestamp: new Date(),
-        },
-      ];
+  description: "Remove an alias",
+  execute: (args, session) => {
+    if (args.length === 0) return [err("unalias: usage: unalias [-a] name [name ...]")];
+    if (args[0] === "-a") {
+      session.aliases = {};
+      return [];
     }
-
-    const aliasName = args[0];
-
-    if (fs.aliases && fs.aliases[aliasName]) {
-      delete fs.aliases[aliasName];
-      return [
-        {
-          id: Date.now().toString(),
-          type: "output",
-          content: "",
-          timestamp: new Date(),
-        },
-      ];
-    }
-
-    return [
-      {
-        id: Date.now().toString(),
-        type: "error",
-        content: `unalias: ${aliasName}: not found`,
-        timestamp: new Date(),
-      },
-    ];
+    return args.flatMap((name) => {
+      if (!Object.hasOwn(session.aliases, name)) return [err(`bash: unalias: ${name}: not found`)];
+      delete session.aliases[name];
+      return [];
+    });
   },
 };

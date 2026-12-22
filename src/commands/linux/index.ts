@@ -5,15 +5,12 @@ import { ls } from "./ls";
 import { cd } from "./cd";
 import { mkdir } from "./mkdir";
 import { touch } from "./touch";
-import { cat } from "./cat";
 import { rm } from "./rm";
 import { cp } from "./cp";
 import { mv } from "./mv";
 import { find } from "./find";
 import { grep } from "./grep";
-import { head } from "./head";
 import { tail } from "./tail";
-import { wc } from "./wc";
 import { ps } from "./ps";
 import { top } from "./top";
 import { df } from "./df";
@@ -22,7 +19,6 @@ import { uname } from "./uname";
 import { whoami } from "./whoami";
 import { date } from "./date";
 import { uptime } from "./uptime";
-import { echo } from "./echo";
 import { chmod } from "./chmod";
 import { wget } from "./wget";
 import { curl } from "./curl";
@@ -32,27 +28,23 @@ import { which } from "./which";
 import { file } from "./file";
 import { tar } from "./tar";
 import { gunzip, gzip, unzip, zip } from "./compress";
-import { sort } from "./sort";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
-import { vim } from "./vim";
-import { nano } from "./nano";
-import { exportCmd, env, unset } from "./env";
+import { nano, vim } from "./editors";
+import { echo, printf, seq } from "./print";
+import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
+import { env, printenv } from "./env";
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
+import { bash, sh } from "./bash";
 import { du } from "./du";
 import { kill } from "./kill";
 import { sed } from "./sed";
-import { uniq } from "./uniq";
-import { cut } from "./cut";
-import { tr } from "./tr";
 import { jobList } from "./jobs";
-import { seq } from "./seq";
 import { tree } from "./tree";
-import { tee } from "./tee";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
-import { basename, dirname, stat, diff, sleep, exitCmd } from "./misc";
+import { basename, dirname, stat, diff, sleep } from "./misc";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
@@ -81,6 +73,7 @@ export const commands: Record<string, Command> = {
   date: date,
   uptime: uptime,
   echo: echo,
+  printf: printf,
   chmod: chmod,
   wget: wget,
   curl: curl,
@@ -97,12 +90,14 @@ export const commands: Record<string, Command> = {
   ping: ping,
   traceroute: traceroute,
   vim: vim,
+  vi: vim,
   nano: nano,
-  export: exportCmd,
   env: env,
-  unset: unset,
+  printenv: printenv,
   ssh: ssh,
   scp: scp,
+  bash: bash,
+  sh: sh,
   alias: alias,
   unalias: unalias,
   du: du,
@@ -115,6 +110,10 @@ export const commands: Record<string, Command> = {
   seq: seq,
   tree: tree,
   tee: tee,
+  tac: tac,
+  rev: rev,
+  nl: nl,
+  paste: paste,
   xargs: xargs,
   awk: awk,
   basename: basename,
@@ -122,5 +121,4 @@ export const commands: Record<string, Command> = {
   stat: stat,
   diff: diff,
   sleep: sleep,
-  exit: exitCmd,
 };

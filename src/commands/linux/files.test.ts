@@ -21,8 +21,9 @@ describe("ls", () => {
     expect(run("ls | wc -l").trim()).toBe("5");
     expect(run("ls | grep txt")).toBe("welcome.txt");
     expect(run("ls | head -2")).toBe("Documents\nDownloads");
+    // The shell creates list.txt before ls runs, so it lists itself too.
     run("ls > list.txt");
-    expect(run("grep -c . list.txt")).toBe("5");
+    expect(run("grep -c . list.txt")).toBe("6");
   });
 
   it("-l works on a file, and says so when one of several is missing", () => {

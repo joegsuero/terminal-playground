@@ -1,40 +1,37 @@
 import { describe, it, expect } from "vitest";
-import { tokenize, parseCommandLine, expandBraces } from "./shell";
+import { parseCommandLine, expandBraces } from "./shell";
 
 const words = (input: string) =>
   parseCommandLine(input).pipelines[0].stages.map((s) => s.words.map((w) => w.value));
 
-describe("tokenize", () => {
+describe("words", () => {
+  const first = (input: string) => parseCommandLine(input).pipelines[0].stages[0].words;
+
   it("splits on whitespace", () => {
-    expect(tokenize("ls -la /tmp").map((t) => t.value)).toEqual(["ls", "-la", "/tmp"]);
+    expect(first("ls -la   /tmp").map((w) => w.value)).toEqual(["ls", "-la", "/tmp"]);
   });
 
-  it("keeps single-quoted strings literal", () => {
-    const toks = tokenize("echo 'hello  world'");
-    expect(toks[1]).toMatchObject({ value: "hello  world", quoted: true, singleQuoted: true });
-  });
-
-  it("marks double-quoted strings as quoted but not single-quoted", () => {
-    const toks = tokenize('echo "hello world"');
-    expect(toks[1]).toMatchObject({ value: "hello world", quoted: true, singleQuoted: false });
+  it("keeps quoted strings together and says they were quoted", () => {
+    expect(first("echo 'hello  world'")[1]).toEqual({ value: "hello  world", quoted: true });
+    expect(first('echo "hello world"')[1]).toEqual({ value: "hello world", quoted: true });
+    expect(first("echo plain")[1]).toEqual({ value: "plain", quoted: false });
   });
 
   it("unescapes escaped quotes and dollars inside double quotes", () => {
-    expect(tokenize('echo "a \\"b\\" \\$c"')[1].value).toBe('a "b" $c');
+    expect(first('echo "a \\"b\\" \\$c"')[1].value).toBe('a "b" $c');
   });
 
   it("honors backslash escapes outside quotes", () => {
-    expect(tokenize("echo a\\ b")[1].value).toBe("a b");
-  });
-
-  it("prefers the longest operator match", () => {
-    expect(tokenize("cmd 2>&1").map((t) => t.value)).toEqual(["cmd", "2>&1"]);
-    expect(tokenize("a && b").map((t) => t.value)).toEqual(["a", "&&", "b"]);
-    expect(tokenize("a &>> f").map((t) => t.value)).toEqual(["a", "&>>", "f"]);
+    expect(first("echo a\\ b")[1].value).toBe("a b");
   });
 
   it("does not treat operators inside quotes as operators", () => {
-    expect(tokenize("echo 'a | b'").map((t) => t.value)).toEqual(["echo", "a | b"]);
+    expect(first("echo 'a | b'").map((w) => w.value)).toEqual(["echo", "a | b"]);
+  });
+
+  it("drops comments", () => {
+    expect(first("echo hi # there").map((w) => w.value)).toEqual(["echo", "hi"]);
+    expect(first("echo a#b").map((w) => w.value)).toEqual(["echo", "a#b"]);
   });
 });
 
@@ -78,6 +75,11 @@ describe("parseCommandLine", () => {
     expect(parseCommandLine("ls >").error).toMatch(/syntax error/);
   });
 
+  it("finds the commands inside loops and branches", () => {
+    const { pipelines } = parseCommandLine("for f in *; do cat $f | wc -l; done");
+    expect(pipelines.map((p) => p.stages.map((s) => s.words[0].value))).toEqual([["for"], ["cat", "wc"]]);
+  });
+
   it("returns no pipelines for an empty line", () => {
     expect(parseCommandLine("   ").pipelines).toEqual([]);
   });
@@ -115,5 +117,6 @@ describe("expandBraces", () => {
   it("leaves a non-expandable group untouched", () => {
     expect(expandBraces("${HOME}")).toEqual(["${HOME}"]);
     expect(expandBraces("{single}")).toEqual(["{single}"]);
+    expect(expandBraces("'{a,b}'")).toEqual(["'{a,b}'"]);
   });
 });

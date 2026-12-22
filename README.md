@@ -34,6 +34,9 @@ but every file, process and container is simulated in your browser.
   `find`, `tar`, `xargs`, `vim`, `nano`, …) with pipes, `&&` / `||` / `;`,
   redirects including `2>&1`, globs, brace expansion, `$(…)`, aliases,
   environment variables and history expansion (`!!`).
+- **Scripts.** Variables, `if`, `for`, `while`, `case`, functions, arrays,
+  `read` and here-documents, at the prompt or in a `script.sh` you write in
+  `nano` and run with `./script.sh`.
 - **Live output.** `ping` replies once a second and `tail -f` follows a file
   until you press `Ctrl+C`. Split the screen and watch one pane react to the
   other.
