@@ -21,7 +21,7 @@ import { Interpreter } from "./interpreter";
 import { isTerminal, readDevice } from "./devices";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
-import { Packages } from "./packages";
+import { PACKAGES, Packages } from "./packages";
 import { Services } from "./services";
 import { modeToNumber, modeToString } from "./mode";
 import { SIGNALS, Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
@@ -701,6 +701,14 @@ export class ShellSession implements ReplSession {
     const path = this.findProgram(name);
     const program = path && programIn(this.getFile(path)?.content);
     return program ? this.programCode(program) : undefined;
+  }
+
+  /** What Ubuntu says about a program that a package would bring. */
+  offerFor(name: string): string | undefined {
+    const { packages } = this.machine;
+    const from = packages && PACKAGES.filter((p) => p.programs.includes(name) && !p.special && !packages.isInstalled(p));
+    if (!from || from.length === 0) return undefined;
+    return `Command '${name}' not found, but can be installed with:\n${from.map((p) => `sudo apt install ${p.name}`).join("\n")}`;
   }
 
   /** What to say, besides "command not found", about a program that could be here. */

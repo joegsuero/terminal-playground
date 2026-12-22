@@ -4,56 +4,26 @@
  * adding it, is part of learning Docker.
  */
 import type { ContainerSession } from "@/lib/ContainerSession";
+import { findPackage, PACKAGES as ALL } from "@/lib/packages";
 import { BINARY, newFile } from "@/lib/vfs";
 import type { Command } from "@/types/types";
 import { err, info, lines, parseFlags } from "@/commands/linux/util";
 import type { Os } from "./catalog";
 
-/** Package -> the programs it brings. The first name is Debian's, the second Alpine's when it differs. */
-const PACKAGES: { deb: string; apk?: string; programs: string[] }[] = [
-  { deb: "curl", programs: ["curl"] },
-  { deb: "wget", programs: ["wget"] },
-  { deb: "iputils-ping", apk: "iputils", programs: ["ping"] },
-  { deb: "traceroute", programs: ["traceroute"] },
-  { deb: "openssh-client", programs: ["ssh", "scp"] },
-  { deb: "dnsutils", apk: "bind-tools", programs: ["nslookup"] },
-  { deb: "iproute2", programs: ["ss"] },
-  { deb: "net-tools", programs: ["netstat"] },
-  { deb: "vim", programs: ["vim", "vi"] },
-  { deb: "nano", programs: ["nano"] },
-  { deb: "less", programs: ["less"] },
-  { deb: "man-db", apk: "mandoc", programs: ["man"] },
-  { deb: "procps", programs: ["ps", "top", "free", "uptime", "pgrep", "pkill"] },
-  { deb: "sudo", programs: ["sudo"] },
-  { deb: "tree", programs: ["tree"] },
-  { deb: "file", programs: ["file"] },
-  { deb: "zip", programs: ["zip"] },
-  { deb: "unzip", programs: ["unzip"] },
-  { deb: "bash", programs: ["bash"] },
-  // These install, but there is nothing here to run them.
-  { deb: "git", programs: ["git"] },
-  { deb: "jq", programs: ["jq"] },
-  { deb: "make", programs: ["make"] },
-  { deb: "gcc", programs: ["gcc"] },
-  { deb: "g++", programs: ["g++"] },
-  { deb: "build-essential", apk: "build-base", programs: ["gcc", "g++", "make"] },
-  { deb: "python3", programs: ["python3"] },
-  { deb: "nodejs", programs: ["node"] },
-  { deb: "npm", programs: ["npm"] },
-  { deb: "python3-pip", apk: "py3-pip", programs: ["pip", "pip3"] },
-  { deb: "ca-certificates", programs: [] },
-  { deb: "gnupg", programs: ["gpg"] },
-  { deb: "tzdata", programs: [] },
-  { deb: "openssl", programs: ["openssl"] },
-];
+/** What an image may lack: a package, with the programs it and what it needs bring. */
+const PACKAGES: { deb: string; apk?: string; programs: string[] }[] = ALL.filter((p) => !p.special && (!p.essential || p.name === "bash")).map((p) => ({
+  deb: p.name,
+  apk: p.apk,
+  programs: [p, ...(p.depends ?? []).flatMap((d) => findPackage(d) ?? [])].filter((x) => !x.essential || x === p).flatMap((x) => x.programs),
+}));
 
 /** Programs of the shell that an image only has when something put them there. */
 export const OPTIONAL = new Set(PACKAGES.flatMap((p) => p.programs));
 /** The ones BusyBox brings, so Alpine has them from the start. */
-export const BUSYBOX = ["wget", "ping", "traceroute", "vi", "less", "ps", "top", "free", "uptime", "pgrep", "pkill", "unzip", "nslookup", "netstat"];
+export const BUSYBOX = ["wget", "ping", "traceroute", "vi", "less", "ps", "top", "free", "uptime", "pgrep", "pkill", "unzip", "nslookup", "netstat", "watch", "killall", "pstree", "crontab"];
 
 const packageOf = (program: string, os: Os): string | undefined => {
-  const p = PACKAGES.find((x) => x.programs.includes(program));
+  const p = PACKAGES.find((x) => ALL.find((y) => y.name === x.deb)!.programs.includes(program));
   return p && (os === "alpine" ? p.apk ?? p.deb : p.deb);
 };
 
