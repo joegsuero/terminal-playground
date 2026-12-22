@@ -66,7 +66,7 @@ const node = program("node", "Run JavaScript", function* (args, session, io) {
     io.write([err(`node:internal/modules/cjs/loader:1080\n  throw err;\n  ^\n\nError: Cannot find module '${missing}'\nRequire stack:\n- ${session.resolvePath(name ?? "[eval]")}\n  code: 'MODULE_NOT_FOUND'\n\nNode.js v${nodeVersion(session)}`)]);
     return 1;
   }
-  if (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "") io.write([note(NO_ENGINE("JavaScript"))]);
+  if (plan.unclear || (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "")) io.write([note(NO_ENGINE("JavaScript"))]);
   return yield* follow(plan, session, io, (port) => `Error: listen EADDRINUSE: address already in use :::${port}`);
 });
 
@@ -197,7 +197,7 @@ const python = program("python3", "Run Python", function* (args, session, io) {
     io.write([err(`Traceback (most recent call last):\n  File "${name ?? "<string>"}", line 1, in <module>\n    import ${missing}\nModuleNotFoundError: No module named '${missing}'`)]);
     return 1;
   }
-  if (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "") io.write([note(NO_ENGINE("Python"))]);
+  if (plan.unclear || (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "")) io.write([note(NO_ENGINE("Python"))]);
   return yield* follow(plan, session, io, (port) => `Address already in use\nPort ${port} is in use by another program.`);
 });
 
