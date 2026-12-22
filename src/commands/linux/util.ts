@@ -233,3 +233,10 @@ export const save = (fs: CommandFs, path: string, content: string): string | nul
   if (problem) return problem;
   return fs.createFile(path, content) ? null : fs.problem;
 };
+
+/** Set the date of a file. */
+export const setTime = (fs: ShellSession, path: string, when: Date): void => {
+  const abs = fs.resolvePath(path);
+  const item = fs.vfs.getItem(abs);
+  if (item && abs !== "/") fs.vfs.put(abs, { ...item, modified: when });
+};

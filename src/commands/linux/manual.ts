@@ -3,6 +3,7 @@ import { bytesPages } from "./pages/bytes";
 import { textPages } from "./pages/text";
 import { dataPages } from "./pages/data";
 import { processPages } from "./pages/processes";
+import { systemPages } from "./pages/system";
 
 export interface Manual {
   synopsis: string;
@@ -94,4 +95,5 @@ export const manual: Record<string, Manual> = {
   ...textPages,
   ...dataPages,
   ...processPages,
+  ...systemPages,
 };

@@ -1,0 +1,29 @@
+/** Manual pages: the computer, its disks, and finding things out. */
+import type { Manual } from "../manual";
+
+export const systemPages: Record<string, Manual> = {
+  uname: { synopsis: "uname [OPTION]...", options: [["-a", "everything"], ["-r", "version of the kernel"], ["-m", "kind of processor"], ["-n", "name of the computer"], ["-s, -o", "kernel, system"]], examples: [["uname -r", "which kernel am I on?"]] },
+  arch: { synopsis: "arch", examples: [["arch", "the same as uname -m"]] },
+  nproc: { synopsis: "nproc [--ignore=N]", options: [["--all", "also the ones that are off"], ["--ignore=N", "leave N free"]], examples: [["make -j$(nproc)", "as many jobs as processors"]] },
+  tty: { synopsis: "tty [-s]", options: [["-s", "print nothing: the exit status says whether it is a terminal"]], examples: [["tty", "which terminal am I in?"]] },
+  sync: { synopsis: "sync", examples: [["sync", "make sure everything is on disk before you unplug it"]] },
+  uuidgen: { synopsis: "uuidgen [-r]", examples: [["uuidgen", "an identifier for a record or a file"]] },
+  lscpu: { synopsis: "lscpu [OPTION]", options: [["-e", "a table with each processor"], ["-J", "as JSON"]], examples: [["lscpu | grep Model", "the model"]] },
+  lsblk: { synopsis: "lsblk [OPTION]...", options: [["-f", "file system, identifier and how full"], ["-o LIST", "only these columns: NAME,SIZE,TYPE,UUID..."], ["-b", "sizes in bytes"], ["-d", "only whole disks"], ["-n", "without titles"], ["-p", "with /dev/"]], examples: [["lsblk -f", "which disk is mounted where"]] },
+  df: { synopsis: "df [OPTION]... [FILE]...", options: [["-h", "sizes like 8.5G"], ["-T", "with the kind of file system"], ["-i", "how many files fit, not how many bytes"], ["-t TYPE, -x TYPE", "only, or all but, a kind"], ["--total", "with a total"]], examples: [["df -h", "is any disk full?"], ["df -h .", "the disk this directory is on"]] },
+  mount: { synopsis: "mount [-t TYPE]", options: [["-t TYPE", "only this kind of file system"]], examples: [["mount -t ext4", "the disks"], ["mount | column -t", "everything, lined up"]] },
+  umount: { synopsis: "umount DIRECTORY|DEVICE", examples: [["sudo umount /home", "fails while someone uses it: target is busy"]] },
+  lsb_release: { synopsis: "lsb_release [OPTION]...", options: [["-a", "everything"], ["-d", "name and version"], ["-r, -c", "only the version, its code name"], ["-s", "without the titles"]], examples: [["lsb_release -ds", "which system is this?"]] },
+  hostnamectl: { synopsis: "hostnamectl [status | hostname | set-hostname NAME]", examples: [["hostnamectl", "name, system and kernel"], ["sudo hostnamectl set-hostname web1", "change the name; new shells show it"]] },
+  dmesg: { synopsis: "dmesg [OPTION]...", options: [["-T", "with dates"], ["-l LEVEL", "only err, warn, notice, info..."], ["-x", "with the level"]], examples: [["sudo dmesg -T | tail", "the last messages of the kernel"], ["sudo dmesg -l warn,err", "only what looks wrong"]] },
+  cal: { synopsis: "cal [OPTION]... [[MONTH] YEAR]", options: [["-3", "the month before and the one after too"], ["-y", "the whole year"], ["-m", "weeks start on Monday"], ["-n N", "N months"]], examples: [["cal", "this month, with today marked"], ["cal 2 2028", "is it a leap year?"]] },
+  whereis: { synopsis: "whereis NAME...", examples: [["whereis ls", "where its program is"]] },
+  locate: { synopsis: "locate [OPTION]... PATTERN...", options: [["-i", "ignore case"], ["-b", "only the name, not the whole path"], ["-c", "how many"], ["-l N", "stop after N"], ["-r RE", "a regular expression"]], examples: [["locate passwd", "anywhere on the computer"], ["locate -b '*.md'", "by pattern"]] },
+  updatedb: { synopsis: "updatedb", examples: [["sudo updatedb", "elsewhere locate reads a list, and this renews it; here it always looks at the files"]] },
+  whatis: { synopsis: "whatis NAME...", examples: [["whatis ls grep", "what they are, in one line each"]] },
+  apropos: { synopsis: "apropos WORD...", examples: [["apropos disk", "commands about disks; the same as man -k disk"]] },
+  envsubst: { synopsis: "envsubst ['$NAME $OTHER'] < FILE", options: [["-v TEXT", "only list the variables in TEXT"]], examples: [["envsubst < app.conf.template > app.conf", "fill in a template; the variables have to be exported"], ["envsubst '$PORT' < nginx.template", "change $PORT and leave the rest"]] },
+  openssl: { synopsis: "openssl COMMAND [OPTION]...", options: [["rand -hex N", "N random bytes; also -base64"], ["dgst -sha256 FILE", "a digest; -md5, -sha1, -sha512..."], ["dgst -sha256 -hmac KEY", "signed with a key"], ["base64 [-d] [-A]", "encode or decode; -A on one line"]], examples: [["openssl rand -hex 32", "a secret for a config file"], ["echo -n body | openssl dgst -sha256 -hmac key", "what a webhook signature is"]] },
+  rename: { synopsis: "rename [-n] [-v] 's/OLD/NEW/' FILE...", options: [["-n", "only say what would happen"], ["-v", "say what is done"], ["-f", "overwrite"], ["y/A-Z/a-z/", "change letters one by one"], ["\\U$1\\E, \\L", "to upper case, to lower case"]], examples: [["rename -n 's/\\.txt$/.md/' *.txt", "try it first"], ["rename 'y/A-Z/a-z/' *", "names in lower case"]] },
+  rsync: { synopsis: "rsync [OPTION]... SOURCE... DESTINATION", options: [["-a", "everything: directories, dates and permissions"], ["-v", "say what is copied"], ["-n", "only say what would happen"], ["--delete", "remove from the destination what the source does not have"], ["--exclude=PATTERN", "leave files out"], ["-u", "skip what is newer in the destination"], ["-h", "readable sizes"], ["-P", "with progress"], ["-i", "what changed in each file"]], examples: [["rsync -av site/ backup/", "with the final / it copies what is inside site"], ["rsync -avn --delete site/ backup/", "see what it would do before you let it delete"]] },
+};

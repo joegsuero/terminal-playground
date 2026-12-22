@@ -8,15 +8,16 @@ import { manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
-  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find stat file du df basename dirname truncate mktemp dd install shred"],
+  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync"],
   ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
   ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
-  ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos"],
-  ["Processes", "ps top htop pstree watch kill killall pgrep pkill pidof jobs fg bg wait sleep timeout nohup setsid nice renice lsof fuser free vmstat uptime uname"],
+  ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos openssl uuidgen"],
+  ["Processes", "ps top htop pstree watch kill killall pgrep pkill pidof jobs fg bg wait sleep timeout nohup setsid nice renice lsof fuser free vmstat uptime"],
+  ["System", "uname hostnamectl lsb_release lscpu nproc lsblk df mount umount dmesg tty sync arch"],
   ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
-  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date man help clear exit"],
+  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
 ];
 
 const SHELL_HELP = `The shell:
@@ -86,11 +87,46 @@ export const help: Command = {
 /** The page with the titles in bold, for the pager. */
 const styled = (name: string, description: string) => page(name, description).map((l) => (/^[A-Z]+$/.test(l) ? `${STYLE.bold}${l}${STYLE.reset}` : l)).join("\n");
 
+/** Everything with a description: programs and what the shell itself has. */
+const described = (session: ShellSession): [name: string, description: string][] =>
+  [...new Set([...session.commandNames, ...Object.keys(BUILTINS)])].sort().flatMap((n) => {
+    const d = describe(session, n);
+    return d ? [[n, d.charAt(0).toLowerCase() + d.slice(1)] as [string, string]] : [];
+  });
+const summary = ([name, description]: [string, string]) => `${`${name} (1)`.padEnd(20)} - ${description}`;
+
+/** Look in names and descriptions: apropos looks inside them, whatis for the exact name. */
+const lookUp = (cmd: "apropos" | "whatis"): Command => ({
+  name: cmd,
+  description: cmd === "apropos" ? "Find commands by what they do" : "Say in one line what a command does",
+  execute: (args, session: ShellSession) => {
+    const words = args.filter((a) => !a.startsWith("-"));
+    if (words.length === 0) {
+      session.status = 1;
+      return [err(`${cmd} what?`)];
+    }
+    const all = described(session);
+    return words.flatMap((word) => {
+      const found = all.filter(([name, d]) => (cmd === "whatis" ? name === word : `${name} ${d}`.toLowerCase().includes(word.toLowerCase())));
+      if (found.length > 0) return lines(found.map(summary));
+      session.status = 16;
+      return [err(`${word}: nothing appropriate.`)];
+    });
+  },
+});
+export const apropos = lookUp("apropos");
+export const whatis = lookUp("whatis");
+
 export const man: Command = {
   name: "man",
   description: "Show the manual page of a command",
   execute: () => [],
   *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    // man -k is apropos, and man -f whatis.
+    if (args[0] === "-k" || args[0] === "-f") {
+      io.write((args[0] === "-k" ? apropos : whatis).execute(args.slice(1), session));
+      return session.status;
+    }
     const names = args.filter((a) => !/^(-|\d$)/.test(a));
     if (names.length === 0) {
       io.write([err("What manual page do you want?\nFor example, try 'man man'.")]);
