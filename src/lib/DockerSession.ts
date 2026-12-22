@@ -36,18 +36,19 @@ export class DockerSession extends ShellSession {
     wake(engine);
   }
 
-  findCommand(name: string): Command | undefined {
+  protected programNames(): string[] {
+    return ["docker", ...super.programNames()];
+  }
+
+  protected programCode(name: string): Command | undefined {
     if (name === "docker") return docker;
-    return name === "help" ? help : super.findCommand(name);
+    return name === "help" ? help : super.programCode(name);
   }
 
   hintFor(name: string): string | undefined {
     return name === "docker-compose" ? "(docker-compose is now a part of docker: use `docker compose`, with a space)" : super.hintFor(name);
   }
 
-  get commandNames(): string[] {
-    return ["docker", ...super.commandNames];
-  }
 
   /** The container the user is in, if any. */
   private get container() {

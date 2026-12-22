@@ -5,7 +5,8 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { Command, TerminalLine } from "@/types/types";
 import { send, signalName } from "./processes";
-import { shortName, table } from "./ps";
+import { shortName } from "@/lib/liveFiles";
+import { table } from "./ps";
 import { listening, serviceName } from "./sockets";
 import { err, info, lines, parseFlags, text } from "./util";
 

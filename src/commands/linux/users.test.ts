@@ -17,7 +17,7 @@ describe("permissions", () => {
     expect(run("touch /etc/new")).toBe("touch: cannot touch '/etc/new': Permission denied");
     expect(run("rm -f /etc/hostname")).toBe("rm: cannot remove '/etc/hostname': Permission denied");
     expect(run("mv /etc/hostname /tmp")).toBe("mv: cannot move '/etc/hostname' to '/tmp/hostname': Permission denied");
-    expect(run("mkdir /opt")).toBe("mkdir: cannot create directory ‘/opt’: Permission denied");
+    expect(run("mkdir /data")).toBe("mkdir: cannot create directory ‘/data’: Permission denied");
     expect(run("cp notes.md /etc")).toBe("cp: cannot create regular file '/etc/notes.md': Permission denied");
   });
 
@@ -26,7 +26,7 @@ describe("permissions", () => {
     expect(run("ls /root; echo $?")).toBe("ls: cannot open directory '/root': Permission denied\n2");
     expect(run("cd /root")).toBe("bash: cd: /root: Permission denied");
     expect(run("find /root")).toBe("/root\nfind: ‘/root’: Permission denied");
-    expect(run("grep failed /var/log/auth.log")).toBe("grep: /var/log/auth.log: Permission denied");
+    expect(run("grep root /etc/sudoers")).toBe("grep: /etc/sudoers: Permission denied");
   });
 
   it("your own bits count too", () => {
@@ -97,7 +97,7 @@ describe("sudo and su", () => {
     run("sudo chown root:sudo notes.md");
     expect(mode("notes.md")).toBe("-rw-r--r-- root sudo");
     expect(run("echo x >> notes.md")).toBe("bash: notes.md: Permission denied");
-    expect(run("sudo chown nobody notes.md")).toBe("chown: invalid user: ‘nobody’");
+    expect(run("sudo chown ghost notes.md")).toBe("chown: invalid user: ‘ghost’");
   });
 
   it("new users get their own files and groups", () => {
@@ -106,7 +106,7 @@ describe("sudo and su", () => {
     expect(run("id ana")).toMatch(/^uid=(\d+)\(ana\) gid=\1\(ana\) groups=\1\(ana\),\d+\(dev\)$/);
     run("sudo usermod -aG dev user");
     // The session keeps the groups it logged in with, as on a real system.
-    expect(run("groups user")).toBe("user : user sudo dev");
+    expect(run("groups user")).toBe("user : user adm sudo dev");
     run("sudo su - ana");
     expect(run("whoami; pwd; touch mine; stat -c %U mine")).toBe("ana\n/home/ana\nana");
     expect(run("sudo ls")).toBe("ana is not in the sudoers file.");

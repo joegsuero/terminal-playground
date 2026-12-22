@@ -9,6 +9,7 @@
  */
 
 import { contentSize } from "./archive";
+import { withSystemFiles } from "./systemFiles";
 
 export interface FileSystemItem {
   name: string;
@@ -16,6 +17,8 @@ export interface FileSystemItem {
   content?: string;
   /** Where a symbolic link points, as it was written. */
   target?: string;
+  /** One of /dev: null, urandom... (see devices.ts). */
+  device?: string;
   /** Shared by the names of one file (hard links). Files with a single name have none. */
   inode?: number;
   permissions: string;
@@ -34,8 +37,33 @@ export const HOME = "/home/user";
 /** How the content of a program starts, when it is not a script. */
 export const BINARY = "\u007fELF\n";
 
+/** The program a file is. A copy or a link runs the same one. */
+export const programFile = (name: string) => `${BINARY}program ${name}\n`;
+export const programIn = (content: string | undefined): string | undefined =>
+  content?.startsWith(`${BINARY}program `) ? content.slice(BINARY.length + 8).trimEnd() : undefined;
+
+/**
+ * Files that nobody saves, because they show something else: /proc, /dev, and
+ * the programs that are installed.
+ */
+export interface LiveFiles {
+  getItem(abs: string): FileSystemItem | null;
+  list(abs: string): FileSystemItem[];
+  /** Whether they cannot be changed, not even by root. */
+  isFixed(abs: string): boolean;
+}
+
+/** What has to last between visits and is not a file. */
+export interface SystemState {
+  /** Packages added to those the computer comes with, and taken away from them. */
+  installed?: string[];
+  removed?: string[];
+  /** Live files someone deleted. */
+  deleted?: string[];
+}
+
 /** Version of the saved format. Saves without one hold just the tree. */
-const FORMAT = 2;
+const FORMAT = 3;
 
 const dirItem = (name: string, perms = "drwxr-xr-x", owner = "user"): FileSystemItem => ({
   name,
@@ -72,29 +100,12 @@ const linkItem = (name: string, target: string, owner = "user", group = owner): 
 /** Hard links get numbers above those `inode` works out for the rest. */
 const FIRST_SHARED = 1_310_720;
 
-/** Who can log in, and which groups they are in. */
-const accounts = (): FileSystemItem[] => [
-  fileItem("passwd", "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nuser:x:1000:1000:Playground user:/home/user:/bin/bash\n", "root"),
-  fileItem("group", "root:x:0:\ndaemon:x:1:\nsudo:x:27:user\nwww-data:x:33:\nuser:x:1000:\n", "root"),
-  fileItem("shadow", "root:*:20000:0:99999:7:::\nuser:*:20000:0:99999:7:::\n", "root", "-rw-r-----"),
-];
-
 /** Files as one entry of a FileSystemData. */
 export const newFile = fileItem;
 export const newDirectory = dirItem;
 export const newLink = linkItem;
 
-export const createInitialData = (): FileSystemData => ({
-  "/": [
-    dirItem("home", "drwxr-xr-x", "root"),
-    dirItem("etc", "drwxr-xr-x", "root"),
-    dirItem("var", "drwxr-xr-x", "root"),
-    dirItem("usr", "drwxr-xr-x", "root"),
-    dirItem("bin", "drwxr-xr-x", "root"),
-    dirItem("tmp", "drwxrwxrwt", "root"),
-    dirItem("root", "drwx------", "root"),
-  ],
-  "/home": [dirItem("user")],
+const FIRST_FILES: Record<string, FileSystemItem[]> = {
   "/home/user": [
     dirItem("Documents"),
     dirItem("Downloads"),
@@ -105,25 +116,17 @@ export const createInitialData = (): FileSystemData => ({
     ),
     fileItem("notes.md", "# Notes\n- learn pipes\n- learn redirection\n- master tmux\n"),
   ],
-  "/home/user/Documents": [
-    fileItem("todo.txt", "buy milk\nwrite code\nread a book\nwrite code\n"),
-  ],
+  "/home/user/Documents": [fileItem("todo.txt", "buy milk\nwrite code\nread a book\nwrite code\n")],
   "/home/user/Downloads": [],
   "/home/user/projects": [],
-  "/tmp": [],
-  "/etc": [
-    fileItem("hostname", "linux-playground\n", "root"),
-    fileItem("os-release", 'NAME="Playground Linux"\nVERSION="1.0"\n', "root"),
-    ...accounts(),
-  ],
-  "/root": [],
-  "/var": [dirItem("log", "drwxr-xr-x", "root")],
-  "/var/log": [
-    fileItem("auth.log", "sshd[812]: Server listening on 0.0.0.0 port 22.\nsshd[901]: Failed password for root from 203.0.113.9 port 50412\nsshd[901]: Failed password for root from 203.0.113.9 port 50412\nsshd[934]: Accepted publickey for user from 192.0.2.10 port 40022\n", "root", "-rw-r-----"),
-  ],
-  "/usr": [],
-  "/bin": [],
-});
+};
+
+/** A computer just installed, with a few files to try things on. */
+export const createInitialData = (hostname = "linux-playground"): FileSystemData => {
+  const now = new Date();
+  const own = Object.fromEntries(Object.entries(FIRST_FILES).map(([dir, items]) => [dir, items.map((i) => ({ ...i, modified: now }))]));
+  return withSystemFiles({ "/": [], "/home": [dirItem("user", "drwxr-xr-x")], ...own }, hostname);
+};
 
 /** Links followed in one path before giving up, as Linux does. */
 const MAX_LINKS = 40;
@@ -139,15 +142,27 @@ const baseName = (abs: string): string => abs.substring(abs.lastIndexOf("/") + 1
  */
 export class VirtualFileSystem {
   private data: FileSystemData;
+  /** Files that are not kept here but show in this file system. */
+  live?: LiveFiles;
+  readonly state: SystemState;
 
-  constructor(data?: FileSystemData) {
+  constructor(data?: FileSystemData, state: SystemState = {}) {
     this.data = data || createInitialData();
+    this.state = state;
   }
 
   // ---- Paths and links ----
 
   /** An entry by its real path: no link is followed. */
   protected entry(abs: string): FileSystemItem | null {
+    return this.stored(abs) ?? (this.state.deleted?.includes(abs) ? null : this.live?.getItem(abs) ?? null);
+  }
+
+  protected storedIn(abs: string): FileSystemItem[] {
+    return this.data[abs] ?? [];
+  }
+
+  protected stored(abs: string): FileSystemItem | null {
     if (abs === "/") return dirItem("/", "drwxr-xr-x", "root");
     const name = baseName(abs);
     return this.data[parentOf(abs)]?.find((i) => i.name === name) ?? null;
@@ -208,7 +223,14 @@ export class VirtualFileSystem {
   }
 
   list(abs: string): FileSystemItem[] {
-    return this.data[this.resolve(abs) ?? ""] || [];
+    const real = this.resolve(abs);
+    if (real === null) return [];
+    const stored = this.storedIn(real);
+    const live = this.live?.list(real) ?? [];
+    if (live.length === 0) return stored;
+    const names = new Set(stored.map((i) => i.name));
+    const { deleted } = this.state;
+    return [...stored, ...live.filter((i) => !names.has(i.name) && !deleted?.includes(`${real === "/" ? "" : real}/${i.name}`))];
   }
 
   // ---- Changes ----
@@ -217,6 +239,12 @@ export class VirtualFileSystem {
   private update(abs: string, change: Partial<FileSystemItem>): boolean {
     const item = this.entry(abs);
     if (!item || abs === "/") return false;
+    if (!this.stored(abs)) {
+      // A program someone changes is a file like any other from then on.
+      if (this.live?.isFixed(abs)) return false;
+      this.add(abs, { ...item, ...change });
+      return true;
+    }
     const others = item.inode === undefined ? [parentOf(abs)] : Object.keys(this.data);
     for (const dir of others) {
       const same = (i: FileSystemItem) => (item.inode === undefined ? i.name === item.name : i.inode === item.inode);
@@ -247,7 +275,7 @@ export class VirtualFileSystem {
 
   writeFile(path: string, content: string): boolean {
     const abs = this.resolve(path);
-    if (abs === null || !(parentOf(abs) in this.data) || abs in this.data) return false;
+    if (abs === null || !(parentOf(abs) in this.data) || abs in this.data || this.isFixed(abs)) return false;
     if (this.entry(abs)) return this.update(abs, { content, size: contentSize(content), modified: new Date() });
     this.add(abs, fileItem("", content));
     return true;
@@ -297,6 +325,12 @@ export class VirtualFileSystem {
     return abs === "/" ? 2 : 131_072 + n;
   }
 
+  /** Whether it is one of the files the system shows and nobody changes. */
+  isFixed(path: string): boolean {
+    const abs = this.locate(path);
+    return !this.stored(abs) && (this.live?.isFixed(abs) ?? false);
+  }
+
   /** Whether the entry is on something mounted read-only. */
   isReadOnly(_abs: string): boolean {
     return false;
@@ -304,7 +338,7 @@ export class VirtualFileSystem {
 
   touch(path: string): boolean {
     const abs = this.resolve(path);
-    if (abs === null || !(parentOf(abs) in this.data)) return false;
+    if (abs === null || !(parentOf(abs) in this.data) || this.isFixed(abs)) return false;
     if (this.entry(abs)) return this.update(abs, { modified: new Date() });
     this.add(abs, fileItem("", ""));
     return true;
@@ -323,9 +357,10 @@ export class VirtualFileSystem {
   move(source: string, dest: string): boolean {
     const [from, to] = [this.locate(source), this.locate(dest)];
     const item = this.entry(from);
-    if (!item || from === "/" || !(parentOf(to) in this.data)) return false;
+    if (!item || from === "/" || !(parentOf(to) in this.data) || this.isFixed(from)) return false;
     this.remove(to, true);
-    this.data[parentOf(from)] = this.data[parentOf(from)].filter((i) => i.name !== item.name);
+    if (item.type !== "directory") this.remove(from);
+    else this.data[parentOf(from)] = this.data[parentOf(from)].filter((i) => i.name !== item.name);
     this.data[parentOf(to)] = [...this.data[parentOf(to)], { ...item, name: baseName(to) }];
     if (item.type !== "directory") return true;
     for (const key of Object.keys(this.data)) {
@@ -339,7 +374,8 @@ export class VirtualFileSystem {
   remove(path: string, recursive = false): boolean {
     const abs = this.locate(path);
     const item = this.entry(abs);
-    if (!item || abs === "/" || (item.type === "directory" && !recursive)) return false;
+    if (!item || abs === "/" || (item.type === "directory" && !recursive) || this.isFixed(abs)) return false;
+    if (this.live?.getItem(abs)) this.state.deleted = [...new Set([...(this.state.deleted ?? []), abs])];
     const parent = parentOf(abs);
     this.data[parent] = this.data[parent].filter((i) => i.name !== item.name);
     if (item.type === "directory") {
@@ -350,8 +386,8 @@ export class VirtualFileSystem {
 
   // ---- Persistence ----
   /** What `load` takes back. */
-  save(): { version: number; data: FileSystemData } {
-    return { version: FORMAT, data: this.data };
+  save(): { version: number; data: FileSystemData; state?: SystemState } {
+    return { version: FORMAT, data: this.data, ...(Object.keys(this.state).length > 0 && { state: this.state }) };
   }
 
   serialize(): string {
@@ -367,7 +403,7 @@ export class VirtualFileSystem {
   }
 
   /** @param saved what `save` returned, after a trip through JSON. */
-  static load(saved: { version?: number; data?: unknown }): VirtualFileSystem {
+  static load(saved: { version?: number; data?: unknown; state?: SystemState }): VirtualFileSystem {
     const parsed = (saved.version ? saved.data : saved) as FileSystemData;
     Object.values(parsed).forEach((items) =>
       items.forEach((item) => {
@@ -380,11 +416,8 @@ export class VirtualFileSystem {
         }
       })
     );
-    // Those saves have no user list either.
-    if (!saved.version && parsed["/etc"]) {
-      const has = new Set(parsed["/etc"].map((i) => i.name));
-      parsed["/etc"].push(...accounts().filter((i) => !has.has(i.name)));
-    }
-    return new VirtualFileSystem(parsed);
+    // What the system has had since: /usr/bin, /dev, the logs...
+    if (parsed["/"] && (saved.version ?? 1) < FORMAT) withSystemFiles(parsed, parsed["/etc"]?.find((i) => i.name === "hostname")?.content?.trim());
+    return new VirtualFileSystem(parsed, saved.state);
   }
 }

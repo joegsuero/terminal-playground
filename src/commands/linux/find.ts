@@ -23,6 +23,9 @@ interface Found {
 }
 type Test = (f: Found) => Running<boolean>;
 
+/** The kind of an entry, as -type and -xtype name it. */
+const letterOf = (item: FileSystemItem) => (item.device ? item.permissions[0] : { directory: "d", file: "f", link: "l" }[item.type]);
+
 class FindError extends Error {}
 
 /** "+5", "-5" and "5": more than, less than, exactly. */
@@ -42,7 +45,6 @@ const modeOf = (text: string): number | null => {
 
 const UNITS: Record<string, number> = { c: 1, w: 2, b: 512, k: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 
-const LETTER = { directory: "d", file: "f", link: "l" };
 /** The KiB something takes on the disk. */
 const disk = (item: FileSystemItem) => (item.type === "directory" ? 4 : item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 4);
 
@@ -123,12 +125,12 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
         const kinds = value().split(",");
         const bad = kinds.find((k) => !/^[fdlbcps]$/.test(k));
         if (bad !== undefined) throw new FindError(`Unknown argument to -type: ${bad}`);
-        return yes((f) => kinds.includes(LETTER[f.item.type]));
+        return yes((f) => kinds.includes(letterOf(f.item)));
       }
       case "-xtype": {
         // The type of what a link leads to; a broken one is still a link.
         const kinds = value().split(",");
-        return yes((f) => kinds.includes(LETTER[(session.getFile(f.path) ?? f.item).type]));
+        return yes((f) => kinds.includes(letterOf(session.getFile(f.path) ?? f.item)));
       }
       case "-lname":
       case "-ilname": {
@@ -399,7 +401,7 @@ const filled = (template: string, { path, item, depth, start }: Found, session: 
   const values: Record<string, () => string> = {
     p: () => path, f: () => baseName(path), h: () => (path.includes("/") ? path.replace(/\/[^/]*$/, "") || "/" : "."), P: () => (path === start ? "" : path.slice(joinPath(start, "").length)), H: () => start, d: () => String(depth),
     s: () => String(item.size), k: () => String(blocks), b: () => String(blocks * 2), m: () => modeToNumber(item.permissions).toString(8), M: () => item.permissions,
-    u: () => item.owner, g: () => item.group, y: () => LETTER[item.type], Y: () => (item.type === "link" && !session.getFile(path) ? "N" : LETTER[(session.getFile(path) ?? item).type]), l: () => item.target ?? "", n: () => String(session.vfs.links(at)), i: () => String(session.vfs.inode(at)), t: () => strftime("%a %b %e %H:%M:%S.0000000000 %Y", item.modified), a: () => date("c"), c: () => date("c"), "%": () => "%",
+    u: () => item.owner, g: () => item.group, y: () => letterOf(item), Y: () => (item.type === "link" && !session.getFile(path) ? "N" : letterOf(session.getFile(path) ?? item)), l: () => item.target ?? "", n: () => String(session.vfs.links(at)), i: () => String(session.vfs.inode(at)), t: () => strftime("%a %b %e %H:%M:%S.0000000000 %Y", item.modified), a: () => date("c"), c: () => date("c"), "%": () => "%",
   };
   return unescape(template.replace(/%([-0]?)(\d*)([TAC])(.)|%([-0]?)(\d*)([a-zA-Z%])/g, (whole, _f1, _w1, dated, kind, flag, width, c) => {
     if (dated) return date(kind);

@@ -7,15 +7,18 @@
  * Commands receive `this` as their `fs` argument; the session implements the
  * file-system facade they expect (resolvePath, getFile, createFile, ...).
  */
-import { VirtualFileSystem, FileSystemItem, HOME, newFile } from "./vfs";
+import { SystemFiles } from "./liveFiles";
+import { VirtualFileSystem, FileSystemItem, HOME, newFile, programIn } from "./vfs";
 import { commands } from "@/commands/linux";
 import type { Command } from "@/types/types";
-import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
+import { blocked, findUser, listGroups, lockedIn, permits, ROOT, User } from "./access";
 import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
+import { join } from "./bytes";
 import { completeLine, Completer } from "./complete";
 import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
+import { isTerminal, readDevice } from "./devices";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
 import { modeToNumber, modeToString } from "./mode";
@@ -29,7 +32,7 @@ import { prettyCwd, ANSI } from "./ansi";
 import { DEFAULT_PS1, expandPrompt } from "./prompt";
 
 const defaultEnv = (): Record<string, string> => ({
-  PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
   HOME,
   USER: "user",
   LOGNAME: "user",
@@ -43,7 +46,14 @@ const defaultEnv = (): Record<string, string> => ({
 
 /** Modules in commands/linux that bash itself provides. */
 export const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
+/** Of those, the ones that are also programs, for `env`, `xargs` or `sudo` to run. */
+const BOTH = new Set(["echo", "kill", "printf", "pwd"]);
+/** Programs that builtins.ts has the code of. */
+const BUILTIN_PROGRAMS = ["[", "false", "test", "true"];
 const KEYWORDS = new Set("if then elif else fi for while until do done case esac in function time { } ! [[ ]]".split(" "));
+
+/** `set -o` names that have a letter: options are kept by it. */
+export const LONG_OPTIONS: Record<string, string> = { allexport: "a", errexit: "e", noglob: "f", nounset: "u", verbose: "v", noclobber: "C", noexec: "n", xtrace: "x", errtrace: "E", functrace: "T" };
 
 export interface Located {
   kind: "alias" | "keyword" | "function" | "builtin" | "file";
@@ -74,7 +84,7 @@ export interface ShellOptions {
 }
 
 /** The file that is always empty, and forgets what it is given. */
-const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-") } };
+const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-"), device: "null" } };
 
 /** Commands ~/.bash_history keeps, as HISTSIZE says. */
 const HISTORY_SIZE = 1000;
@@ -151,6 +161,8 @@ export class ShellSession implements ReplSession {
   closed?: string;
 
   private screen = new Screen();
+  /** A command is running, or waiting for something. */
+  private busy = false;
   /** Lines typed so far of a command that is not complete yet. */
   private pending = "";
 
@@ -161,7 +173,16 @@ export class ShellSession implements ReplSession {
     if (options.cwd && vfs.isDir(options.cwd)) this.cwd = this.envVars.PWD = this.envVars.OLDPWD = options.cwd;
     this.user = options.user ?? findUser(vfs, "user") ?? ROOT;
     this.machine = options.machine ?? Machine.of(vfs);
-    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208 });
+    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208, ...this.whereabouts() });
+    this.machine.terminals.set(this.process.tty, (text) => this.receive(text));
+    vfs.live ??= new SystemFiles({
+      machine: this.machine,
+      hostname: () => vfs.stat("/etc/hostname")?.content?.trim() || "localhost",
+      idOf: (name, group) => (group ? listGroups(vfs).find((g) => g.name === name)?.gid : findUser(vfs, name)?.uid) ?? 0,
+      // A container has the programs of its image, which are files in it.
+      ...(!options.machine && { programs: () => this.programNames() }),
+    });
+    this.ownsPrograms = !options.machine;
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
@@ -175,6 +196,22 @@ export class ShellSession implements ReplSession {
     }
     const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
+  }
+
+  /** What /proc says about a process of this shell. */
+  private whereabouts() {
+    return { cwd: () => this.cwd, env: () => this.envVars };
+  }
+
+  /** Text for this terminal that no command of this shell wrote. */
+  private receive(text: string): void {
+    this.screen.write(rawText(text));
+    if (!this.busy) this.onOutput?.(this.screen.flush());
+  }
+
+  /** Tell the computer which program runs now. */
+  announce(command: string): void {
+    this.machine.ask({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command, ...this.whereabouts() });
   }
 
   get columns(): number | undefined {
@@ -205,6 +242,7 @@ export class ShellSession implements ReplSession {
     this.guest?.opener.interrupt();
     this.guest = undefined;
     this.jobs.stopAll();
+    this.machine.terminals.delete(this.process.tty);
     this.machine.end(this.pid);
   }
 
@@ -334,7 +372,17 @@ export class ShellSession implements ReplSession {
   createFile(path: string, content = ""): boolean {
     if (path === NULL.path) return true; // discard
     if (!this.refuse(this.openForWrite(path, true))) return false;
+    const device = this.getFile(path)?.device;
+    if (device) return this.writeDevice(device, content);
     return this.vfs.writeFile(this.resolvePath(path), content);
+  }
+
+  /** Send text to one of the files of /dev. */
+  private writeDevice(device: string, text: string): boolean {
+    if (device === "full") return this.refuse("No space left on device");
+    if (device.startsWith("sd")) return this.refuse("Operation not permitted");
+    if (isTerminal(device)) this.machine.terminals.get(device === "tty" ? this.process.tty : device)?.(text);
+    return true;
   }
 
   /** Make a symbolic link to `target`, as it is written. */
@@ -396,7 +444,7 @@ export class ShellSession implements ReplSession {
     const abs = this.resolvePath(path);
     const item = this.getEntry(abs);
     if (!item) return this.refuse(this.whyMissing(path));
-    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    if (!this.refuse(this.vfs.isFixed(abs) && item.type !== "directory" ? "Operation not permitted" : lockedIn(this.vfs, abs, this.user))) return false;
     if (item.type === "directory") {
       if (!recursive) return this.refuse("Is a directory");
       const inside = this.vfs.list(abs);
@@ -489,6 +537,8 @@ export class ShellSession implements ReplSession {
     if (item?.type === "directory" || path.endsWith("/")) return "Is a directory";
     if (this.vfs.isReadOnly(abs)) return "Read-only file system";
     if (item && !permits(item, this.user, "w")) return "Permission denied";
+    if (item?.device) return null;
+    if (item && this.vfs.isFixed(abs)) return "Permission denied";
     if (!item) {
       const locked = lockedIn(this.vfs, abs, this.user);
       if (locked) return locked;
@@ -498,19 +548,24 @@ export class ShellSession implements ReplSession {
     return null;
   }
 
-  /** Add text at the end of a file openForWrite prepared. */
-  append(abs: string, text: string): void {
-    if (abs === NULL.path) return;
-    this.vfs.writeFile(abs, (this.vfs.stat(abs)?.content ?? "") + text);
+  /** Add text at the end of a file openForWrite prepared. False when there is no room, as in /dev/full. */
+  append(abs: string, text: string): boolean {
+    if (abs === NULL.path) return true;
+    const file = this.vfs.stat(abs);
+    if (file?.device) return this.writeDevice(file.device, text);
+    return this.vfs.writeFile(abs, join(file?.content ?? "", text));
   }
 
-  /** Content of a file, or the reason it cannot be read. */
-  readForRedirect(path: string): { content: string } | { error: string } {
+  /**
+   * Content of a file, or the reason it cannot be read.
+   * @param bytes how many are wanted, for the devices that never end.
+   */
+  readForRedirect(path: string, bytes?: number): { content: string } | { error: string } {
     const item = this.getFile(path);
     if (!item) return { error: this.whyMissing(path) };
     if (!permits(item, this.user, "r")) return { error: "Permission denied" };
     if (item.type === "directory") return { error: "Is a directory" };
-    return { content: item.content ?? "" };
+    return { content: item.device ? readDevice(item.device, bytes) : item.content ?? "" };
   }
 
   // ---- Variables ----------------------------------------------------------
@@ -574,6 +629,8 @@ export class ShellSession implements ReplSession {
       isLink: (path) => path !== "" && this.getEntry(path)?.type === "link",
       same: (a, b) => this.sameFile(a, b),
       can: (path, what) => this.can(path, what),
+      owns: (file, group = false) => (group ? file.group === this.user.groups[0] : file.owner === this.user.name),
+      option: (name) => this.options.has(LONG_OPTIONS[name] ?? name),
       get: this.arithScope.get,
       set: (name, value) => {
         // BASH_REMATCH[n], after [[ text =~ regex ]]: item 0 starts a new list.
@@ -608,8 +665,25 @@ export class ShellSession implements ReplSession {
 
   // ---- Commands -------------------------------------------------------------
 
-  findCommand(name: string): Command | undefined {
+  /** Whether what is in /usr/bin decides which programs there are. */
+  readonly ownsPrograms: boolean;
+
+  /** Every program this computer can run. */
+  protected programNames(): string[] {
+    return [...Object.keys(commands).filter((n) => !SHELL_COMMANDS.has(n) || BOTH.has(n)), ...BUILTIN_PROGRAMS];
+  }
+
+  /** The code of a program, wherever its file is. */
+  protected programCode(name: string): Command | undefined {
     return Object.hasOwn(commands, name) ? commands[name] : undefined;
+  }
+
+  /** What a name typed in the shell runs: something of its own, or a program there is a file of. */
+  findCommand(name: string): Command | undefined {
+    if (!this.ownsPrograms || SHELL_COMMANDS.has(name)) return this.programCode(name);
+    const path = this.findProgram(name);
+    const program = path && programIn(this.getFile(path)?.content);
+    return program ? this.programCode(program) : undefined;
   }
 
   /** What to say, besides "command not found", about a program that could be here. */
@@ -618,7 +692,8 @@ export class ShellSession implements ReplSession {
   }
 
   get commandNames(): string[] {
-    const names = [commands, builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o));
+    const programs = this.ownsPrograms ? [...SHELL_COMMANDS, ...this.pathDirs.flatMap((d) => this.getDirectory(d)).filter((f) => f.type !== "directory" && f.permissions.includes("x")).map((f) => f.name)] : Object.keys(commands);
+    const names = [...programs, ...[builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o))];
     return [...new Set(names)].filter((n) => /^\w/.test(n));
   }
 
@@ -628,21 +703,30 @@ export class ShellSession implements ReplSession {
     if (KEYWORDS.has(name)) return { kind: "keyword", description: `${name} is a shell keyword` };
     if (Object.hasOwn(this.functions, name)) return { kind: "function", description: `${name} is a function` };
     if (Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name)) return { kind: "builtin", description: `${name} is a shell builtin` };
-    const path = this.findCommand(name) ? `/usr/bin/${name}` : this.findProgram(name);
+    const path = this.whereIs(name);
     return path ? { kind: "file", path, description: `${name} is ${path}` } : null;
+  }
+
+  /** The file of a program. */
+  whereIs(name: string): string | undefined {
+    return this.findProgram(name) ?? (!this.ownsPrograms && this.findCommand(name) ? `/usr/bin/${name}` : undefined);
   }
 
   /** Whether other programs (env, xargs, find) can run it: it exists outside the shell. */
   isProgram(name: string): boolean {
-    return (this.findCommand(name) !== undefined && !(SHELL_COMMANDS.has(name) && !["echo", "kill", "printf", "pwd"].includes(name))) || ["test", "[", "true", "false"].includes(name) || this.findProgram(name) !== undefined;
+    if (this.ownsPrograms) return this.findProgram(name) !== undefined;
+    return (this.findCommand(name) !== undefined && !(SHELL_COMMANDS.has(name) && !BOTH.has(name))) || BUILTIN_PROGRAMS.includes(name) || this.findProgram(name) !== undefined;
   }
 
   /** A script by its path, or by its name in one of the $PATH directories. */
   findProgram(name: string): string | undefined {
     const runs = (p: string) => this.getFile(p)?.type === "file" && this.can(p, "x");
     if (name.includes("/")) return runs(name) ? name : undefined;
-    const dirs = (this.envVars.PATH ?? "").split(":").filter(Boolean);
-    return dirs.map((d) => `${d.replace(/\/$/, "")}/${name}`).find(runs);
+    return this.pathDirs.map((d) => `${d}/${name}`).find(runs);
+  }
+
+  private get pathDirs(): string[] {
+    return (this.envVars.PATH ?? "").split(":").filter(Boolean).map((d) => d.replace(/\/$/, ""));
   }
 
   // ---- Network ----------------------------------------------------------------
@@ -809,6 +893,8 @@ export class ShellSession implements ReplSession {
       if (killed && !done) ({ done, value } = running.throw(new Interrupt()));
       const lines = screen.flush();
       this.jobs.arm();
+      this.busy = !done;
+      this.machine.asking = undefined;
       if (done && process) {
         this.machine.end(process.pid);
         if (killed) {
@@ -820,7 +906,7 @@ export class ShellSession implements ReplSession {
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
       const pause = (last = value as Pause);
       if (!process && source && this.interactive && !this.jobs.foreground) {
-        process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source });
+        process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source, ...this.whereabouts() });
         process.kill = (signal) => {
           if (signal === "CONT") return true;
           if (signal === "STOP" || signal === "TSTP") return false;

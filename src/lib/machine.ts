@@ -1,4 +1,5 @@
 /** The processes of the simulated computer. Panes on one file system share it. */
+import { Journal } from "./journal";
 import type { VirtualFileSystem } from "./vfs";
 import type { Server } from "./web";
 
@@ -14,6 +15,10 @@ export interface Process {
   memory: number;
   /** From -20, the first in line for the processor, to 19. */
   nice?: number;
+  stopped?: boolean;
+  /** Where it is, and the variables it has. */
+  cwd?(): string;
+  env?(): Record<string, string>;
   /** End it. Returns false if the process ignores the signal. */
   kill?: (signal: string) => boolean;
 }
@@ -37,12 +42,18 @@ export class Machine {
   readonly booted: number;
   /** Port -> the program that listens on it. */
   readonly servers = new Map<number, Server>();
+  /** Terminal ("pts/0") -> shows some text in it. */
+  readonly terminals = new Map<string, (text: string) => void>();
+  readonly journal: Journal;
+  /** The program that is running right now. It is in the table only once it takes its time. */
+  asking?: Process;
   private next: number;
-  private terminals = 0;
+  private opened = 0;
   private table: Map<number, Process>;
 
   /** @param container it starts with no processes, and the first one is number 1. */
-  constructor(container = false) {
+  constructor(container = false, vfs?: VirtualFileSystem) {
+    this.journal = new Journal(vfs);
     this.booted = Date.now() - (container ? 0 : BOOT);
     this.next = container ? 1 : 1200;
     this.table = new Map(container ? [] : services(this.booted).map((p) => [p.pid, p]));
@@ -50,13 +61,18 @@ export class Machine {
 
   private static known = new WeakMap<VirtualFileSystem, Machine>();
   static of(vfs: VirtualFileSystem): Machine {
-    const machine = Machine.known.get(vfs) ?? new Machine();
+    const machine = Machine.known.get(vfs) ?? new Machine(false, vfs);
     Machine.known.set(vfs, machine);
     return machine;
   }
 
   newTerminal(): string {
-    return `pts/${this.terminals++}`;
+    return `pts/${this.opened++}`;
+  }
+
+  /** Say which program runs now, for those who ask about themselves (/proc/self). */
+  ask(p: Omit<Process, "pid" | "started" | "memory">): void {
+    this.asking = { memory: 3_200, ...p, pid: this.next, started: Date.now() };
   }
 
   start(p: Omit<Process, "pid" | "started" | "memory"> & { memory?: number }): Process {

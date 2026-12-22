@@ -47,7 +47,7 @@ export const stat: Command = {
       if (!item) return [err(`stat: cannot statx '${path}': ${session.whyMissing(path)}`)];
       const at = follow ? session.realPath(path)! : session.resolvePath(path);
       const [links, inode] = [session.vfs.links(at), session.vfs.inode(at)];
-      const kind = item.type === "directory" ? "directory" : item.type === "link" ? "symbolic link" : item.size === 0 ? "regular empty file" : "regular file";
+      const kind = item.type === "directory" ? "directory" : item.type === "link" ? "symbolic link" : item.device ? `${item.permissions[0] === "b" ? "block" : "character"} special file` : item.size === 0 ? "regular empty file" : "regular file";
       const uid = findUser(session.vfs, item.owner)?.uid ?? 0;
       const gid = listGroups(session.vfs).find((g) => g.name === item.group)?.gid ?? 0;
       const octal = modeToOctal(item.permissions);

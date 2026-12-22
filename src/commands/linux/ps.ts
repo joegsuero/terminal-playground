@@ -1,16 +1,15 @@
 /** ps: the table of processes, in the columns and the order asked for. */
+import { MEMORY } from "@/lib/hardware";
+import { shortName } from "@/lib/liveFiles";
 import { listGroups, listUsers } from "@/lib/access";
 import type { Process } from "@/lib/machine";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { Command } from "@/types/types";
-import { MEMORY } from "./memory";
 import { err, lines } from "./util";
 
 const two = (n: number) => String(n).padStart(2, "0");
 const DAY = 86_400_000;
 
-/** The name of a program, without its path or its arguments. */
-export const shortName = (command: string) => command.replace(/^\[|\]$/g, "").replace(/^-/, "").split(/[\s:]/)[0].split("/").pop()!;
 
 /** The table, with the command that is asking for it. */
 export const table = (session: ShellSession, self: string): Process[] => {

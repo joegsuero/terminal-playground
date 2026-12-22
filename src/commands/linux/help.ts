@@ -149,7 +149,7 @@ export const which: Command = {
   description: "Show where a program is",
   execute: (args, session: ShellSession) => {
     const names = args.filter((a) => !a.startsWith("-"));
-    const found = names.map((n) => (session.findCommand(n) ? `/usr/bin/${n}` : session.findProgram(n)));
+    const found = names.map((n) => session.whereIs(n));
     // Like the real one: silence and status 1 for a name that is not there.
     if (names.length === 0 || found.includes(undefined)) session.status = 1;
     return lines(found.filter((p): p is string => p !== undefined));

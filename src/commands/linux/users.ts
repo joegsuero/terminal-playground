@@ -40,6 +40,9 @@ export const groups: Command = {
   },
 };
 
+/** Where sudo looks for programs, whatever PATH the user has (secure_path in /etc/sudoers). */
+const SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
 export const sudo: Command = {
   name: "sudo",
   description: "Run a command as root",
@@ -89,7 +92,7 @@ export const sudo: Command = {
 
     const saved = { user: session.user, envVars: session.envVars };
     session.user = target;
-    session.envVars = { ...saved.envVars, HOME: target.home, USER: target.name, LOGNAME: target.name, SUDO_USER: saved.user.name };
+    session.envVars = { ...saved.envVars, PATH: SECURE_PATH, HOME: target.home, USER: target.name, LOGNAME: target.name, SUDO_USER: saved.user.name };
     try {
       if (!session.isProgram(command[0])) {
         io.write([err(`sudo: ${command[0]}: command not found`)]);

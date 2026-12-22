@@ -5,6 +5,7 @@ import { archiveKind } from "@/lib/archive";
 import { findUser, listGroups } from "@/lib/access";
 import { globRegex } from "@/lib/glob";
 import { rawText } from "@/lib/process";
+import { deviceNumbers } from "@/lib/devices";
 import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
 import { err, flagProblem, joinPath, out, parseFlags } from "./util";
@@ -25,6 +26,7 @@ const humanSize = (bytes: number): string => {
 const colorOf = (item: FileSystemItem): TerminalSegment["color"] => {
   if (item.type === "link") return "link";
   if (item.type === "directory") return "dir";
+  if (item.device) return "device";
   if (item.content && archiveKind(item.content)) return "compressed";
   if (item.permissions.includes("x")) return "exec";
   return "default";
@@ -141,7 +143,7 @@ export const ls: Command = {
     const show = (items: Entry[]) => {
       if (items.length === 0) return;
       if (long) {
-        const size = (it: FileSystemItem) => (human ? humanSize(it.size) : String(it.size));
+        const size = (it: FileSystemItem) => (it.device ? deviceNumbers(it.device) : human ? humanSize(it.size) : String(it.size));
         const width = (get: (it: Entry) => string) => Math.max(...items.map((it) => get(it).length));
         const numbers = o.has("n", "numeric-uid-gid");
         const people = [

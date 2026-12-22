@@ -1,6 +1,6 @@
 import { Command, CommandStream, TerminalLine } from "@/types/types";
+import { sliceBytes } from "@/lib/bytes";
 import { cannotOpen, countFlag, titled } from "./text";
-import { fromBytes, toBytes } from "@/lib/bytes";
 import { parseSize } from "./pieces";
 import { badFlag, CommandFs, err, parseFlags, readSources, text } from "./util";
 
@@ -33,10 +33,7 @@ const parse = (args: string[]): TailOptions => {
   const n = size ?? 0;
   const cut = (content: string) => {
     // +5: from the fifth on. 5: the last five.
-    if (bytes) {
-      const all = toBytes(content);
-      return fromBytes(wanted.startsWith("+") ? all.slice(Math.max(0, n - 1)) : all.slice(Math.max(0, all.length - n)));
-    }
+    if (bytes) return n === 0 && !wanted.startsWith("+") ? "" : sliceBytes(content, wanted.startsWith("+") ? Math.max(0, n - 1) : -n);
     const rows = content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
     return (wanted.startsWith("+") ? rows.slice(Math.max(0, n - 1)) : n === 0 ? [] : rows.slice(-n)).join("");
   };

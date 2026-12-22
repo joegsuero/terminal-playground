@@ -1,12 +1,13 @@
 /** Looking at processes and ending them. */
+import { MEMORY, memoryUse } from "@/lib/hardware";
 import { Command, TerminalLine } from "@/types/types";
 import type { Process } from "@/lib/machine";
 import { Exit, ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
 import { cut, fill, hasScreen, isText, KEY, show, sizeOf, STYLE } from "@/lib/screen/frame";
-import { MEMORY, memoryUse } from "./memory";
-import { cpuSeconds, shortName, table } from "./ps";
+import { shortName } from "@/lib/liveFiles";
+import { cpuSeconds, table } from "./ps";
 import { err, lines, parseFlags } from "./util";
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -51,7 +52,7 @@ const cpuTime = (p: Process) => {
 
 const topHead = (session: ShellSession, rows: Row[]): string[] => {
   const all = rows.map((r) => r.p);
-  const { total, used, free, buffers, cache, available } = Object.fromEntries(Object.entries(memoryUse(session)).map(([k, n]) => [k, n / 1024]));
+  const { total, used, free, buffers, cache, available } = Object.fromEntries(Object.entries(memoryUse(session.machine)).map(([k, n]) => [k, n / 1024]));
   const mib = (n: number) => n.toFixed(1).padStart(8);
   const user = Math.min(98, 1.1 + rows.reduce((n, r) => n + r.cpu, 0) / 4);
   const stopped = session.jobs.all().filter((j) => j.state === "Stopped").length;
@@ -189,7 +190,7 @@ export const htop: Command = {
     for (;;) {
       const { rows: height, columns } = sizeOf(session);
       const half = Math.floor(columns / 2) - 1;
-      const used = memoryUse(session).used / 1024;
+      const used = memoryUse(session.machine).used / 1024;
       const tasks = rows.length;
       const g = (mib: number) => `${(mib / 1024).toFixed(2)}G`;
       const meters = [

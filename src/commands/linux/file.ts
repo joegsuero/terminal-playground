@@ -1,10 +1,13 @@
 import { Command } from "@/types/types";
 import { archiveKind } from "@/lib/archive";
 import { isZeros } from "@/lib/bytes";
+import { deviceNumbers } from "@/lib/devices";
+import { BINARY } from "@/lib/vfs";
 import { CommandFs, err, out } from "./util";
 
 const describe = (content: string): string => {
   if (content === "") return "empty";
+  if (content.startsWith(BINARY)) return "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, stripped";
   const kind = archiveKind(content);
   if (kind === "gzip") return "gzip compressed data, from Unix";
   if (kind === "bzip2") return "bzip2 compressed data, block size = 900k";
@@ -43,7 +46,7 @@ export const file: Command = {
     return names.map((name) => {
       const link = fs.getEntry(name);
       const item = fs.getFile(name);
-      const what = link?.type === "link" && !(follow && item) ? `${item ? "" : "broken "}symbolic link to ${link.target}` : !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? "directory" : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
+      const what = link?.type === "link" && !(follow && item) ? `${item ? "" : "broken "}symbolic link to ${link.target}` : !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? (item.permissions.endsWith("t") ? "sticky, directory" : "directory") : item.device ? `${item.permissions[0] === "b" ? "block" : "character"} special (${deviceNumbers(item.device).replace(", ", "/")})` : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
       return out(`${`${name}:`.padEnd(width)} ${what}`);
     });
   },

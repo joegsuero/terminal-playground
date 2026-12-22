@@ -56,8 +56,8 @@ export class MountedFileSystem extends VirtualFileSystem {
   /** The files of the container itself, without what is mounted. */
   own(): { getItem(abs: string): FileSystemItem | null; list(abs: string): FileSystemItem[]; covers(abs: string): boolean } {
     return {
-      getItem: (abs) => super.entry(abs),
-      list: (abs) => super.list(abs),
+      getItem: (abs) => super.stored(abs),
+      list: (abs) => super.storedIn(abs),
       covers: (abs) => this.mounts.some((m) => m.at === abs),
     };
   }

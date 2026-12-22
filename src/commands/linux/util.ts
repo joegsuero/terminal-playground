@@ -151,7 +151,7 @@ export interface CommandFs {
   /** Why the last change to a file was refused. */
   problem: string;
   /** The content of a file, or why it cannot be read. */
-  readForRedirect(path: string): { content: string } | { error: string };
+  readForRedirect(path: string, bytes?: number): { content: string } | { error: string };
   /** Get a file ready to be written: null, or why it cannot be. */
   openForWrite(path: string, append: boolean): string | null;
   /** A host that only this computer knows, or null. */
@@ -193,7 +193,9 @@ export const readSources = (
   fs: CommandFs,
   files: string[],
   stdin: string | undefined,
-  complain: (name: string, reason: string) => string
+  complain: (name: string, reason: string) => string,
+  /** How many bytes will be used, when that is known. Some devices never end. */
+  bytes?: number
 ): { sources: Source[]; problems: TerminalLine[]; inOrder: (print: (s: Source, i: number) => TerminalLine[]) => TerminalLine[] } => {
   const sources: Source[] = [];
   const problems: TerminalLine[] = [];
@@ -204,7 +206,7 @@ export const readSources = (
       all.push(sources[sources.length - 1]);
       continue;
     }
-    const file = fs.readForRedirect(name);
+    const file = fs.readForRedirect(name, bytes);
     if ("error" in file) problems.push(err(complain(name, file.error)));
     else sources.push({ name, content: file.content });
     all.push("error" in file ? problems[problems.length - 1] : sources[sources.length - 1]);
