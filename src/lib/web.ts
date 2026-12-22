@@ -11,6 +11,26 @@ export interface WebResponse {
   body: string;
 }
 
+/** What a server gets. */
+export interface WebRequest {
+  method: string;
+  /** "/a?b=1" */
+  path: string;
+  host: string;
+  data?: string;
+  /** Address it comes from. */
+  from: string;
+  agent: string;
+}
+
+/** A program that waits for connections on a port of a (simulated) computer. */
+export interface Server {
+  /** Only programs on the same computer can reach it (it listens on 127.0.0.1). */
+  local?: boolean;
+  /** null: it does not speak HTTP (a database). */
+  answer(request: WebRequest): WebResponse | null;
+}
+
 export interface ParsedUrl {
   scheme: string;
   host: string;
@@ -63,7 +83,7 @@ const httpbin = (u: ParsedUrl, method: string, data?: string): WebResponse => {
   return reply(404, "text/html", "<title>404 Not Found</title>\n<h1>Not Found</h1>\n");
 };
 
-export type WebResult = WebResponse | { error: "dns" | "refused" };
+export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" };
 
 /** Request a URL from the simulated internet. */
 export const request = (u: ParsedUrl, method = "GET", data?: string): WebResult => {

@@ -1,6 +1,7 @@
-import React, { useCallback, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { TerminalBase } from "./TerminalBase";
 import { TmuxTerminal } from "./TmuxTerminal";
+import { sleep, wake } from "@/commands/docker/runtime";
 import { DockerEngine } from "@/lib/DockerEngine";
 import { DockerSession } from "@/lib/DockerSession";
 import { loadSaved, STORAGE_KEYS } from "./storage";
@@ -17,6 +18,13 @@ export const DockerTerminal: React.FC<EnvironmentTerminalProps> = ({
     const stored = loadSaved(STORAGE_KEYS.docker);
     engineRef.current = stored ? DockerEngine.deserialize(stored) : new DockerEngine();
   }
+
+  // Containers go on by themselves while the environment is open.
+  useEffect(() => {
+    const engine = engineRef.current!;
+    wake(engine);
+    return () => sleep(engine);
+  }, []);
 
   const createSession = useCallback(() => new DockerSession(engineRef.current!), []);
   const serialize = useCallback(() => engineRef.current!.serialize(), []);

@@ -7,7 +7,7 @@
  * Commands receive `this` as their `fs` argument; the session implements the
  * file-system facade they expect (resolvePath, getFile, createFile, ...).
  */
-import { VirtualFileSystem, FileSystemItem, HOME } from "./vfs";
+import { VirtualFileSystem, FileSystemItem, HOME, newFile } from "./vfs";
 import { commands } from "@/commands/linux";
 import type { Command } from "@/types/types";
 import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
@@ -18,11 +18,12 @@ import { Interpreter } from "./interpreter";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
 import { modeToNumber, modeToString } from "./mode";
-import { Exit, Interrupt, LoopControl, Pause, rawText, Return, Running, Screen, ShellError } from "./process";
-import { ReplSession, ExecResult, CompletionResult, LiveStep } from "./repl";
+import { Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError } from "./process";
+import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep } from "./repl";
 import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
+import { ParsedUrl, request, WebResult } from "./web";
 import { buildPrompt, prettyCwd, ANSI } from "./ansi";
 
 const defaultEnv = (): Record<string, string> => ({
@@ -59,6 +60,21 @@ export const jobLine = (job: Job, mark = "+", pid = false): string => {
 export interface ShellOptions {
   hostname?: string;
   cwd?: string;
+  user?: User;
+  /** The whole environment, in place of the usual one. */
+  env?: Record<string, string>;
+  machine?: Machine;
+  /** How it shows in the list of processes. */
+  command?: string;
+}
+
+/** The file that is always empty, and forgets what it is given. */
+const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-") } };
+
+interface Guest {
+  shell: ShellSession;
+  /** The command that opened it. */
+  opener: LiveRun;
 }
 
 export class ShellSession implements ReplSession {
@@ -88,7 +104,7 @@ export class ShellSession implements ReplSession {
   /** $0 while a script runs. */
   script?: string;
   lineNumber = 1;
-  commandHistory: string[] = [];
+  private history: string[] = [];
   lastExit = 0;
   /** Set by a command that ends with a status other than 0 or 1. */
   status?: number;
@@ -106,17 +122,25 @@ export class ShellSession implements ReplSession {
   /** Commands `trap` left for a signal, or for EXIT. */
   traps: Record<string, string> = {};
 
+  /** What it calls itself in its messages: bash, or sh. */
+  shellName = "bash";
+  /** The shell the user is in now, opened by a command that waits for it. */
+  private guest?: Guest;
+  /** The computer went away (its container stopped): why, for the user. */
+  closed?: string;
+
   private screen = new Screen();
   /** Lines typed so far of a command that is not complete yet. */
   private pending = "";
 
   constructor(vfs: VirtualFileSystem, options: ShellOptions = {}) {
     this.vfs = vfs;
+    if (options.env) this.envVars = options.env;
     if (options.hostname) this.envVars.HOSTNAME = options.hostname;
     if (options.cwd && vfs.isDir(options.cwd)) this.cwd = this.envVars.PWD = this.envVars.OLDPWD = options.cwd;
-    this.user = findUser(vfs, "user") ?? ROOT;
-    this.machine = Machine.of(vfs);
-    this.process = this.machine.start({ ppid: 812, user: this.user.name, tty: this.machine.newTerminal(), command: "-bash", memory: 5_208 });
+    this.user = options.user ?? findUser(vfs, "user") ?? ROOT;
+    this.machine = options.machine ?? Machine.of(vfs);
+    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208 });
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
@@ -124,7 +148,7 @@ export class ShellSession implements ReplSession {
         if (lines.length > 0) this.onOutput?.(lines);
       }
     );
-    const startup = this.getFile(`${HOME}/.bashrc`)?.content;
+    const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
   }
 
@@ -146,6 +170,8 @@ export class ShellSession implements ReplSession {
   }
 
   close(): void {
+    this.guest?.opener.interrupt();
+    this.guest = undefined;
     this.jobs.stopAll();
     this.machine.end(this.pid);
   }
@@ -187,6 +213,7 @@ export class ShellSession implements ReplSession {
   /** The entry at a path; null when it is not there or cannot be reached. */
   getFile(path: string): FileSystemItem | null {
     const abs = this.resolvePath(path);
+    if (abs === NULL.path) return NULL.item;
     return blocked(this.vfs, abs, this.user) ? null : this.vfs.getItem(abs);
   }
 
@@ -227,7 +254,7 @@ export class ShellSession implements ReplSession {
   }
 
   createFile(path: string, content = ""): boolean {
-    if (path === "/dev/null") return true; // discard
+    if (path === NULL.path) return true; // discard
     if (!this.refuse(this.openForWrite(path, true))) return false;
     return this.vfs.writeFile(this.resolvePath(path), content);
   }
@@ -245,6 +272,7 @@ export class ShellSession implements ReplSession {
     const item = this.getFile(abs);
     if (!item) return this.refuse(this.whyMissing(path));
     if (item.owner !== this.user.name && this.user.uid !== 0) return this.refuse("Operation not permitted");
+    if (this.vfs.isReadOnly(abs)) return this.refuse("Read-only file system");
     return this.vfs.chmod(abs, permissions);
   }
 
@@ -255,6 +283,7 @@ export class ShellSession implements ReplSession {
     // Only root gives files away. An owner may choose among their own groups.
     const allowed = this.user.uid === 0 || (item.owner === this.user.name && (owner ?? item.owner) === item.owner && (group === undefined || this.user.groups.includes(group)));
     if (!allowed) return this.refuse("Operation not permitted");
+    if (this.vfs.isReadOnly(abs)) return this.refuse("Read-only file system");
     return this.vfs.chown(abs, owner ?? item.owner, group ?? item.group);
   }
 
@@ -269,7 +298,8 @@ export class ShellSession implements ReplSession {
       if (inside.length > 0 && !this.can(abs, "r")) return this.refuse("Permission denied");
       for (const child of inside) if (!this.removeItem(`${abs}/${child.name}`, true)) return false;
     }
-    return this.vfs.remove(abs, true);
+    // What cannot go although it may be written: something is mounted there.
+    return this.vfs.remove(abs, true) || this.refuse("Device or resource busy");
   }
 
   copyItem(src: string, dest: string, recursive = false): boolean {
@@ -306,7 +336,7 @@ export class ShellSession implements ReplSession {
       if (item.type !== "directory") return this.refuse("Is a directory");
       if (this.vfs.list(to).length > 0) return this.refuse("Directory not empty");
     }
-    return this.refuse(lockedIn(this.vfs, from, this.user) ?? lockedIn(this.vfs, to, this.user)) && this.vfs.move(from, to);
+    return this.refuse(lockedIn(this.vfs, from, this.user) ?? lockedIn(this.vfs, to, this.user)) && (this.vfs.move(from, to) || this.refuse("Device or resource busy"));
   }
 
   /** Make a new entry belong to the current user, with the mode umask leaves. */
@@ -327,10 +357,12 @@ export class ShellSession implements ReplSession {
    */
   openForWrite(path: string, append: boolean): string | null {
     const abs = this.resolvePath(path);
+    if (abs === NULL.path) return null;
     const reason = blocked(this.vfs, abs, this.user);
     if (reason) return reason;
     const item = this.vfs.getItem(abs);
     if (item?.type === "directory" || path.endsWith("/")) return "Is a directory";
+    if (this.vfs.isReadOnly(abs)) return "Read-only file system";
     if (item && !permits(item, this.user, "w")) return "Permission denied";
     if (!item) {
       const locked = lockedIn(this.vfs, abs, this.user);
@@ -343,6 +375,7 @@ export class ShellSession implements ReplSession {
 
   /** Add text at the end of a file openForWrite prepared. */
   append(abs: string, text: string): void {
+    if (abs === NULL.path) return;
     this.vfs.writeFile(abs, (this.vfs.getItem(abs)?.content ?? "") + text);
   }
 
@@ -452,6 +485,11 @@ export class ShellSession implements ReplSession {
     return Object.hasOwn(commands, name) ? commands[name] : undefined;
   }
 
+  /** What to say, besides "command not found", about a program that could be here. */
+  hintFor(_name: string): string | undefined {
+    return undefined;
+  }
+
   get commandNames(): string[] {
     const names = [commands, builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o));
     return [...new Set(names)].filter((n) => /^\w/.test(n));
@@ -478,6 +516,18 @@ export class ShellSession implements ReplSession {
     if (name.includes("/")) return runs(name) ? name : undefined;
     const dirs = (this.envVars.PATH ?? "").split(":").filter(Boolean);
     return dirs.map((d) => `${d.replace(/\/$/, "")}/${name}`).find(runs);
+  }
+
+  // ---- Network ----------------------------------------------------------------
+
+  /** Address of a host that only this computer knows (a container), or null. */
+  lookup(_host: string): string | null {
+    return null;
+  }
+
+  /** Ask a web server for something. */
+  request(url: ParsedUrl, method = "GET", data?: string): WebResult {
+    return request(url, method, data);
   }
 
   // ---- History expansion --------------------------------------------------
@@ -520,11 +570,13 @@ export class ShellSession implements ReplSession {
 
   private failure(message: string, code: number): ExecResult {
     this.lastExit = code;
-    return { lines: [{ id: generateId(), type: "error", content: `bash: ${message}`, timestamp: new Date() }], code };
+    return { lines: [{ id: generateId(), type: "error", content: `${this.shellName}: ${message}`, timestamp: new Date() }], code };
   }
 
   /** Public entry point: runs a line and records it in history. */
   execute(input: string): ExecResult {
+    if (this.guest) return this.inGuest(this.guest, input);
+    if (this.closed) return { lines: [noteLine(this.closed)], exit: true };
     if (!this.pending && !input.trim()) return { lines: this.jobNews() };
 
     let line = this.pending ? input : input.trim();
@@ -556,7 +608,28 @@ export class ShellSession implements ReplSession {
     return { ...this.launch(program), echo };
   }
 
+  /**
+   * Run a line in the shell a command opened. When that shell is left, the
+   * command goes on, and so does whatever came after it on its line.
+   */
+  private inGuest(guest: Guest, input: string): ExecResult {
+    const { stream, ...result } = guest.shell.execute(input);
+    let run = stream;
+    const pass = (step: LiveStep): LiveStep => {
+      if (!step.exit || this.guest !== guest) return step;
+      this.guest = undefined;
+      run = guest.opener;
+      const after = run.tick();
+      return { ...after, lines: [...step.lines, ...after.lines] };
+    };
+    const { next, done, ...first } = pass({ next: stream?.delay ?? null, done: !stream, ...result });
+    // Leaving is not a failure, whatever the last command in there ended with.
+    if (done) return run === guest.opener ? { ...first, code: 0 } : first;
+    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt() } };
+  }
+
   cancel(): void {
+    if (this.guest) return this.guest.shell.cancel();
     this.pending = "";
     this.lastExit = 130;
   }
@@ -580,6 +653,10 @@ export class ShellSession implements ReplSession {
       if (done) lines.push(...this.jobNews());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
       const pause = value as Pause;
+      if ("attach" in pause) {
+        this.guest = { shell: pause.attach, opener: stream };
+        return { lines, next: null, done: true, code: 0 };
+      }
       return {
         lines,
         next: "wait" in pause ? pause.wait : null,
@@ -588,16 +665,13 @@ export class ShellSession implements ReplSession {
       };
     };
 
-    const { next, done, ...first } = step(() => running.next());
-    if (done) return first;
-    return {
-      ...first,
-      stream: {
-        delay: next ?? 0,
-        tick: (answer) => step(() => running.next(answer)),
-        interrupt: () => step(() => running.throw(new Interrupt())).lines,
-      },
+    const stream: LiveRun = {
+      delay: 0,
+      tick: (answer) => step(() => running.next(answer)),
+      interrupt: () => step(() => running.throw(new Interrupt())).lines,
     };
+    const { next, done, ...first } = step(() => running.next());
+    return done ? first : { ...first, stream: { ...stream, delay: next ?? 0 } };
   }
 
   /** Turn everything that can cut a command line short into an exit status. */
@@ -618,7 +692,7 @@ export class ShellSession implements ReplSession {
       else if (e instanceof Return) message = "return: can only `return' from a function or sourced script";
       else if (e instanceof LoopControl) message = `${e.kind}: only meaningful in a \`for', \`while', or \`until' loop`;
       else throw e;
-      screen.write(rawText(`bash: ${message}\n`, "error"));
+      screen.write(rawText(`${this.shellName}: ${message}\n`, "error"));
       this.lastExit = e instanceof ShellError ? e.code : 1;
     }
   }
@@ -639,7 +713,18 @@ export class ShellSession implements ReplSession {
 
   // ---- ReplSession surface -----------------------------------------------
 
+  /** The lines typed in the shell the user is in. */
+  get commandHistory(): string[] {
+    return this.guest ? this.guest.shell.commandHistory : this.history;
+  }
+
+  /** The shell the user is in: this one, or one a command opened. */
+  get current(): ShellSession {
+    return this.guest?.shell.current ?? this;
+  }
+
   prompt(): string {
+    if (this.guest) return this.guest.shell.prompt();
     return this.pending ? "> " : buildPrompt(this);
   }
 
@@ -660,10 +745,11 @@ export class ShellSession implements ReplSession {
 
   saveEditorFile(path: string, content: string): void {
     // Like vim and nano, end the last line.
-    this.createFile(path, content === "" || content.endsWith("\n") ? content : content + "\n");
+    this.current.createFile(path, content === "" || content.endsWith("\n") ? content : content + "\n");
   }
 
   complete(before: string): CompletionResult {
+    if (this.guest) return this.guest.shell.complete(before);
     // Only the command being typed matters: what follows the last | && ; or (.
     const current = before.slice(before.search(/[^|&;(]*$/)).trimStart();
     const word = current.match(/(\S*)$/)?.[1] ?? "";

@@ -1,6 +1,6 @@
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
-import { addressOf, parseUrl, request } from "@/lib/web";
+import { addressOf, parseUrl } from "@/lib/web";
 import { baseName, CommandFs, err, info, joinPath, out, parseFlags } from "./util";
 
 const stamp = () => {
@@ -32,15 +32,15 @@ export const wget: Command = {
         continue;
       }
       const url = `${u.scheme}://${u.host}${[80, 443].includes(u.port) ? "" : `:${u.port}`}${u.path}`;
-      const res = request(u);
+      const res = fs.request(u);
       if ("error" in res && res.error === "dns") {
         lines.push(err(`--${stamp()}--  ${url}\nResolving ${u.host} (${u.host})... failed: Name or service not known.\nwget: unable to resolve host address '${u.host}'`));
         continue;
       }
-      const ip = u.host === "localhost" ? "127.0.0.1" : addressOf(u.host);
+      const ip = u.host === "localhost" ? "127.0.0.1" : fs.lookup(u.host) ?? addressOf(u.host);
       const intro = `--${stamp()}--  ${url}\nResolving ${u.host} (${u.host})... ${ip}\nConnecting to ${u.host} (${u.host})|${ip}|:${u.port}... `;
       if ("error" in res) {
-        lines.push(err(`${intro}failed: Connection refused.`));
+        lines.push(err(res.error === "empty" ? `${intro}connected.\nHTTP request sent, awaiting response... No data received.` : `${intro}failed: Connection refused.`));
         continue;
       }
       say(`${intro}connected.\nHTTP request sent, awaiting response... ${res.status} ${res.reason}`);

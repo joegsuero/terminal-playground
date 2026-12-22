@@ -70,6 +70,7 @@ export const blocked = (vfs: VirtualFileSystem, abs: string, user: User): string
 export const lockedIn = (vfs: VirtualFileSystem, abs: string, user: User): string | null => {
   const reason = blocked(vfs, abs, user);
   if (reason) return reason;
+  if (vfs.isReadOnly(abs)) return "Read-only file system";
   const parent = vfs.getItem(parentOf(abs))!;
   if (!permits(parent, user, "w")) return "Permission denied";
   // In a sticky directory (/tmp) only the owner removes or replaces a file.

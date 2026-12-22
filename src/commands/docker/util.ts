@@ -3,22 +3,14 @@
  * option parsing, image references, lookups and table rendering.
  */
 import type { DockerEngine } from "@/lib/DockerEngine";
-import type { ProcessIO } from "@/lib/process";
+import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { DockerContainer, DockerImage } from "@/types/types";
 import { parseSize } from "@/lib/imageArchive";
-import { imageInfo } from "./catalog";
 
 export { parseSize };
 
 // ---- Handler contract -------------------------------------------------------
-
-/** Enter a shell inside a container (`docker run -it`, `docker exec -it`). */
-export interface Attach {
-  containerId: string;
-  /** `docker run -it`: leaving the shell stops the container. `exec`: it does not. */
-  stopOnExit: boolean;
-}
 
 export interface DockerOutput {
   out?: string;
@@ -28,7 +20,8 @@ export interface DockerOutput {
   err?: string;
   /** A dimmed aside from the simulator (what real Docker would do differently). */
   note?: string;
-  attach?: Attach;
+  /** Exit status, when it is not 1 after an error and 0 otherwise. */
+  code?: number;
 }
 
 /** The shell `docker` was typed in, for its files and its input. */
@@ -37,8 +30,11 @@ export interface Client {
   io: ProcessIO;
 }
 
-/** `args` are the words after the subcommand: for `docker run -d nginx`, ["-d", "nginx"]. */
-export type DockerCommandFunction = (args: string[], engine: DockerEngine, client: Client) => DockerOutput | string;
+/**
+ * `args` are the words after the subcommand: for `docker run -d nginx`, ["-d", "nginx"].
+ * Commands that take their time are generators, and return the exit status.
+ */
+export type DockerCommandFunction = (args: string[], engine: DockerEngine, client: Client) => DockerOutput | string | Running;
 
 /** Thrown by handlers; the session prints the message as an error line. */
 export class DockerError extends Error {}
@@ -289,17 +285,16 @@ export const subnetOf = (engine: DockerEngine, network: string): string | null =
   return i === -1 ? null : `172.${17 + i}`;
 };
 
-/** A stable IP for a running container on its network ("" when it has none). */
-export const containerIp = (engine: DockerEngine, c: DockerContainer): string => {
-  if (c.status !== "running") return "";
-  const net = subnetOf(engine, c.network ?? "bridge");
-  if (!net) return "";
-  const peers = engine.containers.filter((o) => (o.network ?? "bridge") === (c.network ?? "bridge"));
-  return `${net}.0.${2 + peers.indexOf(c)}`;
-};
+/** The address of a running container on its network ("" when it has none). */
+export const containerIp = (_engine: DockerEngine, c: DockerContainer): string => (c.status === "running" ? c.ip ?? "" : "");
 
-/** How a container's or image's image behaves, following commit/tag/load back to a catalog image. */
-export const infoForImage = (engine: DockerEngine, ref: string, imageId?: string) => {
-  const img = (imageId && engine.images.find((i) => i.id === imageId)) || findImage(engine, ref);
-  return imageInfo(img?.base ?? (img ? img.repository : parseRef(ref).repository));
+/** The first address nobody uses on a network. .1 is the gateway. */
+export const freeIp = (engine: DockerEngine, network: string): string | undefined => {
+  const net = subnetOf(engine, network);
+  if (!net) return undefined;
+  const taken = new Set(engine.containers.filter((c) => c.status === "running").map((c) => c.ip));
+  for (let n = 2; ; n++) {
+    const ip = `${net}.${Math.floor(n / 256)}.${n % 256}`;
+    if (!taken.has(ip)) return ip;
+  }
 };

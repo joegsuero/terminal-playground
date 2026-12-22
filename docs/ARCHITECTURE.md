@@ -37,9 +37,11 @@ nothing else about them, which is what makes adding an environment cheap.
 - **`ShellSession`** owns a cwd, variables, aliases, functions and history. It
   hands each line to the shell language described below.
 - **`DockerSession`** is a `ShellSession` on the computer Docker runs on
-  (`dockerHost.ts`), with one more command: `docker`. After `docker run -it` /
-  `docker exec -it` it attaches to a small shell inside the container until
-  `exit` or Ctrl+D.
+  (`dockerHost.ts`), with one more command: `docker`.
+- **`ContainerSession`** is a `ShellSession` inside a container: its own files,
+  processes and users, and only the programs its image has. `docker run -it` and
+  `docker exec -it` pause with `{ attach: session }`, the lines typed go to that
+  session, and the command goes on when it is left.
 
 Every pane gets its own session, but all Linux panes share one
 `VirtualFileSystem` and all Docker panes share one `DockerEngine`. Writing a
@@ -115,11 +117,23 @@ Real Docker cannot run in a browser and a hosted daemon would need a backend,
 so the CLI is simulated (`src/commands/docker/`). A fresh daemon starts empty,
 like a new install, with the `bridge`, `host` and `none` networks.
 
-- `catalog.ts` decides how an image behaves: a **service** keeps running (nginx,
-  postgres), a **task** exits (hello-world), a **shell** image exits unless it
-  gets a terminal (ubuntu, alpine).
+- `catalog.ts` describes the images: size, entrypoint, command, ports, version.
+  `rootfs.ts` turns that into files, and `packages.ts` has what `apt-get` and
+  `apk` can add. Programs are files too, so an image without `curl` has no `curl`.
+- `runtime.ts` runs the main process of each container: a generator like any
+  command, moved along by a timer, that writes to the container's log. The
+  container is running for as long as it is. `programs.ts`, `nginx.ts` and
+  `apps.ts` hold the servers and languages.
+- There is no JavaScript or Python engine in a container. `appSource.ts` reads
+  simple programs and works out what they print, where they listen and what they
+  answer, so changing `server.js` changes what the app says.
+- `files.ts` joins the files a container sees: its image's, its own changes and
+  its mounts (`lib/mounts.ts`). A volume is a directory of the host, under
+  `/var/lib/docker/volumes`. Only what a container changed is saved
+  (`lib/fsChanges.ts`).
 - `cli.ts` is the `docker` command itself. Handlers take `(args, engine, client)`,
-  where `client` is the shell it was typed in, and return `{ out, err, note, attach }`. Daemon
+  where `client` is the shell it was typed in, and return `{ out, err, note }`, or
+  are generators when they take their time. Daemon
   errors are thrown as `DockerError` and use the real messages: name conflicts,
   busy ports, images in use, *pull access denied*.
 - `note` is a dimmed aside from the simulator, kept apart from program output,

@@ -1,169 +1,139 @@
 /**
- * What the simulator knows about well-known images: how big they are, what
- * they run by default, whether they keep running (a service) or exit (a task
- * or a shell), and what their logs look like. Unknown images get sensible
- * defaults, so `docker run anything` still works.
+ * What the simulator knows about well-known images: their size, what they run,
+ * and the system they are built on. rootfs.ts turns this into files. Images
+ * nobody described here get sensible defaults, so `docker run` still works.
  */
-import type { DockerContainer } from "@/types/types";
 
-export type ImageKind =
-  /** Keeps running: nginx, postgres, an app image. */
-  | "service"
-  /** Runs its command and exits: hello-world. */
-  | "task"
-  /** A base OS image whose default command is a shell: exits unless -it. */
-  | "shell";
+export type Os = "debian" | "ubuntu" | "alpine";
 
-export interface ImageInfo {
-  kind: ImageKind;
-  size: string;
-  /** Default command, as `docker ps` shows it. */
-  cmd: string;
-  /** Port the image exposes, if any. */
-  port?: number;
-  os: "debian" | "ubuntu" | "alpine";
-  /** Startup log lines (without timestamps). */
-  logs: (c: DockerContainer) => string[];
-  /** Files under "/" worth listing beyond the usual top-level dirs. */
-  files?: Record<string, string[]>;
+/** What an image says about the containers made from it. */
+export interface ImageConfig {
+  /** Runs first, with the command as its arguments. */
+  entrypoint: string[];
+  cmd: string[];
+  /** NAME=value. */
+  env: string[];
+  workdir: string;
+  user: string;
+  ports: number[];
+  volumes: string[];
 }
 
-const nginxLogs = () => [
-  "/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration",
-  "/docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh",
-  "/docker-entrypoint.sh: Configuration complete; ready for start up",
-  "[notice] 1#1: nginx/1.25.3",
-  "[notice] 1#1: start worker processes",
-];
+export interface ImageSpec {
+  /** "nginx": the key in the catalog. */
+  name: string;
+  os: Os;
+  size: string;
+  /** Version of the main program: "16.20.2" for node:16-alpine. */
+  version: string;
+  config: ImageConfig;
+  /** Programs it brings beyond its base system. */
+  programs: string[];
+  /** A server this playground only knows by name: it says it started, and stays. */
+  generic?: boolean;
+}
 
-const CATALOG: Record<string, ImageInfo> = {
-  "hello-world": {
-    kind: "task",
-    size: "13.3kB",
-    cmd: "/hello",
-    os: "debian",
-    logs: () => HELLO.split("\n"),
-  },
+interface Entry {
+  os?: Os;
+  size: string;
+  /** Size of the -alpine and -slim variants. */
+  small?: string;
+  version: string;
+  /** Newest version of each major one, for tags like node:18. */
+  versions?: Record<string, string>;
+  entrypoint?: string[];
+  cmd: string[];
+  env?: (version: string) => string[];
+  port?: number;
+  workdir?: string;
+  programs?: string[];
+  generic?: boolean;
+}
+
+const ENTRYPOINT = ["docker-entrypoint.sh"];
+
+const CATALOG: Record<string, Entry> = {
+  "hello-world": { size: "13.3kB", version: "1", cmd: ["/hello"] },
   nginx: {
-    kind: "service",
-    size: "187MB",
-    cmd: "/docker-entrypoint.sh nginx -g 'daemon off;'",
-    port: 80,
-    os: "debian",
-    logs: nginxLogs,
-    files: { "/usr/share/nginx/html": ["50x.html", "index.html"], "/etc/nginx": ["conf.d", "mime.types", "nginx.conf"] },
+    size: "187MB", small: "42.6MB", version: "1.25.3",
+    versions: { "1.24": "1.24.0", "1.25": "1.25.3" },
+    entrypoint: ["/docker-entrypoint.sh"], cmd: ["nginx", "-g", "daemon off;"], port: 80,
+    env: (v) => [`NGINX_VERSION=${v}`], programs: ["nginx", "curl"],
   },
-  httpd: {
-    kind: "service",
-    size: "168MB",
-    cmd: "httpd-foreground",
-    port: 80,
-    os: "debian",
-    logs: () => ["AH00558: httpd: Could not reliably determine the server's fully qualified domain name", "Apache/2.4.58 (Unix) configured -- resuming normal operations"],
-  },
+  httpd: { size: "168MB", small: "59.4MB", version: "2.4.58", cmd: ["httpd-foreground"], port: 80, workdir: "/usr/local/apache2", programs: ["httpd-foreground"], env: (v) => [`HTTPD_VERSION=${v}`] },
   postgres: {
-    kind: "service",
-    size: "432MB",
-    cmd: "docker-entrypoint.sh postgres",
-    port: 5432,
-    os: "debian",
-    logs: (c) =>
-      (c.env ?? []).some((e) => e.startsWith("POSTGRES_PASSWORD="))
-        ? [
-            "PostgreSQL init process complete; ready for start up.",
-            "LOG:  starting PostgreSQL 16.1 on x86_64-pc-linux-gnu",
-            "LOG:  listening on IPv4 address \"0.0.0.0\", port 5432",
-            "LOG:  database system is ready to accept connections",
-          ]
-        : [
-            "Error: Database is uninitialized and superuser password is not specified.",
-            "       You must specify POSTGRES_PASSWORD to a non-empty value for the",
-            "       superuser. For example, \"-e POSTGRES_PASSWORD=password\" on \"docker run\".",
-          ],
+    size: "432MB", small: "240MB", version: "16.1", versions: { 13: "13.13", 14: "14.10", 15: "15.5", 16: "16.1" },
+    entrypoint: ENTRYPOINT, cmd: ["postgres"], port: 5432,
+    env: (v) => [`PG_MAJOR=${v.split(".")[0]}`, `PG_VERSION=${v}`, "PGDATA=/var/lib/postgresql/data"], programs: ["postgres", "psql", "pg_isready"],
   },
-  mysql: {
-    kind: "service",
-    size: "577MB",
-    cmd: "docker-entrypoint.sh mysqld",
-    port: 3306,
-    os: "debian",
-    logs: () => ["[Server] /usr/sbin/mysqld (mysqld 8.2.0) starting as process 1", "[Server] ready for connections. Version: '8.2.0'  port: 3306"],
-  },
-  redis: {
-    kind: "service",
-    size: "138MB",
-    cmd: "docker-entrypoint.sh redis-server",
-    port: 6379,
-    os: "debian",
-    logs: () => ["# Redis version=7.2.3, bits=64, commit=00000000", "* Ready to accept connections tcp"],
-  },
+  mysql: { size: "577MB", version: "8.2.0", entrypoint: ENTRYPOINT, cmd: ["mysqld"], port: 3306, env: (v) => [`MYSQL_VERSION=${v}-1.el8`], programs: ["mysqld", "mysql"] },
+  mariadb: { size: "405MB", version: "11.2.2", entrypoint: ENTRYPOINT, cmd: ["mariadbd"], port: 3306, env: (v) => [`MARIADB_VERSION=1:${v}+maria~ubu2204`], programs: ["mariadbd", "mysql"] },
+  redis: { size: "138MB", small: "41MB", version: "7.2.3", entrypoint: ENTRYPOINT, cmd: ["redis-server"], port: 6379, workdir: "/data", env: (v) => [`REDIS_VERSION=${v}`], programs: ["redis-server", "redis-cli"] },
   node: {
-    kind: "service",
-    size: "118MB",
-    cmd: "docker-entrypoint.sh node",
-    port: 3000,
-    os: "alpine",
-    logs: (c) => {
-      const link = c.links?.[0];
-      if (!link) return ["> app@1.0.0 start", "Server listening on port 3000"];
-      const alias = link.split(":")[1] ?? link.split(":")[0];
-      return ["> app@1.0.0 start", `Connecting to postgres at ${alias}:5432...`, "Connected to database", "Server listening on port 3000"];
-    },
+    size: "1.1GB", small: "118MB", version: "21.5.0", versions: { 14: "14.21.3", 16: "16.20.2", 18: "18.19.0", 20: "20.10.0", 21: "21.5.0", 22: "22.12.0", lts: "20.10.0" },
+    entrypoint: ENTRYPOINT, cmd: ["node"], env: (v) => [`NODE_VERSION=${v}`, "YARN_VERSION=1.22.19"], programs: ["node", "npm", "npx", "yarn"],
   },
   python: {
-    kind: "shell",
-    size: "1.02GB",
-    cmd: "python3",
-    os: "debian",
-    logs: () => [],
+    size: "1.02GB", small: "130MB", version: "3.12.1", versions: { 3.9: "3.9.18", "3.10": "3.10.13", 3.11: "3.11.7", 3.12: "3.12.1", 3: "3.12.1" },
+    cmd: ["python3"], env: (v) => ["LANG=C.UTF-8", `PYTHON_VERSION=${v}`], programs: ["python3", "python", "pip", "pip3"],
   },
-  ubuntu: { kind: "shell", size: "77.9MB", cmd: "/bin/bash", os: "ubuntu", logs: () => [] },
-  debian: { kind: "shell", size: "117MB", cmd: "bash", os: "debian", logs: () => [] },
-  alpine: { kind: "shell", size: "7.8MB", cmd: "/bin/sh", os: "alpine", logs: () => [] },
-  busybox: { kind: "shell", size: "4.26MB", cmd: "sh", os: "alpine", logs: () => [] },
+  ubuntu: { os: "ubuntu", size: "77.9MB", version: "22.04", cmd: ["/bin/bash"], programs: ["ps", "top", "free", "uptime", "pgrep", "pkill"] },
+  debian: { size: "117MB", small: "74.8MB", version: "12", cmd: ["bash"] },
+  alpine: { os: "alpine", size: "7.8MB", version: "3.19.0", cmd: ["/bin/sh"] },
+  busybox: { os: "alpine", size: "4.26MB", version: "1.36.1", cmd: ["sh"] },
 };
 
-/** Images built or committed by the learner behave like an app service. */
-const APP: ImageInfo = {
-  kind: "service",
-  size: "126MB",
-  cmd: "docker-entrypoint.sh npm start",
-  port: 3000,
-  os: "alpine",
-  logs: () => ["> app@1.0.0 start", "> node server.js", "Server listening on port 3000"],
+/** Other official images: the ones that open a shell, and the servers. */
+const WITH_SHELL = ["golang", "rust", "gcc", "centos", "fedora", "amazonlinux", "rockylinux", "bash", "openjdk", "eclipse-temurin", "php", "ruby", "perl"];
+const SERVERS: Record<string, [command: string, port: number]> = {
+  mongo: ["mongod", 27017], rabbitmq: ["rabbitmq-server", 5672], memcached: ["memcached", 11211], caddy: ["caddy", 80], traefik: ["traefik", 80],
+  haproxy: ["haproxy", 80], wordpress: ["apache2-foreground", 80], ghost: ["ghost", 2368], nextcloud: ["apache2-foreground", 80], registry: ["registry", 5000],
+  elasticsearch: ["elasticsearch", 9200], influxdb: ["influxd", 8086], cassandra: ["cassandra", 9042], couchdb: ["couchdb", 5984], sonarqube: ["sonarqube", 9000],
+  vault: ["vault", 8200], consul: ["consul", 8500], nats: ["nats-server", 4222],
 };
-
-/** Other official images `docker pull` accepts; they behave like a generic service. */
-const OFFICIAL = [
-  "mongo", "mariadb", "rabbitmq", "memcached", "golang", "php", "ruby", "rust", "openjdk",
-  "eclipse-temurin", "gcc", "perl", "caddy", "traefik", "haproxy", "wordpress", "ghost",
-  "nextcloud", "registry", "centos", "fedora", "amazonlinux", "rockylinux", "elasticsearch",
-  "influxdb", "cassandra", "couchdb", "sonarqube", "vault", "consul", "bash", "nats",
-];
-
-const generic = (name: string): ImageInfo => ({
-  kind: "service",
-  size: "215MB",
-  cmd: `docker-entrypoint.sh ${name}`,
-  os: "debian",
-  logs: () => [`Starting ${name}...`, `${name} is ready`],
-});
 
 /** "library/nginx" -> "nginx"; "docker.io/library/redis" -> "redis". */
 const officialName = (repository: string) => repository.replace(/^(docker\.io\/)?(library\/)?/, "");
 
-/** How an image behaves. `base` is the catalog image it derives from, when known. */
-export const imageInfo = (repository: string): ImageInfo => {
-  const name = officialName(repository);
-  if (CATALOG[name]) return CATALOG[name];
-  if (OFFICIAL.includes(name)) return generic(name);
-  return APP;
+const entryFor = (name: string): Entry | undefined => {
+  if (Object.hasOwn(CATALOG, name)) return CATALOG[name];
+  if (WITH_SHELL.includes(name)) return { size: "215MB", version: "1", cmd: [name === "bash" ? "bash" : "/bin/bash"] };
+  if (!Object.hasOwn(SERVERS, name)) return undefined;
+  const [command, port] = SERVERS[name];
+  return { size: "215MB", version: "1", cmd: [command], port, programs: [command], generic: true };
 };
 
 /** Whether `docker pull` can find the repository on the (simulated) Docker Hub. */
-export const onDockerHub = (repository: string) => {
+export const onDockerHub = (repository: string) => entryFor(officialName(repository)) !== undefined;
+
+export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/** An image of the catalog, or undefined when there is no such image. */
+export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undefined => {
   const name = officialName(repository);
-  return name in CATALOG || OFFICIAL.includes(name);
+  const entry = entryFor(name);
+  if (!entry) return undefined;
+  const os = entry.os ?? (tag.includes("alpine") ? "alpine" : "debian");
+  const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|jammy).*$/, "");
+  const known = Object.entries(entry.versions ?? {}).find(([major]) => wanted === major)?.[1];
+  const version = known ?? (/^\d+(\.\d+)+$/.test(wanted) ? wanted : entry.version);
+  return {
+    name,
+    os,
+    size: /alpine|slim/.test(tag) && entry.small ? entry.small : entry.size,
+    version,
+    config: {
+      entrypoint: entry.entrypoint ?? [],
+      cmd: entry.cmd,
+      env: [`PATH=${PATH}`, ...(entry.env?.(version) ?? [])],
+      workdir: entry.workdir ?? "",
+      user: "",
+      ports: entry.port ? [entry.port] : [],
+      volumes: [],
+    },
+    programs: entry.programs ?? [],
+    generic: entry.generic,
+  };
 };
 
 export const HELLO = `
@@ -182,23 +152,31 @@ To generate this message, Docker took the following steps:
 To try something more ambitious, you can run an Ubuntu container with:
  $ docker run -it ubuntu bash
 
-For more examples and ideas, visit:
- https://docs.docker.com/get-started/`;
+Share images, automate workflows, and more with a free Docker ID:
+ https://hub.docker.com/
 
-export const OS_RELEASE: Record<ImageInfo["os"], string> = {
+For more examples and ideas, visit:
+ https://docs.docker.com/get-started/
+`;
+
+export const OS_RELEASE: Record<Os, string> = {
   debian: `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
 NAME="Debian GNU/Linux"
 VERSION_ID="12"
 VERSION="12 (bookworm)"
-ID=debian`,
+VERSION_CODENAME=bookworm
+ID=debian
+`,
   ubuntu: `PRETTY_NAME="Ubuntu 22.04.3 LTS"
 NAME="Ubuntu"
 VERSION_ID="22.04"
 VERSION="22.04.3 LTS (Jammy Jellyfish)"
 ID=ubuntu
-ID_LIKE=debian`,
+ID_LIKE=debian
+`,
   alpine: `NAME="Alpine Linux"
 ID=alpine
 VERSION_ID=3.19.0
-PRETTY_NAME="Alpine Linux v3.19"`,
+PRETTY_NAME="Alpine Linux v3.19"
+`,
 };

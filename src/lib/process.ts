@@ -6,6 +6,7 @@
 import type { TerminalLine } from "@/types/types";
 import type { Interpreter } from "./interpreter";
 import type { EditorRequest } from "./repl";
+import type { ShellSession } from "./ShellSession";
 import { generateId } from "./terminalUtils";
 
 /** Why a command stopped for a moment. */
@@ -15,7 +16,12 @@ export type Pause =
   /** Continue with a line the user types; null when they press Ctrl+D. */
   | { ask: { prompt: string; secret?: boolean } }
   /** Continue when the editor closes. */
-  | { edit: EditorRequest };
+  | { edit: EditorRequest }
+  /** Continue when the user leaves this other shell (one inside a container). */
+  | { attach: ShellSession };
+
+/** The longest a timer can wait: for servers, which only end when they are stopped. */
+export const FOREVER = 2 ** 31 - 1;
 
 export type Running<T = number> = Generator<Pause, T, string | null | undefined>;
 
@@ -55,6 +61,14 @@ export const textOf = (line: TerminalLine) => (line.raw ? line.content : line.co
 
 /** Simulator asides are for the person watching: they never enter a pipe or a file. */
 export const isNote = (line: TerminalLine) => line.segments?.[0]?.color === "note";
+
+export const noteLine = (text: string): TerminalLine => ({
+  id: generateId(),
+  type: "output",
+  content: text,
+  segments: [{ text, color: "note" }],
+  timestamp: new Date(),
+});
 
 export const nowhere: Sink = { write: () => {} };
 

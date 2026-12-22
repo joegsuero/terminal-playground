@@ -26,6 +26,9 @@ export interface FileSystemData {
 
 export const HOME = "/home/user";
 
+/** How the content of a program starts, when it is not a script. */
+export const BINARY = "\u007fELF\n";
+
 /** Version of the saved format. Saves without one hold just the tree. */
 const FORMAT = 2;
 
@@ -181,6 +184,20 @@ export class VirtualFileSystem {
       this.data[parent] = [...items, fileItem(name, content)];
     }
     return true;
+  }
+
+  /** Set an entry exactly as given: content, owner, mode and date. */
+  put(abs: string, item: FileSystemItem): void {
+    const parent = this.parentOf(abs);
+    const name = this.baseName(abs);
+    if (!(parent in this.data)) this.mkdir(parent, true);
+    this.data[parent] = [...this.data[parent].filter((i) => i.name !== name), { ...item, name }];
+    if (item.type === "directory") this.data[abs] ??= [];
+  }
+
+  /** Whether the entry is on something mounted read-only. */
+  isReadOnly(_abs: string): boolean {
+    return false;
   }
 
   touch(abs: string): boolean {

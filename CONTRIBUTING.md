@@ -36,13 +36,14 @@ src/
 │   ├── builtins.ts       Commands that change the shell itself: export, read, test...
 │   ├── ShellSession.ts   Linux session: cwd, variables, aliases, history
 │   ├── DockerSession.ts  Docker session: a ShellSession with the docker command
+│   ├── ContainerSession.ts  A shell inside a container
 │   ├── DockerEngine.ts   Simulated daemon state: containers, images, volumes, networks
 │   ├── vfs.ts            The virtual file system
 │   ├── ReadlineShell.ts  Line editing, history, completion, Ctrl+C, live output
 │   └── repl.ts           The ReplSession contract shared by both backends
 ├── commands/
 │   ├── linux/    One module per Linux command
-│   └── docker/   The docker CLI, grouped: containers, images, objects, system
+│   └── docker/   The docker CLI, the images and what runs in containers
 ├── components/   React UI (workbench, xterm.js terminal, tmux panes, guide)
 ├── data/         Lesson content
 ├── hooks/        React hooks (lesson runner, achievements, challenges)

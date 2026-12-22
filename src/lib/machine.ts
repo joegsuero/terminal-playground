@@ -1,5 +1,6 @@
 /** The processes of the simulated computer. Panes on one file system share it. */
 import type { VirtualFileSystem } from "./vfs";
+import type { Server } from "./web";
 
 export interface Process {
   pid: number;
@@ -31,10 +32,19 @@ const services = (booted: number): Process[] =>
   ).map(([pid, ppid, user, command, memory]) => ({ pid, ppid, user, tty: "?", command, memory, started: booted + pid * 10 }));
 
 export class Machine {
-  readonly booted = Date.now() - BOOT;
-  private next = 1200;
+  readonly booted: number;
+  /** Port -> the program that listens on it. */
+  readonly servers = new Map<number, Server>();
+  private next: number;
   private terminals = 0;
-  private table = new Map(services(this.booted).map((p) => [p.pid, p]));
+  private table: Map<number, Process>;
+
+  /** @param container it starts with no processes, and the first one is number 1. */
+  constructor(container = false) {
+    this.booted = Date.now() - (container ? 0 : BOOT);
+    this.next = container ? 1 : 1200;
+    this.table = new Map(container ? [] : services(this.booted).map((p) => [p.pid, p]));
+  }
 
   private static known = new WeakMap<VirtualFileSystem, Machine>();
   static of(vfs: VirtualFileSystem): Machine {
@@ -48,8 +58,9 @@ export class Machine {
   }
 
   start(p: Omit<Process, "pid" | "started" | "memory"> & { memory?: number }): Process {
-    const process = { memory: 2_048, ...p, pid: this.next++, started: Date.now() };
+    const process = { memory: 2_048, ...p, pid: this.next, started: Date.now() };
     this.table.set(process.pid, process);
+    this.next += this.next === 1 ? 6 : 1;
     return process;
   }
 

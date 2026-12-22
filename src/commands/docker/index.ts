@@ -3,6 +3,7 @@
  * Handlers take the words after the subcommand and the shared DockerEngine.
  */
 import {
+  attach,
   commit,
   containerPrune,
   create,
@@ -32,7 +33,7 @@ const typed =
     inspect(["--type", type, ...args], engine, client);
 
 const container = group("container", {
-  commit, create, exec, inspect: typed("container"), kill, logs, ls: ps, port,
+  attach, commit, create, exec, inspect: typed("container"), kill, logs, ls: ps, port,
   prune: containerPrune, restart, rm, run, start, stats, stop,
 }, { list: "ls", ps: "ls", remove: "rm" });
 
@@ -41,7 +42,7 @@ const image = group("image", {
 }, { list: "ls", remove: "rm" });
 
 export const commands: Record<string, DockerCommandFunction> = {
-  build, commit, container, create, exec, help, image, images, info, inspect, kill, load, logs,
+  attach, build, commit, container, create, exec, help, image, images, info, inspect, kill, load, logs,
   network, port, ps, pull, restart, rm, rmi, run, save, start, stats, stop, system, tag, version,
   volume,
 };

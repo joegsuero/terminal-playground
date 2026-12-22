@@ -47,6 +47,9 @@ but every file, process and container is simulated in your browser.
   `load`, `system prune`… The error messages are the real ones: name
   conflicts, busy ports, images in use. The computer it runs on has the whole
   shell too, so `docker ps -q | wc -l` and `nano Dockerfile` just work.
+- **Containers that are really separate.** Each one has its own files, processes
+  and programs, lives as long as its command, and forgets everything when it is
+  removed, unless you gave it a volume.
 - **Break it, then start over.** Your work is saved in your browser, and one
   button puts an environment back to how it was.
 - **Lessons that check your work.** 22 guided lessons (10 Linux, 12 Docker).

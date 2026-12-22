@@ -1,8 +1,10 @@
 /** `docker --help`, `version`, `info`, `system …` and the generic `inspect`. */
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { containerJson } from "./containers";
+import { removeVolumeFiles } from "./files";
 import { imageJson } from "./images";
 import { findNetwork, networkJson, volumeJson } from "./objects";
+import { forget } from "./runtime";
 import {
   DockerCommandFunction,
   confirm,
@@ -42,6 +44,7 @@ Management Commands:
   volume      Manage volumes
 
 Commands:
+  attach      Attach local standard input, output, and error streams to a running container
   commit      Create a new image from a container's changes
   create      Create a new container
   inspect     Return low-level information on Docker objects
@@ -66,6 +69,7 @@ Run 'docker COMMAND --help' for more information on a command.`;
 /** One-line usage and summary for `docker COMMAND --help`. */
 export const USAGE: Record<string, [string, string]> = {
   run: ["docker run [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create and run a new container from an image\n\nOptions:\n  -d, --detach         Run container in background and print container ID\n  -e, --env list       Set environment variables\n  -i, --interactive    Keep STDIN open even if not attached\n      --link list      Add link to another container\n      --name string    Assign a name to the container\n      --network string Connect a container to a network\n  -p, --publish list   Publish a container's port(s) to the host\n      --rm             Automatically remove the container when it exits\n  -t, --tty            Allocate a pseudo-TTY\n  -v, --volume list    Bind mount a volume"],
+  attach: ["docker attach [OPTIONS] CONTAINER", "Attach local standard input, output, and error streams to a running container"],
   create: ["docker create [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create a new container"],
   ps: ["docker ps [OPTIONS]", "List containers\n\nOptions:\n  -a, --all       Show all containers (default shows just running)\n  -f, --filter    Filter output (status=, name=, ancestor=)\n  -l, --latest    Show the latest created container\n  -n, --last int  Show n last created containers\n  -q, --quiet     Only display container IDs"],
   start: ["docker start [OPTIONS] CONTAINER [CONTAINER...]", "Start one or more stopped containers"],
@@ -247,7 +251,7 @@ const prune: DockerCommandFunction = (args, engine) => {
   );
 
   const containers = engine.containers.filter((c) => c.status !== "running");
-  engine.setContainers(engine.containers.filter((c) => c.status === "running"));
+  containers.forEach((c) => forget(engine, c.id));
   const inUse = (name: string) => engine.containers.some((c) => (c.network ?? "bridge") === name);
   const networks = engine.networks.filter((n) => !n.builtin && !inUse(n.name));
   engine.networks = engine.networks.filter((n) => !networks.includes(n));
@@ -257,6 +261,7 @@ const prune: DockerCommandFunction = (args, engine) => {
   const usedVolumes = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
   const vols = volumes ? engine.volumes.filter((v) => !usedVolumes.has(v.name) && /^[0-9a-f]{64}$/.test(v.name)) : [];
   engine.volumes = engine.volumes.filter((v) => !vols.includes(v));
+  vols.forEach((v) => removeVolumeFiles(engine, v.name));
 
   const sections = [
     containers.length && `Deleted Containers:\n${containers.map((c) => c.id).join("\n")}`,

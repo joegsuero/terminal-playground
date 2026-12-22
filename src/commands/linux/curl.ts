@@ -1,6 +1,6 @@
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
-import { parseUrl, request } from "@/lib/web";
+import { parseUrl } from "@/lib/web";
 import { baseName, CommandFs, err, info, out, parseFlags } from "./util";
 
 export const curl: Command = {
@@ -30,14 +30,16 @@ export const curl: Command = {
         lines.push(err(fail("curl: (3) URL rejected: No host part in the URL")));
         continue;
       }
-      const res = request(u, method === "HEAD" ? "GET" : method, data);
+      const res = fs.request(u, method === "HEAD" ? "GET" : method, data);
       if ("error" in res) {
         lines.push(
           err(
             fail(
               res.error === "dns"
                 ? `curl: (6) Could not resolve host: ${u.host}`
-                : `curl: (7) Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`
+                : res.error === "empty"
+                  ? "curl: (52) Empty reply from server"
+                  : `curl: (7) Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`
             )
           )
         );

@@ -2,7 +2,8 @@
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { packImages, unpackImages } from "@/lib/imageArchive";
 import type { DockerImage } from "@/types/types";
-import { imageInfo, onDockerHub } from "./catalog";
+import { imageSpec, onDockerHub } from "./catalog";
+import { detailsOf } from "./files";
 import {
   DockerCommandFunction,
   ago,
@@ -31,17 +32,18 @@ const pullDenied = (repository: string) =>
 /** Download an image from the simulated Docker Hub; returns the progress lines. */
 const download = (engine: DockerEngine, ref: string): { image: DockerImage; lines: string[] } => {
   const { repository, tag } = parseRef(ref);
-  const info = imageInfo(repository);
+  const { name, size } = imageSpec(repository, tag)!;
   const seed = `${repository}:${tag}`;
   const layers = Array.from({ length: 2 + Math.floor(noise(seed) * 4) }, (_, i) => stableId(`${seed}/layer${i}`).slice(0, 12));
   const image: DockerImage = {
     id: `sha256:${stableId(seed)}`,
     repository,
     tag,
-    size: info.size,
+    size,
     created: new Date(Date.now() - (3 + Math.floor(noise(`${seed}/age`) * 30)) * DAY).toISOString(),
   };
   engine.setImages([...engine.images.filter((i) => !(i.repository === repository && i.tag === tag)), image]);
+  engine.contents = { ...engine.contents, [image.id]: { base: name, tag, changes: {} } };
   return {
     image,
     lines: [
@@ -158,7 +160,7 @@ export const tag: DockerCommandFunction = (args, engine) => {
   if (!/^[a-z0-9]([a-z0-9._/-]*[a-z0-9])?$/.test(r.repository)) {
     fail(`Error parsing reference: "${target}" is not a valid repository/tag: invalid reference format`);
   }
-  const copy: DockerImage = { ...img, ...r, base: img.base ?? img.repository };
+  const copy: DockerImage = { ...img, ...r };
   engine.setImages([...engine.images.filter((i) => !(i.repository === r.repository && i.tag === r.tag)), copy]);
   return "";
 };
@@ -226,7 +228,7 @@ export const save: DockerCommandFunction = (args, engine, { session, io }) => {
     // Saving by name keeps that name; saving by id keeps every name the image has.
     return ref === img.repository || ref === refString(img) ? [img] : engine.images.filter((i) => i.id === img.id);
   });
-  const archive = packImages(saved.flat());
+  const archive = packImages(saved.flat(), (id) => engine.contents[id]);
   if (file === undefined) return { raw: archive };
   if (!session.createFile(file, archive)) fail(`failed to save image: open ${file}: ${session.problem.toLowerCase()}`);
   return "";
@@ -240,7 +242,8 @@ export const load: DockerCommandFunction = (args, engine, { session, io }) => {
   if ("error" in text) return { err: `open ${file}: ${text.error.toLowerCase()}` };
   const archived = unpackImages(text.content) ?? fail("open /var/lib/docker/tmp/docker-import/repositories: no such file or directory");
   const out: string[] = [];
-  for (const img of archived) {
+  for (const { content, ...img } of archived) {
+    if (content) engine.contents = { ...engine.contents, [img.id]: content };
     engine.setImages([...engine.images.filter((i) => !(i.repository === img.repository && i.tag === img.tag && img.repository !== "<none>")), img]);
     out.push(img.repository === "<none>" ? `Loaded image ID: ${img.id}` : `Loaded image: ${refString(img)}`);
   }
@@ -265,7 +268,7 @@ export const imagePrune: DockerCommandFunction = (args, engine) => {
 
 /** `docker inspect` for an image. */
 export const imageJson = (engine: DockerEngine, img: DockerImage) => {
-  const info = imageInfo(img.base ?? img.repository);
+  const { config } = detailsOf(engine, img.id, refString(img));
   const tags = engine.images.filter((i) => i.id === img.id && i.repository !== "<none>").map(refString);
   return {
     Id: img.id,
@@ -273,10 +276,13 @@ export const imageJson = (engine: DockerEngine, img: DockerImage) => {
     RepoDigests: tags.length ? [`${img.repository}@sha256:${stableId(`${refString(img)}/digest`)}`] : [],
     Created: img.created,
     Config: {
-      Env: ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
-      Cmd: info.cmd.split(" "),
-      ExposedPorts: info.port ? { [`${info.port}/tcp`]: {} } : null,
-      WorkingDir: info.kind === "service" && !info.port ? "/app" : "",
+      User: config.user,
+      ExposedPorts: config.ports.length > 0 ? Object.fromEntries(config.ports.map((p) => [`${p}/tcp`, {}])) : null,
+      Env: config.env,
+      Cmd: config.cmd.length > 0 ? config.cmd : null,
+      Volumes: config.volumes.length > 0 ? Object.fromEntries(config.volumes.map((v) => [v, {}])) : null,
+      WorkingDir: config.workdir,
+      Entrypoint: config.entrypoint.length > 0 ? config.entrypoint : null,
     },
     Architecture: "amd64",
     Os: "linux",

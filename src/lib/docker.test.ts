@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DockerEngine } from "./DockerEngine";
 import { DockerSession } from "./DockerSession";
 import { isNote } from "./process";
@@ -9,10 +9,13 @@ const fresh = () => new DockerSession(new DockerEngine());
 /** Run a line; returns output text, error text and the plain prompt after it. */
 const run = (s: DockerSession, line: string) => {
   const res = s.execute(line);
-  const text = (t: string) => res.lines.filter((l) => l.type === t && !isNote(l)).map((l) => l.content).join("\n");
+  const text = (t: string, info = false) => res.lines.filter((l) => l.type === t && !!l.info === info && !isNote(l)).map((l) => l.content).join("\n");
   return {
-    out: text("output"),
+    out: [text("output"), text("output", true)].filter(Boolean).join("\n"),
     err: text("error"),
+    /** What goes to stderr without being a failure: downloads, logs. */
+    info: text("error", true),
+    stream: res.stream,
     note: res.lines.filter((l) => l.segments?.[0]?.color === "note").map((l) => l.content).join("\n"),
     // eslint-disable-next-line no-control-regex
     prompt: s.prompt().replace(/\x1b\[[0-9;]*m/g, ""),
@@ -37,7 +40,10 @@ describe("Docker lessons", () => {
     const s = fresh();
     const outputs = new Map<string, string>();
     dockerLessons.forEach((lesson) =>
-      lesson.commands.forEach((cmd, i) => outputs.set(`${lesson.id}.${i + 1}`, run(s, cmd).out))
+      lesson.commands.forEach((cmd, i) => {
+        const { out, info } = run(s, cmd);
+        outputs.set(`${lesson.id}.${i + 1}`, `${info}${out}`);
+      })
     );
     expect(outputs.get("2.1")).toBe("REPOSITORY   TAG   IMAGE ID   CREATED   SIZE");
     expect(outputs.get("3.1")).toContain("Unable to find image 'hello-world:latest' locally");
@@ -45,10 +51,11 @@ describe("Docker lessons", () => {
     expect(outputs.get("3.3")).toMatch(/0\.0\.0\.0:8080->80\/tcp\s+my-nginx/);
     expect(outputs.get("4.3")).toMatch(/Exited \(0\)/);
     expect(outputs.get("6.2")).toContain('PRETTY_NAME="Ubuntu 22.04.3 LTS"');
-    expect(outputs.get("6.5")).toBe("50x.html  index.html");
+    expect(outputs.get("6.5")).toBe("50x.html\nindex.html");
     expect(outputs.get("9.4")).toContain('"Subnet": "172.18.0.0/16"');
     expect(outputs.get("9.4")).toContain('"Name": "web"');
-    expect(outputs.get("10.4")).toContain("Connecting to postgres at database:5432...");
+    expect(outputs.get("10.3")).toMatch(/redis.*Up[^]*postgres.*Up/);
+    expect(outputs.get("10.4")).toContain("database system is ready to accept connections");
     expect(outputs.get("11.4")).toContain("Deleted Networks:\nmy-network");
     expect(outputs.get("12.5")).toBe("Untagged: my-custom-nginx:latest");
     expect(outputs.get("12.6")).toBe("Loaded image: my-custom-nginx:latest");
@@ -58,8 +65,8 @@ describe("Docker lessons", () => {
 describe("docker run", () => {
   it("pulls a missing image, then reuses it", () => {
     const s = fresh();
-    expect(run(s, "docker run -d nginx").out).toContain("Status: Downloaded newer image for nginx:latest");
-    expect(run(s, "docker run -d nginx").out).not.toContain("Unable to find image");
+    expect(run(s, "docker run -d nginx").info).toContain("Status: Downloaded newer image for nginx:latest");
+    expect(run(s, "docker run -d nginx").info).not.toContain("Unable to find image");
   });
 
   it("refuses a name that is taken", () => {
@@ -102,16 +109,96 @@ describe("docker run", () => {
     expect(r.note).toContain("use sh");
   });
 
-  it("a foreground service says what a real terminal would do", () => {
-    const r = run(fresh(), "docker run nginx");
+  it("in the foreground it keeps the terminal until Ctrl+C, which stops it", () => {
+    const s = fresh();
+    const r = run(s, "docker run --name web nginx");
     expect(r.out).toContain("Configuration complete; ready for start up");
-    expect(r.note).toContain("Ctrl+C");
+    expect(r.stream).toBeDefined();
+    expect(run(new DockerSession(s.engine), "docker ps").out).toContain("web");
+    const last = r.stream!.interrupt().map((l) => l.content).join("\n");
+    expect(last).toContain("signal 3 (SIGQUIT) received, shutting down");
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(0\).*web/);
   });
 
-  it("postgres without a password exits with its real error in the logs", () => {
+  it("a container lives as long as its command", () => {
+    const s = fresh();
+    run(s, "docker run -d --name a alpine echo hi");
+    run(s, "docker run -d --name b alpine sleep 100");
+    run(s, "docker run -d --name c alpine sh -c 'exit 3'");
+    run(s, "docker run -dit --name d ubuntu");
+    expect(run(s, "docker ps --filter name=a -a").out).toMatch(/Exited \(0\).*a$/m);
+    expect(run(s, "docker ps").out).toMatch(/"sleep 100".*Up.*b$/m);
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(3\).*c$/m);
+    expect(run(s, "docker ps").out).toMatch(/Up.*d$/m);
+    run(s, "docker run -d --name e alpine tail -f /dev/null");
+    expect(run(s, "docker ps").out).toMatch(/Up.*e$/m);
+    expect(run(s, "docker logs a").out).toBe("hi");
+  });
+
+  it("a command that does not listen to signals is killed: 137", () => {
+    const s = fresh();
+    run(s, "docker run -d --name a alpine sleep 100");
+    expect(run(s, "docker stop a").note).toContain("waits 10 seconds");
+    expect(run(s, "docker ps -a").out).toContain("Exited (137)");
+    run(s, "docker run -d --name web nginx");
+    expect(run(s, "docker stop web").note).toBe("");
+    expect(run(s, "docker inspect -f '{{.State.ExitCode}}' web").out).toBe("0");
+  });
+
+  it("moves on by itself, and its log grows", () => {
+    vi.useFakeTimers();
+    try {
+      const s = fresh();
+      run(s, "docker run -d --name tick alpine sh -c 'for i in 1 2 3; do echo tick $i; sleep 1; done'");
+      expect(run(s, "docker logs tick").out).toBe("tick 1");
+      vi.advanceTimersByTime(2100);
+      expect(run(s, "docker logs tick").out.split("\n")).toEqual(["tick 1", "tick 2", "tick 3"]);
+      const follow = run(s, "docker logs -f --tail 1 tick");
+      expect(follow.out).toBe("tick 3");
+      vi.advanceTimersByTime(1000);
+      expect(follow.stream!.tick().done).toBe(true);
+      expect(run(s, "docker ps -a").out).toMatch(/Exited \(0\).*tick/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the exit status is the command's", () => {
+    const s = fresh();
+    run(s, "docker pull alpine");
+    expect(run(s, "docker run alpine sh -c 'exit 7'; echo $?").out).toBe("7");
+    expect(run(s, "docker run alpine nosuch; echo $?").out).toBe("127");
+    expect(run(s, "docker run --rm alpine cat /nope || echo failed").out).toBe("failed");
+  });
+
+  it("databases need a password to start", () => {
     const s = fresh();
     run(s, "docker run -d --name pg postgres");
-    expect(run(s, "docker logs pg").out).toContain("superuser password is not specified");
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(1\).*pg/);
+    expect(run(s, "docker logs pg").info).toContain("superuser password is not specified");
+    run(s, "docker run -d --name my mysql");
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(1\).*my/);
+    run(s, "docker run -d --name ok -e POSTGRES_PASSWORD=x postgres");
+    expect(run(s, "docker logs ok 2>&1 | tail -1").out).toContain("database system is ready to accept connections");
+  });
+
+  it("--entrypoint, -w, -u, -h and -e change how it runs", () => {
+    const s = fresh();
+    expect(run(s, "docker run --rm --entrypoint ls nginx /usr/share/nginx/html").out).toBe("50x.html\nindex.html");
+    expect(run(s, "docker run --rm -w /srv/new alpine pwd").out).toBe("/srv/new");
+    expect(run(s, "docker run --rm -u nobody alpine whoami").out).toBe("nobody");
+    expect(run(s, "docker run --rm -h box alpine cat /etc/hostname").out).toBe("box");
+    expect(run(s, "docker run --rm -e COLOR=red alpine sh -c 'echo $COLOR'").out).toBe("red");
+    run(s, "printf 'A=1\\nB=two words\\n' > vars; export C=3");
+    expect(run(s, "docker run --rm --env-file vars -e C alpine env | grep '^[ABC]='").out).toBe("A=1\nB=two words\nC=3");
+  });
+
+  it("-i reads what comes through a pipe", () => {
+    const s = fresh();
+    run(s, "docker pull alpine");
+    expect(run(s, "echo hello | docker run -i --rm alpine tr a-z A-Z").out).toBe("HELLO");
+    expect(run(s, "echo 'ls /etc/alpine-release; echo $((2+3))' | docker run -i --rm alpine sh").out).toBe("/etc/alpine-release\n5");
+    expect(run(s, "echo x | docker run -it alpine sh").err).toBe("the input device is not a TTY");
   });
 });
 
@@ -122,8 +209,10 @@ describe("inside a container", () => {
     expect(s.prompt()).toMatch(/root@[0-9a-f]{12}:\/# /);
     expect(s.getStatus()).toBe("inside box");
     expect(run(s, "cd /etc").prompt).toMatch(/:\/etc# $/);
-    expect(run(s, "docker ps").err).toBe("bash: docker: command not found");
-    run(s, "exit");
+    const inside = run(s, "docker ps");
+    expect(inside.err).toBe("docker: command not found");
+    expect(inside.note).toContain("type exit to go back to the host");
+    run(s, "exit 0");
     expect(s.prompt()).toContain("user@docker-playground");
     expect(run(s, "docker ps -a").out).toMatch(/Exited \(0\).*box/);
   });
@@ -167,6 +256,112 @@ describe("inside a container", () => {
     expect(run(s, "ls /srv").out).toBe("data");
     expect(run(s, "exit").exit).toBe(false);
     expect(run(s, "docker volume ls").out).toContain("data");
+  });
+
+  it("is a whole Linux of its own: files, pipes, users and processes", () => {
+    const s = fresh();
+    run(s, "docker run -it --name box ubuntu bash");
+    run(s, "echo hola > /tmp/x && mkdir -p /srv/app");
+    expect(run(s, "cat /tmp/x | tr a-z A-Z").out).toBe("HOLA");
+    expect(run(s, "whoami; ls /home").out).toBe("root");
+    expect(run(s, "ps aux | awk 'NR==2 {print $2, $11}'").out).toBe("1 bash");
+    expect(run(s, "history | tail -1").out).toContain("history");
+    expect(s.complete("cat /etc/os-re").options).toEqual(["/etc/os-release"]);
+    run(s, "exit");
+    // The host does not see any of it, and the container still has it.
+    expect(run(s, "ls /tmp/x").err).toContain("No such file");
+    run(s, "docker start box");
+    expect(run(s, "docker exec box cat /tmp/x").out).toBe("hola");
+  });
+
+  it("goes on with the rest of the line after exit", () => {
+    const s = fresh();
+    run(s, "docker run -it --rm ubuntu bash && echo back");
+    run(s, "false");
+    expect(run(s, "exit 0").out).toBe("back");
+    expect(run(s, "docker ps -aq").out).toBe("");
+  });
+
+  it("has only what its image brings, and installs the rest", () => {
+    const s = fresh();
+    run(s, "docker run -it --name box debian bash");
+    const missing = run(s, "curl example.com");
+    expect(missing.err).toBe("curl: command not found");
+    expect(missing.note).toContain("apt-get update && apt-get install -y curl");
+    expect(run(s, "apt-get install -y curl").err).toBe("E: Unable to locate package curl");
+    run(s, "apt-get update && apt-get install -y curl");
+    expect(run(s, "curl -s example.com | grep -c 'Example Domain'").out).not.toBe("0");
+    run(s, "exit");
+    run(s, "docker commit box with-curl");
+    expect(run(s, "docker run --rm with-curl which curl").out).toBe("/usr/bin/curl");
+    expect(run(s, "docker run --rm debian which curl; echo $?").out).toBe("1");
+    expect(run(s, "docker run --rm alpine sh -c 'apk add curl > /dev/null && which curl'").out).toBe("/usr/bin/curl");
+  });
+
+  it("is saved with the page, and only what changed", () => {
+    const s = fresh();
+    run(s, "docker run -d --name web nginx");
+    run(s, "docker exec web sh -c 'echo hi > /usr/share/nginx/html/index.html; rm /etc/nginx/mime.types'");
+    const [saved] = JSON.parse(s.engine.serialize()).containers;
+    expect(Object.keys(saved.changes).sort()).toEqual(["/etc/nginx/mime.types", "/usr/share/nginx/html/index.html"]);
+    const again = new DockerSession(DockerEngine.deserialize(s.engine.serialize()));
+    expect(run(again, "docker exec web cat /usr/share/nginx/html/index.html").out).toBe("hi");
+    expect(run(again, "docker exec web ls /etc/nginx").out).toBe("conf.d\nnginx.conf");
+    // It was running, so it still is, and it did not start twice.
+    expect(run(again, "docker logs web").info.match(/start worker processes/g)).toHaveLength(1);
+    expect(run(again, "docker stop web").note).toBe("");
+  });
+});
+
+describe("volumes and folders of the host", () => {
+  it("a volume outlives the containers that use it", () => {
+    const s = fresh();
+    run(s, "docker run --rm -v notes:/data alpine sh -c 'echo remember > /data/a.txt'");
+    expect(run(s, "docker run --rm -v notes:/data alpine cat /data/a.txt").out).toBe("remember");
+    expect(run(s, "sudo cat /var/lib/docker/volumes/notes/_data/a.txt").out).toBe("remember");
+    const again = new DockerSession(DockerEngine.deserialize(s.engine.serialize()));
+    expect(run(again, "docker run --rm -v notes:/data alpine cat /data/a.txt").out).toBe("remember");
+    run(s, "docker volume rm notes");
+    expect(run(s, "docker run --rm -v notes:/data alpine ls /data").out).toBe("");
+  });
+
+  it("two containers share one", () => {
+    const s = fresh();
+    run(s, "docker run -d --name a -v shared:/x alpine sleep 100");
+    run(s, "docker run -d --name b -v shared:/y alpine sleep 100");
+    run(s, "docker exec a sh -c 'echo ping > /x/f'");
+    expect(run(s, "docker exec b cat /y/f").out).toBe("ping");
+  });
+
+  it("a new volume starts with what the image has there", () => {
+    const s = fresh();
+    run(s, "docker run -d --name web -v html:/usr/share/nginx/html nginx");
+    expect(run(s, "sudo ls /var/lib/docker/volumes/html/_data").out).toContain("index.html");
+  });
+
+  it("a folder of the host is the same folder inside", () => {
+    const s = fresh();
+    run(s, "mkdir site && echo '<h1>mine</h1>' > site/index.html");
+    run(s, "docker run -d --name web -v $(pwd)/site:/usr/share/nginx/html:ro nginx");
+    expect(run(s, "docker exec web cat /usr/share/nginx/html/index.html").out).toBe("<h1>mine</h1>");
+    run(s, "echo changed > site/index.html");
+    expect(run(s, "docker exec web cat /usr/share/nginx/html/index.html").out).toBe("changed");
+    expect(run(s, "docker exec web sh -c 'echo x > /usr/share/nginx/html/index.html'").err).toContain("Read-only file system");
+    run(s, "docker run --rm -v ./site:/w alpine touch /w/made-inside");
+    expect(run(s, "ls -l site | grep made").out).toContain("root root");
+  });
+
+  it("a database keeps its data in its volume", () => {
+    const s = fresh();
+    run(s, "docker run -d --name one -v pg:/var/lib/postgresql/data -e POSTGRES_PASSWORD=x postgres");
+    run(s, "docker rm -f one");
+    run(s, "docker run -d --name two -v pg:/var/lib/postgresql/data postgres");
+    expect(run(s, "docker logs two").out).toContain("Skipping initialization");
+    run(s, "docker run -d --name r -v cache:/data redis");
+    expect(run(s, "docker exec r redis-cli set color green").out).toBe("OK");
+    run(s, "docker rm -f r");
+    run(s, "docker run -d --name r2 -v cache:/data redis");
+    expect(run(s, "docker exec r2 redis-cli get color").out).toBe('"green"');
   });
 });
 
