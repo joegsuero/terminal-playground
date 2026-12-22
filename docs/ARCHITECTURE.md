@@ -127,6 +127,8 @@ like a new install, with the `bridge`, `host` and `none` networks.
 - There is no JavaScript or Python engine in a container. `appSource.ts` reads
   simple programs and works out what they print, where they listen and what they
   answer, so changing `server.js` changes what the app says.
+- `build.ts` runs a Dockerfile (`dockerfile.ts` reads it) on a copy of the base
+  image's files. An image is its base from the catalog plus what changed.
 - `files.ts` joins the files a container sees: its image's, its own changes and
   its mounts (`lib/mounts.ts`). A volume is a directory of the host, under
   `/var/lib/docker/volumes`. Only what a container changed is saved
