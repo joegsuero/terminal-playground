@@ -47,6 +47,7 @@ Commands:
   attach      Attach local standard input, output, and error streams to a running container
   commit      Create a new image from a container's changes
   create      Create a new container
+  history     Show the history of an image
   inspect     Return low-level information on Docker objects
   kill        Kill one or more running containers
   load        Load an image from a tar archive
@@ -87,7 +88,8 @@ export const USAGE: Record<string, [string, string]> = {
   images: ["docker images [OPTIONS] [REPOSITORY[:TAG]]", "List images\n\nOptions:\n  -a, --all     Show all images\n  -q, --quiet   Only show image IDs"],
   rmi: ["docker rmi [OPTIONS] IMAGE [IMAGE...]", "Remove one or more images\n\nOptions:\n  -f, --force   Force removal of the image"],
   tag: ["docker tag SOURCE_IMAGE[:TAG] TARGET_IMAGE[:TAG]", "Create a tag TARGET_IMAGE that refers to SOURCE_IMAGE"],
-  build: ["docker buildx build [OPTIONS] PATH | URL | -", "Start a build\n\nOptions:\n  -f, --file string   Name of the Dockerfile\n      --no-cache      Do not use cache when building the image\n  -t, --tag list      Name and optionally a tag (format: \"name:tag\")"],
+  build: ["docker buildx build [OPTIONS] PATH | URL | -", "Start a build\n\nOptions:\n  -f, --file string   Name of the Dockerfile\n      --no-cache      Do not use cache when building the image\n      --build-arg list   Set build-time variables\n      --target string    Set the target build stage to build\n  -t, --tag list      Name and optionally a tag (format: \"name:tag\")"],
+  history: ["docker history [OPTIONS] IMAGE", "Show the history of an image\n\nOptions:\n      --no-trunc   Don't truncate output"],
   save: ["docker save [OPTIONS] IMAGE [IMAGE...]", "Save one or more images to a tar archive (streamed to STDOUT by default)\n\nOptions:\n  -o, --output string   Write to a file, instead of STDOUT"],
   load: ["docker load [OPTIONS]", "Load an image from a tar archive or STDIN\n\nOptions:\n  -i, --input string   Read from tar archive file, instead of STDIN"],
   info: ["docker info [OPTIONS]", "Display system-wide information"],
@@ -221,6 +223,7 @@ const df: DockerCommandFunction = (_args, engine) => {
   const unusedImages = unique.filter((i) => !used.has(i.id)).reduce((s, i) => s + parseSize(i.size), 0);
   const pct = (part: number, all: number) => (all ? ` (${Math.round((part / all) * 100)}%)` : "");
   const stopped = engine.containers.filter((c) => c.status !== "running").length;
+  const cache = [...engine.buildCache.values()].reduce((s, l) => s + l.size, 0);
   const cSize = engine.containers.length * 1093;
   const volUsed = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
   return table(
@@ -229,7 +232,7 @@ const df: DockerCommandFunction = (_args, engine) => {
       ["Images", String(unique.length), String(unique.filter((i) => used.has(i.id)).length), formatSize(total), `${formatSize(unusedImages)}${pct(unusedImages, total)}`],
       ["Containers", String(engine.containers.length), String(engine.containers.length - stopped), formatSize(cSize), `${formatSize(stopped * 1093)}${pct(stopped, engine.containers.length)}`],
       ["Local Volumes", String(engine.volumes.length), String(engine.volumes.filter((v) => volUsed.has(v.name)).length), "0B", "0B"],
-      ["Build Cache", "0", "0", "0B", "0B"],
+      ["Build Cache", String(engine.buildCache.size), "0", formatSize(cache), formatSize(cache)],
     ]
   );
 };
@@ -258,6 +261,7 @@ const prune: DockerCommandFunction = (args, engine) => {
   const usedImages = new Set(engine.containers.map((c) => c.imageId));
   const images = engine.images.filter((i) => !usedImages.has(i.id) && (all || i.repository === "<none>"));
   engine.setImages(engine.images.filter((i) => !images.includes(i)));
+  engine.buildCache.clear();
   const usedVolumes = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
   const vols = volumes ? engine.volumes.filter((v) => !usedVolumes.has(v.name) && /^[0-9a-f]{64}$/.test(v.name)) : [];
   engine.volumes = engine.volumes.filter((v) => !vols.includes(v));

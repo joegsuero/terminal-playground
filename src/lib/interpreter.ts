@@ -61,6 +61,8 @@ export class Interpreter {
 
   /** "bash: " at the prompt, "script.sh: line 3: " in a script. */
   where(): string {
+    // `sh -c` has no script to name, and small shells do not count its lines.
+    if (this.sh.shellName !== "bash" && [undefined, "sh"].includes(this.sh.script)) return "/bin/sh: ";
     return this.sh.script ? `${this.sh.script}: line ${this.sh.lineNumber}: ` : `${this.sh.shellName}: `;
   }
 
