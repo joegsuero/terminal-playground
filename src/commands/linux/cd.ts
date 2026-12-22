@@ -1,47 +1,23 @@
 import { Command } from "@/types/types";
+import type { ShellSession } from "@/lib/ShellSession";
+import { err, lines } from "./util";
 
 export const cd: Command = {
   name: "cd",
-  description: "Change directory",
-  execute: (args, fs) => {
-    const target = args[0];
+  description: "Go to another directory",
+  execute: (args, session: ShellSession) => {
+    const operands = args.filter((a) => !["-L", "-P", "--"].includes(a));
+    if (operands.length > 1) return [err("bash: cd: too many arguments")];
+    const [target] = operands;
+    const path = target === "-" ? session.envVars.OLDPWD : target ?? session.envVars.HOME;
+    if (path === undefined) return [err(`bash: cd: ${target === "-" ? "OLDPWD" : "HOME"} not set`)];
 
-    // `cd -` switches to the previous directory.
-    let path: string;
-    if (target === "-") {
-      path = fs.envVars.OLDPWD || fs.currentPath;
-    } else {
-      path = target || fs.envVars.HOME || "/home/user";
-    }
-
-    const resolvedPath = fs.resolvePath(path);
-
-    if (!fs.isDirectory(resolvedPath)) {
-      const exists = fs.pathExists(resolvedPath);
-      return [
-        {
-          id: Date.now().toString(),
-          type: "error",
-          content: exists
-            ? `cd: not a directory: ${path}`
-            : `cd: no such file or directory: ${path}`,
-          timestamp: new Date(),
-        },
-      ];
-    }
-
-    fs.setCurrentPath(resolvedPath);
-    // `cd -` echoes the new directory like bash does.
-    if (target === "-") {
-      return [
-        {
-          id: Date.now().toString(),
-          type: "output",
-          content: resolvedPath,
-          timestamp: new Date(),
-        },
-      ];
-    }
-    return [];
+    const item = session.getFile(path);
+    if (!item) return [err(`bash: cd: ${path}: ${session.whyMissing(path)}`)];
+    if (item.type !== "directory") return [err(`bash: cd: ${path}: Not a directory`)];
+    if (!session.can(path, "x")) return [err(`bash: cd: ${path}: Permission denied`)];
+    session.setCurrentPath(session.resolvePath(path));
+    // `cd -` says where it went.
+    return target === "-" ? lines([session.cwd]) : [];
   },
 };

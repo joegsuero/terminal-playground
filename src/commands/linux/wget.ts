@@ -63,7 +63,7 @@ export const wget: Command = {
       if (!target) for (let n = 1, base = file; fs.pathExists(file); n++) file = `${base}.${n}`;
 
       if (!fs.createFile(file, res.body)) {
-        lines.push(err(`${file}: No such file or directory\n\nCannot write to '${file}' (Success).`));
+        lines.push(err(`${file}: ${fs.problem}\n\nCannot write to '${file}' (Success).`));
         continue;
       }
       const size = contentSize(res.body);

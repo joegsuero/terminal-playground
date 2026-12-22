@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import golden from "./__fixtures__/bash-cases.json";
 import type { ExecResult, LiveStep } from "./repl";
 import { ShellSession } from "./ShellSession";
-import { HOME, VirtualFileSystem } from "./vfs";
+import { createInitialData, HOME, VirtualFileSystem } from "./vfs";
 
 let sh: ShellSession;
 beforeEach(() => {
@@ -156,7 +156,9 @@ describe("scripts", () => {
 
 describe("saved files", () => {
   it("from before files kept their last line break get it back", () => {
-    const old = JSON.stringify({ "/": [], [HOME]: [{ name: "log", type: "file", content: "one", permissions: "-rw-r--r--", owner: "user", group: "user", size: 3, modified: new Date() }] });
+    const tree = createInitialData();
+    tree[HOME] = [{ name: "log", type: "file", content: "one", permissions: "-rw-r--r--", owner: "user", group: "user", size: 3, modified: new Date() }];
+    const old = JSON.stringify(tree);
     const vfs = VirtualFileSystem.deserialize(old);
     const restored = new ShellSession(vfs);
     restored.execute("echo two >> log");

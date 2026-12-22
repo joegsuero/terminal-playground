@@ -1,55 +1,65 @@
-import { Command, TerminalLine } from "@/types/types";
+import { Command } from "@/types/types";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
-import { err } from "./util";
-
-const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
-  id: Date.now().toString() + Math.random().toString(36).slice(2),
-  type,
-  content,
-  timestamp: new Date(),
-});
+import { findUser, listGroups } from "@/lib/access";
+import { modeToOctal } from "@/lib/mode";
+import { baseName, err, lines, parseFlags } from "./util";
 
 export const basename: Command = {
   name: "basename",
-  description: "Strip directory and suffix from filenames",
+  description: "Keep only the last part of a path",
   execute: (args) => {
-    if (args.length === 0) return [line("error", "basename: missing operand")];
-    let name = args[0].replace(/\/+$/, "");
-    name = name.substring(name.lastIndexOf("/") + 1);
-    if (args[1] && name.endsWith(args[1]) && name !== args[1]) {
-      name = name.slice(0, -args[1].length);
-    }
-    return [line("output", name)];
+    const f = parseFlags(args, { bool: "a", value: "s", longValue: ["suffix"], long: ["multiple"] });
+    if (f.operands.length === 0) return [err("basename: missing operand\nTry 'basename --help' for more information.")];
+    const many = f.has("a", "multiple", "s", "suffix");
+    const suffix = f.get("s", "suffix") ?? (many ? undefined : f.operands[1]);
+    return lines((many ? f.operands : f.operands.slice(0, 1)).map((path) => {
+      const name = baseName(path);
+      return suffix && name !== suffix && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
+    }));
   },
 };
 
 export const dirname: Command = {
   name: "dirname",
-  description: "Strip last component from file name",
+  description: "Drop the last part of a path",
   execute: (args) => {
-    if (args.length === 0) return [line("error", "dirname: missing operand")];
-    const p = args[0].replace(/\/+$/, "");
-    const idx = p.lastIndexOf("/");
-    return [line("output", idx <= 0 ? (idx === 0 ? "/" : ".") : p.slice(0, idx))];
+    if (args.length === 0) return [err("dirname: missing operand\nTry 'dirname --help' for more information.")];
+    return lines(args.map((path) => {
+      const trimmed = path.replace(/(.)\/+$/, "$1");
+      const at = trimmed.lastIndexOf("/");
+      return at < 0 ? "." : trimmed.slice(0, at).replace(/\/+$/, "") || "/";
+    }));
   },
 };
 
 export const stat: Command = {
   name: "stat",
-  description: "Display file or file system status",
-  execute: (args, fs) => {
-    if (args.length === 0) return [line("error", "stat: missing operand")];
-    const f = fs.getFile(args[0]);
-    if (!f) return [line("error", `stat: cannot stat '${args[0]}': No such file or directory`)];
-    const type = f.type === "directory" ? "directory" : "regular file";
-    const mod = (f.modified as Date).toString();
-    return [
-      line(
-        "output",
-        `  File: ${args[0]}\n  Size: ${f.size}\tType: ${type}\nAccess: (${f.permissions})  Uid: (1000/${f.owner})  Gid: (1000/${f.group})\nModify: ${mod}`
-      ),
-    ];
+  description: "Show everything the system knows about a file",
+  execute: (args, session: ShellSession) => {
+    const f = parseFlags(args, { value: "c", longValue: ["format"] });
+    if (f.operands.length === 0) return [err("stat: missing operand\nTry 'stat --help' for more information.")];
+    const template = f.get("c", "format");
+    return f.operands.flatMap((path) => {
+      const item = session.getFile(path);
+      if (!item) return [err(`stat: cannot stat '${path}': ${session.whyMissing(path)}`)];
+      const kind = item.type === "directory" ? "directory" : item.size === 0 ? "regular empty file" : "regular file";
+      const uid = findUser(session.vfs, item.owner)?.uid ?? 0;
+      const gid = listGroups(session.vfs).find((g) => g.name === item.group)?.gid ?? 0;
+      const octal = modeToOctal(item.permissions);
+      const seconds = Math.floor(item.modified.getTime() / 1000);
+      if (template !== undefined) {
+        const table: Record<string, string> = { n: path, s: String(item.size), a: octal.replace(/^0/, ""), A: item.permissions, U: item.owner, G: item.group, u: String(uid), g: String(gid), F: kind, Y: String(seconds), y: item.modified.toISOString().replace("T", " ").replace("Z", " +0000"), "%": "%" };
+        return lines([template.replace(/%([a-zA-Z%])/g, (whole, c) => table[c] ?? whole)]);
+      }
+      const when = item.modified.toISOString().replace("T", " ").replace("Z", "000000 +0000");
+      return lines([
+        `  File: ${path}`,
+        `  Size: ${String(item.size).padEnd(10)}\tBlocks: ${String(Math.ceil(item.size / 4096) * 8).padEnd(10)} IO Block: 4096   ${kind}`,
+        `Access: (${octal}/${item.permissions})  Uid: (${String(uid).padStart(5)}/${item.owner.padStart(8)})   Gid: (${String(gid).padStart(5)}/${item.group.padStart(8)})`,
+        `Modify: ${when}`,
+      ]);
+    });
   },
 };
 

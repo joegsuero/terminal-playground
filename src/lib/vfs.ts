@@ -39,16 +39,23 @@ const dirItem = (name: string, perms = "drwxr-xr-x", owner = "user"): FileSystem
   modified: new Date(),
 });
 
-const fileItem = (name: string, content: string, owner = "user"): FileSystemItem => ({
+const fileItem = (name: string, content: string, owner = "user", permissions = "-rw-r--r--", group = owner): FileSystemItem => ({
   name,
   type: "file",
   content,
-  permissions: "-rw-r--r--",
+  permissions,
   owner,
-  group: owner,
+  group,
   size: contentSize(content),
   modified: new Date(),
 });
+
+/** Who can log in, and which groups they are in. */
+const accounts = (): FileSystemItem[] => [
+  fileItem("passwd", "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nuser:x:1000:1000:Playground user:/home/user:/bin/bash\n", "root"),
+  fileItem("group", "root:x:0:\ndaemon:x:1:\nsudo:x:27:user\nwww-data:x:33:\nuser:x:1000:\n", "root"),
+  fileItem("shadow", "root:*:20000:0:99999:7:::\nuser:*:20000:0:99999:7:::\n", "root", "-rw-r-----"),
+];
 
 export const createInitialData = (): FileSystemData => ({
   "/": [
@@ -58,6 +65,7 @@ export const createInitialData = (): FileSystemData => ({
     dirItem("usr", "drwxr-xr-x", "root"),
     dirItem("bin", "drwxr-xr-x", "root"),
     dirItem("tmp", "drwxrwxrwt", "root"),
+    dirItem("root", "drwx------", "root"),
   ],
   "/home": [dirItem("user")],
   "/home/user": [
@@ -79,8 +87,13 @@ export const createInitialData = (): FileSystemData => ({
   "/etc": [
     fileItem("hostname", "linux-playground\n", "root"),
     fileItem("os-release", 'NAME="Playground Linux"\nVERSION="1.0"\n', "root"),
+    ...accounts(),
   ],
-  "/var": [],
+  "/root": [],
+  "/var": [dirItem("log", "drwxr-xr-x", "root")],
+  "/var/log": [
+    fileItem("auth.log", "sshd[812]: Server listening on 0.0.0.0 port 22.\nsshd[901]: Failed password for root from 203.0.113.9 port 50412\nsshd[901]: Failed password for root from 203.0.113.9 port 50412\nsshd[934]: Accepted publickey for user from 192.0.2.10 port 40022\n", "root", "-rw-r-----"),
+  ],
   "/usr": [],
   "/bin": [],
 });
@@ -190,6 +203,29 @@ export class VirtualFileSystem {
     return true;
   }
 
+  chown(abs: string, owner: string, group: string): boolean {
+    const parent = this.parentOf(abs);
+    const name = this.baseName(abs);
+    if (!this.getItem(abs) || abs === "/") return false;
+    this.data[parent] = this.data[parent].map((i) => (i.name === name ? { ...i, owner, group } : i));
+    return true;
+  }
+
+  /** Rename an entry, with everything inside it, replacing what was there. */
+  move(from: string, to: string): boolean {
+    const item = this.getItem(from);
+    if (!item || from === "/" || !(this.parentOf(to) in this.data)) return false;
+    this.remove(to, true);
+    this.data[this.parentOf(from)] = this.data[this.parentOf(from)].filter((i) => i.name !== item.name);
+    this.data[this.parentOf(to)] = [...this.data[this.parentOf(to)], { ...item, name: this.baseName(to) }];
+    for (const key of Object.keys(this.data)) {
+      if (key !== from && !key.startsWith(from + "/")) continue;
+      this.data[to + key.slice(from.length)] = this.data[key];
+      delete this.data[key];
+    }
+    return true;
+  }
+
   remove(abs: string, recursive = false): boolean {
     const parent = this.parentOf(abs);
     const name = this.baseName(abs);
@@ -285,6 +321,11 @@ export class VirtualFileSystem {
           }
         })
       );
+      // Those saves have no user list either.
+      if (!saved.version && parsed["/etc"]) {
+        const has = new Set(parsed["/etc"].map((i) => i.name));
+        parsed["/etc"].push(...accounts().filter((i) => !has.has(i.name)));
+      }
       return new VirtualFileSystem(parsed);
     } catch {
       return new VirtualFileSystem();

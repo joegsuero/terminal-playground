@@ -159,7 +159,10 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
             failed = true;
             return false;
           }
-          return session.removeItem(f.path, true);
+          if (session.removeItem(f.path, true)) return true;
+          io.write([err(`find: cannot delete '${f.path}': ${session.problem}`)]);
+          failed = true;
+          return false;
         });
       case "-exec":
       case "-execdir":
@@ -237,6 +240,10 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
     };
     if (!depthFirst) yield* check();
     if (f.item.type === "directory" && f.depth < maxDepth && !pruned.has(f.path)) {
+      if (!session.can(f.path, "r")) {
+        io.write([err(`find: '${f.path}': Permission denied`)]);
+        failed = true;
+      }
       const inside = [...session.getDirectory(f.path)].sort((a, b) => a.name.localeCompare(b.name));
       for (const item of inside) yield* visit({ path: joinPath(f.path, item.name), item, depth: f.depth + 1 });
     }
@@ -246,7 +253,7 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
     const item = session.getFile(start);
     if (item) yield* visit({ path: start, item, depth: 0 });
     else {
-      io.write([err(`find: '${start}': No such file or directory`)]);
+      io.write([err(`find: '${start}': ${session.whyMissing(start)}`)]);
       failed = true;
     }
   }
@@ -284,6 +291,7 @@ export const du: Command = {
     const space = (item: FileSystemItem) => (flags.includes("b") ? item.size : item.type === "directory" ? 4096 : Math.ceil(item.size / 4096) * 4096);
     const measure = (path: string, item: FileSystemItem, level: number): number => {
       let total = space(item);
+      if (item.type === "directory" && !session.can(path, "r")) problems.push(err(`du: cannot read directory '${path}': Permission denied`));
       for (const child of session.getDirectory(path)) {
         if (item.type === "directory") total += measure(joinPath(path, child.name), child, level + 1);
       }
@@ -294,7 +302,7 @@ export const du: Command = {
     for (const start of starts.length > 0 ? starts : ["."]) {
       const item = session.getFile(start);
       if (item) sum += measure(start, item, 0);
-      else problems.push(err(`du: cannot access '${start}': No such file or directory`));
+      else problems.push(err(`du: cannot access '${start}': ${session.whyMissing(start)}`));
     }
     if (flags.replace("--max-depth", "").includes("c")) rows.push(`${show(sum)}\ttotal`);
     return [...problems, ...lines(rows)];

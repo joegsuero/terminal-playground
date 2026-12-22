@@ -36,7 +36,7 @@ export const file: Command = {
     const width = Math.max(...names.map((n) => n.length)) + 1;
     return names.map((name) => {
       const item = fs.getFile(name);
-      const what = !item ? `cannot open \`${name}' (No such file or directory)` : item.type === "directory" ? "directory" : describe(item.content ?? "");
+      const what = !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? "directory" : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
       return out(`${`${name}:`.padEnd(width)} ${what}`);
     });
   },

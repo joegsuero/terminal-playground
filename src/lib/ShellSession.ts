@@ -9,11 +9,12 @@
  */
 import { VirtualFileSystem, FileSystemItem, HOME } from "./vfs";
 import { commands } from "@/commands/linux";
+import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
 import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
 import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
-import { modeToNumber } from "./mode";
+import { modeToNumber, modeToString } from "./mode";
 import { Exit, Interrupt, LoopControl, Pause, rawText, Return, Running, Screen, ShellError } from "./process";
 import { ReplSession, ExecResult, CompletionResult, LiveStep } from "./repl";
 import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
@@ -50,6 +51,14 @@ let nextPid = 1200;
 export class ShellSession implements ReplSession {
   vfs: VirtualFileSystem;
   cwd: string = HOME;
+  /** Who runs the commands. `sudo` and `su` change it. */
+  user: User;
+  /** Users to go back to when the shells `su` and `sudo -i` opened are left. */
+  private outer: { user: User; envVars: Record<string, string>; cwd: string }[] = [];
+  /** Permission bits new files do not get. */
+  umask = 0o022;
+  /** Why the last change to a file was refused. */
+  problem = "";
   /** Exported variables: what commands and scripts inherit. */
   envVars: Record<string, string> = defaultEnv();
   /** Variables of this shell only (NAME=value without export), and arrays. */
@@ -83,6 +92,7 @@ export class ShellSession implements ReplSession {
 
   constructor(vfs: VirtualFileSystem) {
     this.vfs = vfs;
+    this.user = findUser(vfs, "user") ?? ROOT;
     const startup = this.getFile(`${HOME}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
   }
@@ -101,8 +111,8 @@ export class ShellSession implements ReplSession {
 
   resolvePath(path: string, current: string = this.cwd): string {
     if (!path) return current;
-    if (path === "~") path = HOME;
-    else if (path.startsWith("~/")) path = HOME + path.slice(1);
+    if (path === "~") path = this.user.home;
+    else if (path.startsWith("~/")) path = this.user.home + path.slice(1);
 
     const isAbsolute = path.startsWith("/");
     const parts = isAbsolute ? [] : current.split("/").filter(Boolean);
@@ -114,63 +124,167 @@ export class ShellSession implements ReplSession {
   }
 
   isDirectory(path: string): boolean {
-    return this.vfs.isDir(this.resolvePath(path));
+    return this.getFile(path)?.type === "directory";
   }
 
   pathExists(path: string): boolean {
-    return this.vfs.exists(this.resolvePath(path));
+    return this.getFile(path) !== null;
   }
 
+  /** The entry at a path; null when it is not there or cannot be reached. */
   getFile(path: string): FileSystemItem | null {
-    return this.vfs.getItem(this.resolvePath(path));
+    const abs = this.resolvePath(path);
+    return blocked(this.vfs, abs, this.user) ? null : this.vfs.getItem(abs);
   }
 
+  /** What a directory holds, or nothing if the user may not list it. */
   getDirectory(path: string): FileSystemItem[] {
-    return this.vfs.list(this.resolvePath(path));
+    return this.can(path, "r") ? this.vfs.list(this.resolvePath(path)) : [];
+  }
+
+  /** Why getFile found nothing. */
+  whyMissing(path: string): string {
+    return blocked(this.vfs, this.resolvePath(path), this.user) ?? "No such file or directory";
+  }
+
+  // What follows changes files. Each returns false when it cannot, and leaves
+  // the reason in `problem`, worded like the system's own message.
+
+  private refuse(reason: string | null): boolean {
+    this.problem = reason ?? "";
+    return reason === null;
   }
 
   createDirectory(path: string, parents = false): boolean {
-    return this.vfs.mkdir(this.resolvePath(path), parents);
+    const abs = this.resolvePath(path);
+    if (parents) {
+      const parts = abs.split("/").filter(Boolean);
+      return parts.every((_, i) => {
+        const level = "/" + parts.slice(0, i + 1).join("/");
+        const item = this.vfs.getItem(level);
+        if (item) return item.type === "directory" || this.refuse(i === parts.length - 1 ? "File exists" : "Not a directory");
+        return this.createDirectory(level);
+      });
+    }
+    if (this.getFile(abs)) return this.refuse("File exists");
+    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    this.vfs.mkdir(abs);
+    this.claim(abs, 0o777);
+    return true;
   }
 
   createFile(path: string, content = ""): boolean {
     if (path === "/dev/null") return true; // discard
+    if (!this.refuse(this.openForWrite(path, true))) return false;
     return this.vfs.writeFile(this.resolvePath(path), content);
   }
 
   touchFile(path: string): boolean {
-    return this.vfs.touch(this.resolvePath(path));
+    const abs = this.resolvePath(path);
+    const item = this.getFile(abs);
+    if (!item) return this.createFile(path);
+    if (item.owner !== this.user.name && !permits(item, this.user, "w")) return this.refuse("Permission denied");
+    return this.vfs.touch(abs);
   }
 
   setPermissions(path: string, permissions: string): boolean {
-    return this.vfs.chmod(this.resolvePath(path), permissions);
+    const abs = this.resolvePath(path);
+    const item = this.getFile(abs);
+    if (!item) return this.refuse(this.whyMissing(path));
+    if (item.owner !== this.user.name && this.user.uid !== 0) return this.refuse("Operation not permitted");
+    return this.vfs.chmod(abs, permissions);
+  }
+
+  setOwner(path: string, owner?: string, group?: string): boolean {
+    const abs = this.resolvePath(path);
+    const item = this.getFile(abs);
+    if (!item) return this.refuse(this.whyMissing(path));
+    // Only root gives files away. An owner may choose among their own groups.
+    const allowed = this.user.uid === 0 || (item.owner === this.user.name && (owner ?? item.owner) === item.owner && (group === undefined || this.user.groups.includes(group)));
+    if (!allowed) return this.refuse("Operation not permitted");
+    return this.vfs.chown(abs, owner ?? item.owner, group ?? item.group);
   }
 
   removeItem(path: string, recursive = false): boolean {
-    return this.vfs.remove(this.resolvePath(path), recursive);
+    const abs = this.resolvePath(path);
+    const item = this.getFile(abs);
+    if (!item) return this.refuse(this.whyMissing(path));
+    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    if (item.type === "directory") {
+      if (!recursive) return this.refuse("Is a directory");
+      const inside = this.vfs.list(abs);
+      if (inside.length > 0 && !this.can(abs, "r")) return this.refuse("Permission denied");
+      for (const child of inside) if (!this.removeItem(`${abs}/${child.name}`, true)) return false;
+    }
+    return this.vfs.remove(abs, true);
   }
 
   copyItem(src: string, dest: string, recursive = false): boolean {
-    return this.vfs.copy(this.resolvePath(src), this.resolvePath(dest), recursive);
+    const from = this.resolvePath(src);
+    const item = this.getFile(from);
+    if (!item) return this.refuse(this.whyMissing(src));
+    if (!this.can(from, "r")) return this.refuse("Permission denied");
+    let to = this.resolvePath(dest);
+    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
+    if (item.type === "directory") {
+      if (!recursive) return this.refuse("Is a directory");
+      if ((to + "/").startsWith(from + "/")) return this.refuse("cannot copy a directory into itself");
+      if (!this.vfs.exists(to) && !this.createDirectory(to)) return false;
+      return this.vfs.list(from).map((child) => this.copyItem(`${from}/${child.name}`, to, true)).every(Boolean);
+    }
+    const existed = this.vfs.exists(to);
+    if (!this.createFile(to, item.content)) return false;
+    // A new copy keeps the mode, but it belongs to whoever made it.
+    if (!existed) this.vfs.chmod(to, modeToString(modeToNumber(item.permissions) & ~this.umask, "-"));
+    return true;
+  }
+
+  /** Rename: the file keeps its owner, mode and date. */
+  moveItem(src: string, dest: string): boolean {
+    const from = this.resolvePath(src);
+    const item = this.getFile(from);
+    if (!item) return this.refuse(this.whyMissing(src));
+    let to = this.resolvePath(dest);
+    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
+    if (from === to) return this.refuse("are the same file");
+    if ((to + "/").startsWith(from + "/")) return this.refuse("cannot move a directory into itself");
+    const target = this.vfs.getItem(to);
+    if (target?.type === "directory") {
+      if (item.type !== "directory") return this.refuse("Is a directory");
+      if (this.vfs.list(to).length > 0) return this.refuse("Directory not empty");
+    }
+    return this.refuse(lockedIn(this.vfs, from, this.user) ?? lockedIn(this.vfs, to, this.user)) && this.vfs.move(from, to);
+  }
+
+  /** Make a new entry belong to the current user, with the mode umask leaves. */
+  private claim(abs: string, mode: number): void {
+    this.vfs.chown(abs, this.user.name, this.user.groups[0]);
+    this.vfs.chmod(abs, modeToString(mode & ~this.umask, mode === 0o777 ? "d" : "-"));
   }
 
   /** Whether the user may read, write or run the file. */
   can(path: string, what: "r" | "w" | "x"): boolean {
     const item = this.getFile(path);
-    return item !== null && (what !== "x" || (modeToNumber(item.permissions) & 0o111) !== 0);
+    return item !== null && permits(item, this.user, what);
   }
 
   /**
-   * Get a file ready for `>` or `>>`. Returns why it cannot be written, in
-   * bash's words, or null when it is ready.
+   * Get a file ready to be written, creating it if needed. Returns why it
+   * cannot be, in the system's words, or null when it is ready.
    */
   openForWrite(path: string, append: boolean): string | null {
     const abs = this.resolvePath(path);
+    const reason = blocked(this.vfs, abs, this.user);
+    if (reason) return reason;
     const item = this.vfs.getItem(abs);
     if (item?.type === "directory" || path.endsWith("/")) return "Is a directory";
-    const parent = abs.slice(0, abs.lastIndexOf("/")) || "/";
-    if (!this.vfs.isDir(parent)) return this.vfs.exists(parent) ? "Not a directory" : "No such file or directory";
+    if (item && !permits(item, this.user, "w")) return "Permission denied";
+    if (!item) {
+      const locked = lockedIn(this.vfs, abs, this.user);
+      if (locked) return locked;
+    }
     if (!item || !append) this.vfs.writeFile(abs, "");
+    if (!item) this.claim(abs, 0o666);
     return null;
   }
 
@@ -179,10 +293,11 @@ export class ShellSession implements ReplSession {
     this.vfs.writeFile(abs, (this.vfs.getItem(abs)?.content ?? "") + text);
   }
 
-  /** Content of a file for `<` or `source`, or the reason it cannot be read. */
+  /** Content of a file, or the reason it cannot be read. */
   readForRedirect(path: string): { content: string } | { error: string } {
     const item = this.getFile(path);
-    if (!item) return { error: "No such file or directory" };
+    if (!item) return { error: this.whyMissing(path) };
+    if (!permits(item, this.user, "r")) return { error: "Permission denied" };
     if (item.type === "directory") return { error: "Is a directory" };
     return { content: item.content ?? "" };
   }
@@ -269,6 +384,8 @@ export class ShellSession implements ReplSession {
       script: this.script,
       lineNumber: this.lineNumber,
       traps: { ...this.traps },
+      user: this.user,
+      umask: this.umask,
     };
   }
 
@@ -299,7 +416,7 @@ export class ShellSession implements ReplSession {
 
   /** Whether other programs (env, xargs, find) can run it: it exists outside the shell. */
   isProgram(name: string): boolean {
-    return this.findCommand(name) !== undefined || ["test", "[", "true", "false"].includes(name) || this.findProgram(name) !== undefined;
+    return (this.findCommand(name) !== undefined && !(SHELL_COMMANDS.has(name) && !["echo", "kill", "printf", "pwd"].includes(name))) || ["test", "[", "true", "false"].includes(name) || this.findProgram(name) !== undefined;
   }
 
   /** A script by its path, or by its name in one of the $PATH directories. */
@@ -327,6 +444,23 @@ export class ShellSession implements ReplSession {
       if (found === undefined) throw new ShellError(`${match}: event not found`);
       return found;
     });
+  }
+
+  // ---- Users ----------------------------------------------------------------
+
+  /** Open a shell as another user, until `exit`. A login shell starts at home. */
+  enterUser(user: User, login: boolean): void {
+    this.outer.push({ user: this.user, envVars: { ...this.envVars }, cwd: this.cwd });
+    this.user = user;
+    Object.assign(this.envVars, { HOME: user.home, ...(login ? { USER: user.name, LOGNAME: user.name } : {}) });
+    if (login) this.setCurrentPath(this.vfs.isDir(user.home) ? user.home : "/");
+  }
+
+  private leaveUser(): boolean {
+    const back = this.outer.pop();
+    if (!back) return false;
+    Object.assign(this, back);
+    return true;
   }
 
   // ---- Execution ----------------------------------------------------------
@@ -413,7 +547,7 @@ export class ShellSession implements ReplSession {
     } catch (e) {
       if (e instanceof Exit) {
         this.lastExit = e.code;
-        return "exit";
+        return this.leaveUser() ? undefined : "exit";
       }
       if (e instanceof Interrupt) {
         this.lastExit = 130;
@@ -461,7 +595,7 @@ export class ShellSession implements ReplSession {
   }
 
   getStatus(): string {
-    return prettyCwd(this.cwd);
+    return prettyCwd(this.cwd, this.user.home);
   }
 
   saveEditorFile(path: string, content: string): void {

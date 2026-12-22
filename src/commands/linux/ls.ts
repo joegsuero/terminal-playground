@@ -95,7 +95,7 @@ export const ls: Command = {
       const item = fs.getFile(path);
       if (!item) {
         fs.status = 2;
-        lines.push(err(`ls: cannot access '${path}': No such file or directory`));
+        lines.push(err(`ls: cannot access '${path}': ${fs.whyMissing(path)}`));
       } else if (item.type === "directory" && !itself) dirs.push(path);
       else files.push({ ...item, name: path });
     }
@@ -108,6 +108,11 @@ export const ls: Command = {
       if (!first) lines.push(out(""));
       first = false;
       if (titled) lines.push(out(`${path}:`));
+      if (!fs.can(path, "r")) {
+        fs.status = 2;
+        lines.push(err(`ls: cannot open directory '${path}': Permission denied`));
+        return;
+      }
       const entries = fs.getDirectory(path).filter((it) => hidden || !it.name.startsWith("."));
       const dots = all
         ? [".", ".."].map((name) => ({ ...fs.getFile(name === "." ? path : joinPath(path, ".."))!, name }))

@@ -37,6 +37,8 @@ but every file, process and container is simulated in your browser.
 - **Scripts.** Variables, `if`, `for`, `while`, `case`, functions, arrays,
   `read` and here-documents, at the prompt or in a `script.sh` you write in
   `nano` and run with `./script.sh`.
+- **Users and permissions.** Files have owners and modes that are enforced, so
+  `Permission denied` is real, and `sudo`, `chown`, `umask` and `useradd` fix it.
 - **Live output.** `ping` replies once a second and `tail -f` follows a file
   until you press `Ctrl+C`. Split the screen and watch one pane react to the
   other.

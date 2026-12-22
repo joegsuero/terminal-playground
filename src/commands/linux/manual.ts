@@ -25,6 +25,13 @@ export const manual: Record<string, Manual> = {
   mkdir: { synopsis: "mkdir [OPTION]... DIRECTORY...", options: [["-p", "create the missing parents too, without errors if it exists"], ["-v", "say what is created"], ["-m MODE", "permissions, as in chmod"]], examples: [["mkdir -p src/lib", "create both levels"]] },
   touch: { synopsis: "touch FILE...", options: [["-c", "do not create files that are missing"]], examples: [["touch a.txt", "create an empty file, or update its date"]] },
   chmod: { synopsis: "chmod [-R] MODE FILE...", options: [["-R", "change what is inside too"]], examples: [["chmod +x script.sh", "allow running it"], ["chmod 644 notes.txt", "owner reads and writes, the rest read"], ["chmod u=rwx,go= secret", "only the owner"]] },
+  chown: { synopsis: "chown [-R] [OWNER][:GROUP] FILE...", options: [["-R", "change what is inside too"]], examples: [["sudo chown root:root app.conf", "only root gives files away"], ["sudo chown -R user: site", "take a directory back"]] },
+  chgrp: { synopsis: "chgrp [-R] GROUP FILE...", examples: [["chgrp sudo report.txt", "one of your own groups needs no sudo"]] },
+  umask: { synopsis: "umask [-S] [MODE]", options: [["-S", "show it in letters"]], examples: [["umask 077", "new files are only for you"]] },
+  sudo: { synopsis: "sudo [-u USER] [-i] [COMMAND]", options: [["-u USER", "as another user"], ["-i", "open a root shell; exit leaves it"], ["-l", "what you are allowed to do"]], examples: [["sudo cat /etc/shadow", "one command as root"], ["echo hi | sudo tee /etc/motd", "write a root file: `sudo echo > f` would open f as you"]] },
+  su: { synopsis: "su [-] [USER]", examples: [["sudo su - www-data", "a shell as another user"]] },
+  id: { synopsis: "id [-u] [-g] [-G] [-n] [USER]", examples: [["id", "who you are"], ["id -un", "just the name"]] },
+  useradd: { synopsis: "useradd [-m] [-G GROUPS] NAME", options: [["-m", "create the home directory"], ["-G a,b", "extra groups"]], examples: [["sudo useradd -m ana", "a new user"], ["sudo usermod -aG sudo ana", "let them use sudo"]] },
   grep: {
     synopsis: "grep [OPTION]... PATTERN [FILE]...",
     options: [["-i", "ignore upper and lower case"], ["-v", "the lines that do not match"], ["-n", "show line numbers"], ["-c", "count the lines"], ["-r", "search directories"], ["-l", "only the names of the files"], ["-o", "only the part that matches"], ["-w", "whole words"], ["-E", "extended expressions: a|b, x+, (group)"], ["-F", "plain text, not a pattern"], ["-A N, -B N, -C N", "lines after, before, around"], ["-q", "print nothing; use the exit status"]],
