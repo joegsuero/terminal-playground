@@ -1,7 +1,8 @@
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
+import { rawText } from "@/lib/process";
 import { parseUrl } from "@/lib/web";
-import { baseName, CommandFs, err, info, out, parseFlags } from "./util";
+import { baseName, CommandFs, err, info, parseFlags } from "./util";
 
 export const curl: Command = {
   name: "curl",
@@ -50,7 +51,7 @@ export const curl: Command = {
         continue;
       }
       const headers = `HTTP/1.1 ${res.status} ${res.reason}\nContent-Type: ${res.type}\nContent-Length: ${contentSize(res.body)}\n`;
-      const text = head ? headers : (o.has("i", "include") ? `${headers}\n` : "") + res.body;
+      const text = head ? `${headers}\n` : (o.has("i", "include") ? `${headers}\n` : "") + res.body;
 
       const file = o.get("o", "output") ?? (o.has("O", "remote-name") ? baseName(u.path) : undefined);
       if (file === "/") {
@@ -65,9 +66,9 @@ export const curl: Command = {
               `100 ${n.padStart(5)}  100 ${n.padStart(5)}    0     0  12000      0 --:--:-- --:--:-- --:--:-- 12000`)
           );
         }
-      } else if (text) lines.push(out(text));
+      } else if (text) lines.push(rawText(text));
       const format = o.get("w", "write-out");
-      if (format) lines.push(out(format.replace(/%\{(http_code|response_code)\}/g, String(res.status)).replace(/\\n/g, "\n")));
+      if (format) lines.push(rawText(format.replace(/%\{(http_code|response_code)\}/g, String(res.status)).replace(/\\n/g, "\n")));
     }
     return lines;
   },

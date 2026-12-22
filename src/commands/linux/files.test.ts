@@ -145,6 +145,9 @@ describe("archives", () => {
 describe("curl and wget", () => {
   it("curl prints the page, saves with -o, and pipes", () => {
     expect(run("curl -s https://example.com | grep title").trim()).toBe("<title>Example Domain</title>");
+    // The page exactly as it is: no line break of our own at the end.
+    expect(run("curl -s example.com | wc -l")).toBe(run("curl -s -o page.html example.com; wc -l < page.html"));
+    expect(run("wget -qO- example.com | wc -l")).toBe(run("wc -l < page.html"));
     run("curl -s -o page.html example.com");
     expect(run("cat page.html")).toContain("Example Domain");
     expect(run("curl -s -o /dev/null -w '%{http_code}' httpbin.org/status/404")).toBe("404");
