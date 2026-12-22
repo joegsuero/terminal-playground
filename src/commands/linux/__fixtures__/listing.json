@@ -1,0 +1,49 @@
+{
+  "files": {
+    "b.txt": "hello\n",
+    "a.txt": "a longer text here\n",
+    "d/x.sh": "echo\n",
+    "d/e/y.md": "y\n",
+    ".hid": "h\n",
+    "big": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "empty": "",
+    "l.log": "1 a\n"
+  },
+  "cases": [
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls; ls -a; ls -A; ls -F; ls -1; ls -m; ls -Q; ls d; ls -p; ls -d d *.txt; ls -r",
+      "output": "a.txt\nb.txt\nbig\nd\nempty\nl.log\n.\n..\n.hid\na.txt\nb.txt\nbig\nd\nempty\nl.log\n.hid\na.txt\nb.txt\nbig\nd\nempty\nl.log\na.txt\nb.txt\nbig\nd/\nempty\nl.log\na.txt\nb.txt\nbig\nd\nempty\nl.log\na.txt, b.txt, big, d, empty, l.log\n\"a.txt\"\n\"b.txt\"\n\"big\"\n\"d\"\n\"empty\"\n\"l.log\"\ne\nx.sh\na.txt\nb.txt\nbig\nd/\nempty\nl.log\na.txt\nb.txt\nd\nl.log\nempty\nd\nbig\nb.txt\na.txt\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls -t; ls -tr; ls -S; ls -Sr; ls --sort=size; ls --sort=time; ls -X; ls -U | wc -l",
+      "output": "b.txt\nd\nempty\nl.log\na.txt\nbig\nbig\na.txt\nl.log\nempty\nd\nb.txt\nbig\nd\na.txt\nb.txt\nl.log\nempty\nempty\nl.log\nb.txt\na.txt\nd\nbig\nbig\nd\na.txt\nb.txt\nl.log\nempty\nb.txt\nd\nempty\nl.log\na.txt\nbig\nbig\nd\nempty\nl.log\na.txt\nb.txt\n6\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls -R; ls -R d; ls -1F d a.txt; ls -s big a.txt; ls --group-directories-first",
+      "output": ".:\na.txt\nb.txt\nbig\nd\nempty\nl.log\n\n./d:\ne\nx.sh\n\n./d/e:\ny.md\nd:\ne\nx.sh\n\nd/e:\ny.md\na.txt\n\nd:\ne/\nx.sh*\n4 a.txt\n8 big\nd\na.txt\nb.txt\nbig\nempty\nl.log\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls -lt --time-style=long-iso | awk '{print $5, $6, $7, $8}'; ls -l --time-style=+%Y-%m-%d a.txt | cut -d' ' -f5-; ls -lh --time-style=full-iso big | awk '{print $5, $6}'; ls -lSr --time-style=iso | awk '{print $NF}'",
+      "output": "   \n6 2024-03-01 10:00 b.txt\n4096 2024-02-01 00:00 d\n0 2024-02-01 00:00 empty\n4 2024-02-01 00:00 l.log\n19 2024-01-02 03:04 a.txt\n5000 2023-05-06 00:00 big\n19 2024-01-02 a.txt\n4.9K 2023-05-06\n24\nempty\nl.log\nb.txt\na.txt\nd\nbig\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls -ld d --time-style=long-iso | cut -c1-10; ls -l --time-style='+%d %b' a.txt | cut -d' ' -f5-; ls -go --time-style=long-iso a.txt; ls -g a.txt | wc -w; ls -l a.txt | cut -d' ' -f5-; ls --full-time a.txt | cut -d' ' -f5-",
+      "output": "drwxr-xr-x\n19 02 Jan a.txt\n-rw-r--r-- 1 19 2024-01-02 03:04 a.txt\n8\n19 Jan  2  2024 a.txt\n19 2024-01-02 03:04:05.000000000 +0000 a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls nothing; echo $?; ls -z; echo $?; ls --foo; ls nothing a.txt; ls -I '*.txt'; ls --hide='*.txt'; ls -B; ls --ignore=d",
+      "output": "ls: cannot access 'nothing': No such file or directory\n2\nls: invalid option -- 'z'\nTry 'ls --help' for more information.\n2\nls: unrecognized option '--foo'\nTry 'ls --help' for more information.\nls: cannot access 'nothing': No such file or directory\na.txt\nbig\nd\nempty\nl.log\nbig\nd\nempty\nl.log\na.txt\nb.txt\nbig\nd\nempty\nl.log\na.txt\nb.txt\nbig\nempty\nl.log\n",
+      "status": 0
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04:05' a.txt; touch -d '2024-03-01 10:00' b.txt; touch -d '2023-05-06' big; touch -d '2024-02-01' d empty l.log; chmod +x d/x.sh; rm case.sh; ls -N --color=never; ls --color=auto; ls -l --color=never d/x.sh | wc -l; ls -1 --zero | tr '\\0' ,; ls -C | cat; ls -x | cat; ls -w 20 | cat",
+      "output": "a.txt\nb.txt\nbig\nd\nempty\nl.log\na.txt\nb.txt\nbig\nd\nempty\nl.log\n1\na.txt,b.txt,big,d,empty,l.log,a.txt  b.txt  big  d  empty  l.log\na.txt  b.txt  big  d  empty  l.log\na.txt\nb.txt\nbig\nd\nempty\nl.log\n",
+      "status": 0
+    }
+  ]
+}

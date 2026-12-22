@@ -1,0 +1,47 @@
+{
+  "files": {
+    "a": "x\n"
+  },
+  "cases": [
+    {
+      "script": "date -u -d '2026-03-05' '+%F %T'; date -u -d '2026-03-05 10:20' '+%F %T'; date -u -d '2026-03-05T10:20:30' '+%F %T'; date -u -d '2026-03-05T10:20:30Z' '+%F %T'; date -u -d '2026-03-05 10:20:30 +0200' '+%F %T'; date -u -d '@1700000000' '+%F %T'; date -u -d '5 March 2026' '+%F %T'; date -u -d 'March 5 2026' '+%F %T'; date -u -d 'Mar 5, 2026 3pm' '+%F %T'; date -u -d '20260305' '+%F %T'; date -u -d '3/5/2026' '+%F %T'; date -u -d '2026-03-05 3:15 PM' '+%F %T'",
+      "output": "2026-03-05 00:00:00\n2026-03-05 10:20:00\n2026-03-05 10:20:30\n2026-03-05 10:20:30\n2026-03-05 08:20:30\n2023-11-14 22:13:20\n2026-03-05 00:00:00\n2026-03-05 00:00:00\n2026-03-05 15:00:00\n2026-03-05 00:00:00\n2026-03-05 00:00:00\n2026-03-05 15:15:00\n",
+      "status": 0
+    },
+    {
+      "script": "date -u -d '2026-03-05 + 2 days' '+%F %T'; date -u -d '2026-03-05 -1 week' '+%F %T'; date -u -d '2026-03-05 10:00 2 hours ago' '+%F %T'; date -u -d '2026-01-31 +1 month' '+%F %T'; date -u -d '2026-03-05 next month' '+%F %T'; date -u -d '2026-03-05 yesterday' '+%F %T'; date -u -d '2026-03-05 +1 day -2 hours' '+%F %T'; date -u -d '2024-02-29 +1 year' '+%F %T'; date -u -d '2026-03-05 last year' '+%F %T'",
+      "output": "2026-03-07 00:00:00\n2026-02-26 00:00:00\n2026-03-05 08:00:00\n2026-03-03 00:00:00\n2026-04-05 00:00:00\n2026-03-04 00:00:00\n2026-03-05 22:00:00\n2025-03-01 00:00:00\n2025-03-05 00:00:00\n",
+      "status": 0
+    },
+    {
+      "script": "for f in %Y %y %C %m %d %e %H %k %I %l %M %S %p %P %A %a %B %b %h %j %u %w %V %G %U %W %s %z %Z %F %T %R %D %r %c %x %X %q %:z %% %-d %-m %_d %05d %^a %3N %N %n%t. %Q; do date -u -d '2026-03-05 04:07:09' \"+$f\"; done",
+      "output": "2026\n26\n20\n03\n05\n 5\n04\n 4\n04\n 4\n07\n09\nAM\nam\nThursday\nThu\nMarch\nMar\nMar\n064\n4\n4\n10\n2026\n09\n09\n1772683629\n+0000\nUTC\n2026-03-05\n04:07:09\n04:07\n03/05/26\n04:07:09 AM\nThu Mar  5 04:07:09 2026\n03/05/26\n04:07:09\n1\n+00:00\n%\n5\n3\n 5\n00005\nTHU\n000\n000000000\n\n\t.\n%Q\n",
+      "status": 0
+    },
+    {
+      "script": "for d in 2024-12-30 2025-01-01 2026-12-31 2027-01-01 2020-02-29; do date -u -d $d '+%G-W%V-%u %U %W %j'; done",
+      "output": "2025-W01-1 52 53 365\n2025-W01-3 00 00 001\n2026-W53-4 52 52 365\n2026-W53-5 00 00 001\n2020-W09-6 08 08 060\n",
+      "status": 0
+    },
+    {
+      "script": "date -u -d 2026-03-05 -I; date -u -d '2026-03-05 1:2:3' -Iseconds; date -u -d '2026-03-05 1:2:3' -Ihours; date -u -d 2026-03-05 -R; date -u -d 2026-03-05 --rfc-3339=seconds; date -u -d 2026-03-05; TZ=UTC date -d @0; date --utc --date=@86400 +%F",
+      "output": "2026-03-05\n2026-03-05T01:02:03+00:00\n2026-03-05T01+00:00\nThu, 05 Mar 2026 00:00:00 +0000\n2026-03-05 00:00:00+00:00\nThu Mar  5 00:00:00 UTC 2026\nThu Jan  1 00:00:00 UTC 1970\n1970-01-02\n",
+      "status": 0
+    },
+    {
+      "script": "date -d nonsense; echo $?; date -d 2026-02-30; date -d '2026-13-01'; date -z; date foo; date -d; date +%F extra; date -d '25:00'; date -Ifoo; date -r nothing",
+      "output": "date: invalid date ‘nonsense’\n1\ndate: invalid date ‘2026-02-30’\ndate: invalid date ‘2026-13-01’\ndate: invalid option -- 'z'\nTry 'date --help' for more information.\ndate: invalid date ‘foo’\ndate: option requires an argument -- 'd'\nTry 'date --help' for more information.\ndate: extra operand ‘extra’\nTry 'date --help' for more information.\ndate: invalid date ‘25:00’\ndate: invalid argument ‘foo’ for ‘--iso-8601’\nValid arguments are:\n  - ‘hours’\n  - ‘minutes’\n  - ‘date’\n  - ‘seconds’\n  - ‘ns’\nTry 'date --help' for more information.\ndate: nothing: No such file or directory\n",
+      "status": 1
+    },
+    {
+      "script": "touch -d '2024-01-02 03:04' a; date -u -r a +%FT%R; touch -t 202301020304.05 a; date -u -r a '+%F %T'; touch b -r a; date -u -r b +%F; touch -d '2 days ago' a; [ $(( ($(date +%s) - $(date -r a +%s)) / 86400 )) = 2 ] && echo two; touch -d nope a; touch -t 99 a; touch -c none; ls; touch -r none b; touch no/such; touch",
+      "output": "2024-01-02T03:04\n2023-01-02 03:04:05\n2023-01-02\ntwo\ntouch: invalid date format ‘nope’\ntouch: invalid date format ‘99’\na\nb\ncase.sh\ntouch: failed to get attributes of 'none': No such file or directory\ntouch: cannot touch 'no/such': No such file or directory\ntouch: missing file operand\nTry 'touch --help' for more information.\n",
+      "status": 1
+    },
+    {
+      "script": "printf '2026-01-01\\nbad\\n' > d; date -u -f d +%A; [ \"$(date +%F)\" = \"$(date -d today +%F)\" ] && echo same; date -d 'next monday' +%a; date -d 'last friday' +%A; date -d 'monday' +%H:%M; [ $(date -d tomorrow +%s) -gt $(date +%s) ] && echo later; d=$(( $(date -d '1 hour' +%s) - $(date +%s) )); [ $d -ge 3599 ] && [ $d -le 3600 ] && echo 3600; date -d noon +%R",
+      "output": "Thursday\ndate: invalid date ‘bad’\nsame\nMon\nFriday\n00:00\nlater\n3600\ndate: invalid date ‘noon’\n",
+      "status": 1
+    }
+  ]
+}

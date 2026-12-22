@@ -4,6 +4,7 @@ import { textPages } from "./pages/text";
 import { dataPages } from "./pages/data";
 import { processPages } from "./pages/processes";
 import { systemPages } from "./pages/system";
+import { networkPages } from "./pages/network";
 
 export interface Manual {
   synopsis: string;
@@ -65,10 +66,6 @@ export const manual: Record<string, Manual> = {
   hostname: { synopsis: "hostname [-i]", options: [["-i", "its address"]], examples: [["hostname", "which computer am I on?"]] },
   getent: { synopsis: "getent hosts|passwd|group [NAME]...", examples: [["getent hosts example.com", "the address of a name"], ["getent passwd user", "a user's entry"]] },
   nslookup: { synopsis: "nslookup NAME", examples: [["nslookup example.com", "ask the name server"]] },
-  ss: { synopsis: "ss [-tlnp]", options: [["-l", "only what waits for connections"], ["-t", "TCP"], ["-n", "numbers, not names"]], examples: [["ss -tln", "which ports are open, and for whom"]] },
-  netstat: { synopsis: "netstat [-tlnp]", examples: [["netstat -tln", "the older ss"]] },
-  curl: { synopsis: "curl [OPTION]... URL", options: [["-o FILE", "save it to a file"], ["-O", "save it with its own name"], ["-I", "only the headers"], ["-s", "no progress"], ["-L", "follow redirects"]], examples: [["curl -s http://example.com | head", "the start of a page"]] },
-  wget: { synopsis: "wget [OPTION]... URL", options: [["-O FILE", "name of the file"], ["-q", "print nothing"]], examples: [["wget http://example.com", "save a page"]] },
   echo: { synopsis: "echo [-n] [-e] [TEXT]...", options: [["-n", "no line break at the end"], ["-e", "understand \\n and \\t"]], examples: [["echo $HOME", "see a variable"], ['echo "line" >> file.txt', "add a line to a file"]] },
   printf: { synopsis: "printf FORMAT [VALUE]...", options: [["%s", "text"], ["%d", "whole number"], ["%.2f", "two decimals"], ["%-10s", "padded to 10 columns"]], examples: [["printf '%s: %d\\n' apples 3", "fill a format"]] },
   date: { synopsis: "date [-d WHEN] [+FORMAT]", options: [["+%F", "2026-01-31"], ["+%T", "14:05:09"], ["-d 'yesterday'", "another day"]], examples: [["date +%Y-%m-%d", "for file names"]] },
@@ -96,4 +93,5 @@ export const manual: Record<string, Manual> = {
   ...dataPages,
   ...processPages,
   ...systemPages,
+  ...networkPages,
 };

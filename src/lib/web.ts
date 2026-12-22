@@ -2,6 +2,7 @@
  * The internet as curl and wget see it: a few well-known pages and a plain
  * placeholder for every other domain. Nothing leaves the browser.
  */
+import { BASES, encodeBase, toBytes } from "./bytes";
 import { EXAMPLE_PAGE, HTTPBIN_JSON } from "./webPages";
 
 export interface WebResponse {
@@ -9,6 +10,8 @@ export interface WebResponse {
   reason: string;
   type: string;
   body: string;
+  /** Any other header, like Location. */
+  headers?: Record<string, string>;
 }
 
 /** What a server gets. */
@@ -36,6 +39,8 @@ export interface ParsedUrl {
   host: string;
   port: number;
   path: string;
+  /** What the client adds to its request, by the usual names of the headers. */
+  headers?: Record<string, string>;
 }
 
 /** "example.com/a?b" -> host, port and path. null when there is no host. */
@@ -53,9 +58,9 @@ export const parseUrl = (url: string): ParsedUrl | null => {
 };
 
 const REASONS: Record<number, string> = {
-  200: "OK", 201: "Created", 204: "No Content", 301: "Moved Permanently", 400: "Bad Request",
-  401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 418: "I'm a teapot",
-  500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable",
+  200: "OK", 201: "Created", 202: "Accepted", 204: "No Content", 301: "Moved Permanently", 302: "Found", 303: "See Other", 304: "Not Modified", 307: "Temporary Redirect", 308: "Permanent Redirect", 400: "Bad Request",
+  401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 408: "Request Timeout", 409: "Conflict", 410: "Gone", 418: "I'm a teapot",
+  500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable", 422: "Unprocessable Entity", 429: "Too Many Requests", 504: "Gateway Timeout",
 };
 
 export const reply = (status: number, type: string, body: string): WebResponse => ({
@@ -67,20 +72,64 @@ export const reply = (status: number, type: string, body: string): WebResponse =
 
 const json = (value: unknown) => reply(200, "application/json", JSON.stringify(value, null, 2) + "\n");
 
+const ORIGIN = "203.0.113.7";
+const parsedJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/** httpbin.org: a site that answers with what it was asked, to try a client with. */
 const httpbin = (u: ParsedUrl, method: string, data?: string): WebResponse => {
-  const path = u.path.split("?")[0];
-  const args = Object.fromEntries(new URLSearchParams(u.path.split("?")[1] ?? ""));
+  const [path, query] = u.path.split(/\?(.*)/s);
+  const args = Object.fromEntries(new URLSearchParams(query ?? ""));
   const url = `${u.scheme}://${u.host}${u.path}`;
-  const status = path.match(/^\/status\/(\d{3})$/);
-  if (status) return reply(Number(status[1]), "text/html", "");
-  if (path === "/json") return reply(200, "application/json", HTTPBIN_JSON);
-  if (path === "/ip") return json({ origin: "203.0.113.7" });
-  if (path === "/uuid") return json({ uuid: "1f0b7c2e-5a3d-4c8e-9b61-0d2f7a4e6c95" });
-  if (path === "/get" && method === "GET") return json({ args, headers: { Host: u.host }, origin: "203.0.113.7", url });
-  if (path === "/post" && method === "POST") return json({ args, data: data ?? "", origin: "203.0.113.7", url });
-  if (path === "/get" || path === "/post") return reply(405, "text/html", "<title>405 Method Not Allowed</title>\n");
-  if (path === "/") return reply(200, "text/html", "<!DOCTYPE html>\n<html>\n<head><title>httpbin.org</title></head>\n</html>\n");
-  return reply(404, "text/html", "<title>404 Not Found</title>\n<h1>Not Found</h1>\n");
+  const headers = Object.fromEntries(Object.entries({ ...u.headers, Host: u.host }).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const [, first, second, third] = path.split("/");
+  const redirect = (to: string, status = 302): WebResponse => ({ ...reply(status, "text/html", ""), headers: { Location: to } });
+  const refused = (challenge: string): WebResponse => ({ ...reply(401, "text/html", ""), headers: { "WWW-Authenticate": challenge } });
+  /** What came in the body, as the page shows it. */
+  const sent = () => {
+    const type = headers["Content-Type"] ?? "";
+    const form = type.includes("form-urlencoded");
+    return { data: form ? "" : data ?? "", files: {}, form: form ? Object.fromEntries(new URLSearchParams(data ?? "")) : {} };
+  };
+  switch (first) {
+    case "": return reply(200, "text/html", "<!DOCTYPE html>\n<html>\n<head><title>httpbin.org</title></head>\n</html>\n");
+    case "status": return /^\d{3}$/.test(second ?? "") ? reply(Number(second), "text/html", Number(second) === 418 ? "\n    -=[ teapot ]=-\n" : "") : reply(400, "text/plain", "Invalid status code\n");
+    case "json": return reply(200, "application/json", HTTPBIN_JSON);
+    case "html": return reply(200, "text/html", "<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Herman Melville - Moby-Dick</h1>\n  </body>\n</html>\n");
+    case "robots.txt": return reply(200, "text/plain", "User-agent: *\nDisallow: /deny\n");
+    case "ip": return json({ origin: ORIGIN });
+    case "uuid": return json({ uuid: "1f0b7c2e-5a3d-4c8e-9b61-0d2f7a4e6c95" });
+    case "headers": return json({ headers });
+    case "user-agent": return json({ "user-agent": headers["User-Agent"] ?? null });
+    case "cookies": return json({ cookies: Object.fromEntries((headers.Cookie ?? "").split(/;\s*/).filter(Boolean).map((c) => c.split(/=(.*)/s).slice(0, 2))) });
+    case "redirect":
+    case "relative-redirect":
+    case "absolute-redirect": return redirect(Number(second) > 1 ? `/relative-redirect/${Number(second) - 1}` : "/get");
+    case "redirect-to": return redirect(args.url ?? "/get", Number(args.status_code) || 302);
+    case "bearer": {
+      const token = headers.Authorization?.match(/^Bearer (.+)$/)?.[1];
+      return token ? json({ authenticated: true, token }) : refused("Bearer");
+    }
+    case "basic-auth": return headers.Authorization === `Basic ${encodeBase(BASES.base64, toBytes(`${second}:${third}`))}` ? json({ authenticated: true, user: second }) : refused('Basic realm="Fake Realm"');
+    case "get":
+    case "delay":
+      if (first === "get" && method !== "GET") break;
+      return json({ args, headers, origin: ORIGIN, url });
+    case "post":
+    case "put":
+    case "patch":
+    case "delete":
+      if (method !== first.toUpperCase()) break;
+      return json({ args, ...sent(), headers, json: parsedJson(data ?? ""), origin: ORIGIN, url });
+    case "anything": return json({ args, ...sent(), headers, json: parsedJson(data ?? ""), method, origin: ORIGIN, url });
+    default: return reply(404, "text/html", "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<title>404 Not Found</title>\n<h1>Not Found</h1>\n<p>The requested URL was not found on the server.  If you entered the URL manually please check your spelling and try again.</p>\n");
+  }
+  return reply(405, "text/html", "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<title>405 Method Not Allowed</title>\n<h1>Method Not Allowed</h1>\n<p>The method is not allowed for the requested URL.</p>\n");
 };
 
 /** A computer found on a private network. */

@@ -4,7 +4,8 @@ import { findUser, listGroups } from "@/lib/access";
 import { applyMode, modeToNumber } from "@/lib/mode";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
-import { badFlag, baseName, err, joinPath, lines, out, parseFlags, ParsedFlags } from "./util";
+import { parseDate } from "@/lib/parseDate";
+import { badFlag, baseName, err, flagProblem, joinPath, lines, out, parseFlags, ParsedFlags, setTime } from "./util";
 
 const missing = (cmd: string, what: string) => err(`${cmd}: missing ${what}\nTry '${cmd} --help' for more information.`);
 
@@ -47,12 +48,32 @@ export const touch: Command = {
   name: "touch",
   description: "Create empty files, or update their date",
   execute: (args, fs: ShellSession) => {
-    const f = parseFlags(args, { bool: "acm", value: "drt", long: ["no-create"], longValue: ["date", "reference"] });
-    if (f.unknown) return [badFlag("touch", f.unknown)];
+    const f = parseFlags(args, { bool: "acmfh", value: "drt", long: ["no-create"], longValue: ["date", "reference", "time"] });
+    const problem = flagProblem("touch", f);
+    if (problem) return [problem];
     if (f.operands.length === 0) return [missing("touch", "file operand")];
+    const [words, stamp, other] = [f.get("d", "date"), f.get("t"), f.get("r", "reference")];
+    let when: Date | null = null;
+    if (other !== undefined) {
+      const model = fs.getFile(other);
+      if (!model) return [err(`touch: failed to get attributes of '${other}': ${fs.whyMissing(other)}`)];
+      when = model.modified;
+    }
+    if (stamp !== undefined) {
+      // [[CC]YY]MMDDhhmm[.ss]
+      const m = stamp.match(/^(\d{4}|\d\d)?(\d\d)(\d\d)(\d\d)(\d\d)(?:\.(\d\d))?$/);
+      when = m && new Date(m[1] ? Number(m[1]) + (m[1].length === 2 ? 2000 : 0) : new Date().getFullYear(), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0));
+      if (!when || when.getMonth() !== Number(m![2]) - 1) return [err(`touch: invalid date format ‘${stamp}’`)];
+    }
+    if (words !== undefined) {
+      when = parseDate(words, when ?? undefined);
+      if (!when) return [err(`touch: invalid date format ‘${words}’`)];
+    }
     return f.operands.flatMap((file) => {
       if (f.has("c", "no-create") && !fs.pathExists(file)) return [];
-      return fs.touchFile(file) ? [] : [err(`touch: cannot touch '${file}': ${fs.problem}`)];
+      if (!fs.touchFile(file)) return [err(`touch: cannot touch '${file}': ${fs.problem}`)];
+      if (when) setTime(fs, file, when);
+      return [];
     });
   },
 };
