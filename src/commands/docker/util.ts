@@ -3,8 +3,13 @@
  * option parsing, image references, lookups and table rendering.
  */
 import type { DockerEngine } from "@/lib/DockerEngine";
+import type { ProcessIO } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
 import type { DockerContainer, DockerImage } from "@/types/types";
+import { parseSize } from "@/lib/imageArchive";
 import { imageInfo } from "./catalog";
+
+export { parseSize };
 
 // ---- Handler contract -------------------------------------------------------
 
@@ -17,6 +22,8 @@ export interface Attach {
 
 export interface DockerOutput {
   out?: string;
+  /** Exact text (a tar archive), with no line break added. */
+  raw?: string;
   /** Printed as an error line, after `out`. */
   err?: string;
   /** A dimmed aside from the simulator (what real Docker would do differently). */
@@ -24,8 +31,14 @@ export interface DockerOutput {
   attach?: Attach;
 }
 
+/** The shell `docker` was typed in, for its files and its input. */
+export interface Client {
+  session: ShellSession;
+  io: ProcessIO;
+}
+
 /** `args` are the words after the subcommand: for `docker run -d nginx`, ["-d", "nginx"]. */
-export type DockerCommandFunction = (args: string[], engine: DockerEngine) => DockerOutput | string;
+export type DockerCommandFunction = (args: string[], engine: DockerEngine, client: Client) => DockerOutput | string;
 
 /** Thrown by handlers; the session prints the message as an error line. */
 export class DockerError extends Error {}
@@ -37,7 +50,7 @@ export const fail = (message: string): never => {
 /** Dispatch a management command: `docker volume SUB`, `docker container SUB`… */
 export const group =
   (name: string, cmds: Record<string, DockerCommandFunction>, aliases: Record<string, string> = {}): DockerCommandFunction =>
-  (args, engine) => {
+  (args, engine, client) => {
     const [sub, ...rest] = args;
     if (!sub || sub === "--help") {
       return (
@@ -47,7 +60,7 @@ export const group =
       );
     }
     const fn = cmds[aliases[sub] ?? sub] ?? fail(`docker: '${name} ${sub}' is not a docker command.\nSee 'docker ${name} --help'`);
-    return fn(rest, engine);
+    return fn(rest, engine, client);
   };
 
 // ---- Option parsing ---------------------------------------------------------
@@ -155,14 +168,6 @@ export const newId = () => Array.from({ length: 64 }, () => HEX[Math.floor(Math.
 /** 64 hex characters that are always the same for the same seed. */
 export const stableId = (seed: string) =>
   Array.from({ length: 64 }, (_, i) => HEX[Math.floor(noise(`${seed}#${i}`) * 16)]).join("");
-
-/** "187MB" -> bytes. */
-export const parseSize = (size: string): number => {
-  const m = /^([\d.]+)\s*([kMG]?B)$/.exec(size);
-  if (!m) return 0;
-  const unit = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 }[m[2] as "B" | "kB" | "MB" | "GB"];
-  return Math.round(parseFloat(m[1]) * unit);
-};
 
 /** bytes -> "187MB", the way Docker prints sizes. */
 export const formatSize = (bytes: number): string => {

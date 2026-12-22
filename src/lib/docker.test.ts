@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DockerEngine } from "./DockerEngine";
 import { DockerSession } from "./DockerSession";
+import { isNote } from "./process";
 import { dockerLessons } from "@/data/dockerLessons";
 
 const fresh = () => new DockerSession(new DockerEngine());
@@ -8,7 +9,7 @@ const fresh = () => new DockerSession(new DockerEngine());
 /** Run a line; returns output text, error text and the plain prompt after it. */
 const run = (s: DockerSession, line: string) => {
   const res = s.execute(line);
-  const text = (t: string) => res.lines.filter((l) => l.type === t && !l.segments).map((l) => l.content).join("\n");
+  const text = (t: string) => res.lines.filter((l) => l.type === t && !isNote(l)).map((l) => l.content).join("\n");
   return {
     out: text("output"),
     err: text("error"),
@@ -233,10 +234,11 @@ describe("the Docker shell", () => {
     expect(run(s, "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' web").out).toBe("172.17.0.2");
   });
 
-  it("explains commands that only exist in Linux", () => {
-    const r = run(fresh(), "grep foo");
-    expect(r.err).toBe("bash: grep: command not found");
-    expect(r.note).toContain("Linux environment");
+  it("ends with the status Docker ends with", () => {
+    const s = fresh();
+    expect(run(s, "docker stop nope; echo $?").out).toBe("1");
+    expect(run(s, "docker run --bogus nginx; echo $?").out).toBe("125");
+    expect(run(s, "docker run --name bad! nginx || echo failed").out).toBe("failed");
   });
 
   it("prune without -f says it answered for you", () => {
@@ -260,6 +262,61 @@ describe("the Docker shell", () => {
   });
 });
 
+describe("the computer Docker runs on", () => {
+  it("has a full shell: pipes, redirections, variables and history", () => {
+    const s = fresh();
+    run(s, "docker pull nginx");
+    run(s, "docker pull alpine");
+    expect(run(s, "docker images | tail -n +2 | wc -l").out).toBe("2");
+    expect(run(s, "docker images | grep nginx | awk '{print $1}'").out).toBe("nginx");
+    run(s, "for n in a b c; do docker run -d --name web-$n nginx; done");
+    expect(run(s, "docker ps --filter name=web -q | wc -l").out).toBe("3");
+    run(s, "docker ps -q > ids.txt");
+    expect(run(s, "wc -l < ids.txt").out).toBe("3");
+    expect(run(s, "history | tail -1").out).toContain("history | tail -1");
+  });
+
+  it("keeps the app's files, which can be changed and are saved", () => {
+    const s = fresh();
+    expect(run(s, "pwd").out).toBe("/home/user/app");
+    expect(run(s, "echo *").out).toBe("Dockerfile package.json server.js");
+    run(s, "echo '# mine' >> Dockerfile");
+    const again = new DockerSession(DockerEngine.deserialize(s.engine.serialize()));
+    expect(run(again, "tail -1 Dockerfile").out).toBe("# mine");
+  });
+
+  it("docker save writes a real file: it moves, lists and loads like one", () => {
+    const s = fresh();
+    run(s, "docker pull alpine");
+    run(s, "docker save -o alpine.tar alpine");
+    expect(run(s, "tar -tf alpine.tar").out).toContain("manifest.json");
+    expect(run(s, "ls -lh alpine.tar").out).toContain("7.5M");
+    run(s, "mkdir backup && mv alpine.tar backup/");
+    expect(run(s, "docker load -i alpine.tar").err).toBe("open alpine.tar: no such file or directory");
+    expect(run(s, "docker load -i backup/alpine.tar").out).toBe("Loaded image: alpine:latest");
+    expect(run(s, "docker save alpine | gzip > a.tgz && gunzip -c a.tgz | docker load").out).toBe("Loaded image: alpine:latest");
+    expect(run(s, "docker save alpine").err).toContain("cowardly refusing");
+    expect(run(s, "docker load -i Dockerfile").err).not.toBe("");
+  });
+
+  it("completes files, commands and what docker knows", () => {
+    const s = fresh();
+    run(s, "docker run -d --name my-nginx nginx");
+    expect(s.complete("cat Do").options).toEqual(["Dockerfile"]);
+    expect(s.complete("dock").options).toEqual(["docker"]);
+    expect(s.complete("docker images | gre").options).toEqual(["grep"]);
+    expect(s.complete("echo; docker sto").options).toEqual(["stop"]);
+    expect(s.complete("docker build -f Do").options).toEqual(["Dockerfile"]);
+  });
+
+  it("help is about docker, and --help about the subcommand", () => {
+    const s = fresh();
+    expect(run(s, "help").out).toContain("Management Commands:");
+    expect(run(s, "docker run --help").out).toContain("--name string");
+    expect(run(s, "docker --help").out).toContain("Usage:  docker");
+  });
+});
+
 describe("DockerEngine", () => {
   it("starts empty, with the built-in networks", () => {
     const e = new DockerEngine();
@@ -277,5 +334,12 @@ describe("DockerEngine", () => {
     const old = DockerEngine.deserialize(JSON.stringify({ containers: [], images: [] }));
     expect(old.networks.map((n) => n.name)).toEqual(["bridge", "host", "none"]);
     expect(old.volumes).toEqual([]);
+    expect(old.host.exists("/home/user/app/Dockerfile")).toBe(true);
+  });
+
+  it("turns the archives of older saves into files", () => {
+    const image = { id: "sha256:abc", repository: "alpine", tag: "3", size: "7.8MB", created: "2026-01-01T00:00:00.000Z" };
+    const s = new DockerSession(DockerEngine.deserialize(JSON.stringify({ containers: [], images: [], archives: { "a.tar": [image] } })));
+    expect(run(s, "docker load -i a.tar").out).toBe("Loaded image: alpine:3");
   });
 });

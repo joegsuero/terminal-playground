@@ -357,7 +357,7 @@ export class Interpreter {
       };
       const status = () => this.sh.status ?? Number(failed);
 
-      if (args.length === 1 && args[0] === "--help" && name !== "echo") {
+      if (args.length === 1 && args[0] === "--help" && name !== "echo" && !command.ownHelp) {
         io.out.write(rawText(page(command.name, command.description).join("\n") + "\n"));
         return 0;
       }

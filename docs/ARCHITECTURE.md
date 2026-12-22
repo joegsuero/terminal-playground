@@ -36,9 +36,10 @@ nothing else about them, which is what makes adding an environment cheap.
 
 - **`ShellSession`** owns a cwd, variables, aliases, functions and history. It
   hands each line to the shell language described below.
-- **`DockerSession`** runs the simulated `docker` CLI on a host prompt, and after
-  `docker run -it` / `docker exec -it` attaches to a small shell inside the
-  container until `exit` or Ctrl+D.
+- **`DockerSession`** is a `ShellSession` on the computer Docker runs on
+  (`dockerHost.ts`), with one more command: `docker`. After `docker run -it` /
+  `docker exec -it` it attaches to a small shell inside the container until
+  `exit` or Ctrl+D.
 
 Every pane gets its own session, but all Linux panes share one
 `VirtualFileSystem` and all Docker panes share one `DockerEngine`. Writing a
@@ -117,7 +118,8 @@ like a new install, with the `bridge`, `host` and `none` networks.
 - `catalog.ts` decides how an image behaves: a **service** keeps running (nginx,
   postgres), a **task** exits (hello-world), a **shell** image exits unless it
   gets a terminal (ubuntu, alpine).
-- Handlers take `(args, engine)` and return `{ out, err, note, attach }`. Daemon
+- `cli.ts` is the `docker` command itself. Handlers take `(args, engine, client)`,
+  where `client` is the shell it was typed in, and return `{ out, err, note, attach }`. Daemon
   errors are thrown as `DockerError` and use the real messages: name conflicts,
   busy ports, images in use, *pull access denied*.
 - `note` is a dimmed aside from the simulator, kept apart from program output,

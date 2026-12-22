@@ -98,6 +98,8 @@ export interface Command {
   run?: (args: string[], session: any, io: ProcessIO) => Running<number | void>;
   /** With these arguments it reads what the user types until Ctrl+D (`cat` alone). */
   readsKeyboard?: (args: string[]) => boolean;
+  /** It answers --help itself. */
+  ownHelp?: boolean;
 }
 
 export interface Lesson {
