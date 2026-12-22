@@ -131,7 +131,7 @@ const remove = (engine: DockerEngine, c: DockerContainer, volumes = false) => {
 
 const start = (c: Context, container: DockerContainer) => {
   const now = c.engine.containers.find((x) => x.id === container.id)!;
-  const process = startContainer(c.engine, now, { columns: c.client.session.columns });
+  const process = startContainer(c.engine, now, { size: c.client.session.size });
   if ("problem" in process) {
     if (process.note) c.client.io.write([note(process.note)]);
     return fail(process.problem);

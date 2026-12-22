@@ -118,7 +118,6 @@ describe("ReadlineShell with a streaming command", () => {
     const term = fakeTerm();
     const commands: string[] = [];
     const shell = new ReadlineShell(term as unknown as Terminal, new ShellSession(new VirtualFileSystem()), {
-      onEditor: () => {},
       onExit: () => {},
       onUpdate: () => {},
       onCommand: (line) => commands.push(line),

@@ -3,12 +3,13 @@
  * command of the shell; here it moves on its own, writes to the container's
  * log, and the container lives exactly as long as it does.
  */
+import type { PaneSize } from "@/lib/repl";
 import { findUser, ROOT, User } from "@/lib/access";
 import { ContainerSession } from "@/lib/ContainerSession";
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { Interpreter } from "@/lib/interpreter";
 import { Machine } from "@/lib/machine";
-import { FOREVER, Input, Interrupt, IO, isNote, Pause, Running, Sink, textOf } from "@/lib/process";
+import { FOREVER, Input, Interrupt, IO, isNote, Pause, Running, Sink, textOf, waitOf } from "@/lib/process";
 import { newFile } from "@/lib/vfs";
 import type { DockerContainer, LogEntry } from "@/types/types";
 import { detailsOf, filesOf } from "./files";
@@ -90,8 +91,9 @@ export class ContainerProcess {
       this.muted = false;
       if (done) return this.finish(value as number);
       const pause = (this.pause = value as Pause);
-      if ("wait" in pause) {
-        this.due = Date.now() + pause.wait;
+      const wait = waitOf(pause) ?? ("frame" in pause ? FOREVER : undefined);
+      if (wait !== undefined) {
+        this.due = Date.now() + wait;
         break;
       }
       // With nobody at the keyboard a question gets no answer. A shell waits.
@@ -103,7 +105,7 @@ export class ContainerProcess {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.code !== undefined || this.watched > 0 || !this.pause || !("wait" in this.pause) || this.pause.wait >= FOREVER) return;
+    if (this.code !== undefined || this.watched > 0 || !this.pause || (waitOf(this.pause) ?? FOREVER) >= FOREVER) return;
     this.timer = setTimeout(() => this.step(), Math.max(0, this.due - Date.now()));
   }
 
@@ -159,7 +161,8 @@ export class ContainerProcess {
       if (!this.pause) this.step();
       while (this.code === undefined) {
         const pause = this.pause!;
-        if ("wait" in pause) {
+        if ("frame" in pause && options.keyboard) this.step(yield pause);
+        else if ("wait" in pause || "frame" in pause) {
           yield { wait: Math.max(0, Math.min(this.due - Date.now(), REFRESH)) };
           if (this.code === undefined && Date.now() >= this.due) this.step();
         } else if (options.keyboard) this.step(yield pause);
@@ -205,7 +208,8 @@ export interface SessionOptions {
   env?: string[];
   cwd?: string;
   tty?: boolean;
-  columns?: number;
+  /** The pane it is shown in. */
+  size?: PaneSize;
 }
 
 /** A shell, or the place where one command runs, in a container. */
@@ -225,7 +229,7 @@ export const openSession = (engine: DockerEngine, c: DockerContainer, argv: stri
     env: { ...pairs(config.env), HOSTNAME: c.hostname ?? shortId(c.id), ...(o.tty ? { TERM: "xterm" } : {}), ...pairs(c.env ?? []), ...pairs(o.env ?? []), HOME: user.home },
     network: networkFor(engine, c.id),
   });
-  if (o.tty) session.columns = o.columns;
+  if (o.tty) session.size = o.size ?? { columns: 80, rows: 24 };
   return session;
 };
 
@@ -267,10 +271,10 @@ export const argvOf = (engine: DockerEngine, c: DockerContainer): string[] => {
  * Create the main process of a container. It has not run yet: call `step` or
  * `watch`. Returns the reason when it cannot start.
  */
-export const createProcess = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; columns?: number; muted?: boolean } = {}): ContainerProcess | { reason: string; code: number } => {
+export const createProcess = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; size?: PaneSize; muted?: boolean } = {}): ContainerProcess | { reason: string; code: number } => {
   writeManaged(engine, c);
   const argv = argvOf(engine, c);
-  const session = openSession(engine, c, argv, new Machine(true), { tty: c.tty, columns: options.columns });
+  const session = openSession(engine, c, argv, new Machine(true), { tty: c.tty, size: options.size });
   const problem = cannotStart(session, argv);
   if (problem) return problem;
   c.logs ??= [];

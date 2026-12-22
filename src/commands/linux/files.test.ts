@@ -18,9 +18,9 @@ const failed = (cmd: string) => sh.execute(cmd).lines.some((l) => l.type === "er
 describe("ls", () => {
   it("fits the names in columns", () => {
     run("mkdir d; touch d/{aa,b,cccc,dd,e}");
-    sh.columns = 14;
+    sh.size.columns = 14;
     expect(screen("ls d")).toBe("aa  cccc  e\nb   dd");
-    sh.columns = 80;
+    sh.size.columns = 80;
     expect(screen("ls d")).toBe("aa  b  cccc  dd  e");
   });
 

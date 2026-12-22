@@ -48,6 +48,8 @@ export class Interpreter {
   private conditional = 0;
   private steps = 0;
   private callDepth = 0;
+  /** The program that runs now, for the list of processes. */
+  current = "";
   /** Exit status of the last $(...), which is the status of a bare assignment. */
   private substitutionStatus = 0;
 
@@ -350,6 +352,7 @@ export class Interpreter {
     const known = name.match(BIN)?.[3] ?? name;
     const command = this.sh.findCommand(name) ?? (known !== name && (this.sh.getFile(name)?.content ?? BINARY).startsWith(BINARY) ? this.sh.findCommand(known) : undefined);
     if (command) {
+      this.current = argv.join(" ");
       this.sh.status = undefined;
       let failed = false;
       const write = (lines: TerminalLine[]) => {

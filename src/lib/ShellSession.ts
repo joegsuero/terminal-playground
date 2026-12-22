@@ -19,8 +19,8 @@ import { Interpreter } from "./interpreter";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
 import { modeToNumber, modeToString } from "./mode";
-import { Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError } from "./process";
-import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep } from "./repl";
+import { Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
+import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
 import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
@@ -57,6 +57,9 @@ export const jobLine = (job: Job, mark = "+", pid = false): string => {
   const state = job.state === "Done" && job.code !== 0 ? `Exit ${job.code}` : job.state;
   return `[${job.id}]${mark}  ${pid ? `${job.process.pid} ` : ""}${state.padEnd(24)}${job.command}${job.state === "Running" ? " &" : ""}`;
 };
+
+const SIGNAL_NUMBERS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, KILL: 9, TERM: 15 };
+const textLine = (content: string): ExecResult["lines"][number] => ({ id: generateId(), type: "output", content, timestamp: new Date() });
 
 /** Where a shell opens, when it is not the Linux playground. */
 export interface ShellOptions {
@@ -121,7 +124,10 @@ export class ShellSession implements ReplSession {
   readonly process: Process;
   /** Commands left running with `&`. */
   readonly jobs: Jobs;
-  columns?: number;
+  /** The size of the pane. Shells opened from this one share it. */
+  size: PaneSize = {};
+  /** Set by the line editor: go on with the running command now. */
+  wake?: () => void;
   /** Output of a job while the prompt is waiting. Set by the line editor. */
   onOutput?: (lines: ExecResult["lines"]) => void;
   readonly startedAt = Date.now();
@@ -161,6 +167,13 @@ export class ShellSession implements ReplSession {
     }
     const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
+  }
+
+  get columns(): number | undefined {
+    return this.size.columns;
+  }
+  get rows(): number | undefined {
+    return this.size.rows;
   }
 
   get pid(): number {
@@ -633,7 +646,7 @@ export class ShellSession implements ReplSession {
     }
     this.pending = "";
     this.remember(source, input);
-    return { ...this.launch(program), echo, source };
+    return { ...this.launch(program, source ?? line), echo, source };
   }
 
   /** Keep a line in the history. A space before it, or repeating the last one, leaves it out. */
@@ -669,7 +682,7 @@ export class ShellSession implements ReplSession {
     const { next, done, ...first } = pass({ next: stream?.delay ?? null, done: !stream, ...result });
     // Leaving is not a failure, whatever the last command in there ended with.
     if (done) return run === guest.opener ? { ...first, code: 0 } : first;
-    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt() } };
+    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), suspend: () => run!.suspend?.() ?? [] } };
   }
 
   cancel(): void {
@@ -680,32 +693,56 @@ export class ShellSession implements ReplSession {
 
   /** [1]+  Done   sleep 5: said once, before the next prompt. */
   private jobNews(): ExecResult["lines"] {
-    return this.jobs.finished().map((job) => ({ id: generateId(), type: "output", content: jobLine(job), timestamp: new Date() }));
+    return this.jobs.finished().map((job) => textLine(jobLine(job)));
   }
 
   /** Start a program and run it until it ends or has to wait. */
-  private launch(program: List): ExecResult {
+  private launch(program: List, source = ""): ExecResult {
     const { screen } = this;
     const shell = new Interpreter(this, screen);
     const running = this.guarded(shell.list(program, { in: null, out: screen, err: screen.stderr }), screen);
 
+    /** The command in the list of processes, once it takes its time. */
+    let process: Process | undefined;
+    let killed = "";
+    let last: Pause | undefined;
+
     /** Resume it, and say what it printed and why it stopped. */
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
-      const { done, value } = resume();
+      let { done, value } = resume();
+      if (killed && !done) ({ done, value } = running.throw(new Interrupt()));
       const lines = screen.flush();
       this.jobs.arm();
+      if (done && process) {
+        this.machine.end(process.pid);
+        if (killed) {
+          this.lastExit = 128 + (SIGNAL_NUMBERS[killed] ?? 15);
+          if (killed !== "INT") lines.push(textLine(killed === "KILL" ? "Killed" : "Terminated"));
+        }
+      }
       if (done) lines.push(...this.jobNews());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
-      const pause = value as Pause;
+      const pause = (last = value as Pause);
+      if (!process && source && this.interactive && !this.jobs.foreground) {
+        process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source });
+        process.kill = (signal) => {
+          if (signal === "CONT") return true;
+          if (signal === "STOP" || signal === "TSTP") return false;
+          killed = signal;
+          this.wake?.();
+          return true;
+        };
+      }
       if ("attach" in pause) {
+        pause.attach.size = this.size;
         this.guest = { shell: pause.attach, opener: stream };
         return { lines, next: null, done: true, code: 0 };
       }
       return {
         lines,
-        next: "wait" in pause ? pause.wait : null,
+        next: waitOf(pause) ?? null,
         ask: "ask" in pause ? pause.ask : undefined,
-        editor: "edit" in pause ? pause.edit : undefined,
+        frame: "frame" in pause ? pause.frame : undefined,
       };
     };
 
@@ -713,6 +750,30 @@ export class ShellSession implements ReplSession {
       delay: 0,
       tick: (answer) => step(() => running.next(answer)),
       interrupt: () => step(() => running.throw(new Interrupt())).lines,
+      suspend: () => {
+        const { foreground } = this.jobs;
+        if (foreground) {
+          // `fg` had it: it goes back to the list as it was.
+          this.jobs.pause(foreground);
+          running.return();
+        } else {
+          const { lastExit } = this;
+          // The same command, whose result is its exit status.
+          const status = (r: IteratorResult<Pause, unknown>): IteratorResult<Pause, number> => (r.done ? { done: true, value: this.lastExit } : (r as IteratorYieldResult<Pause>));
+          const body = {
+            next: (answer?: string | null) => status(running.next(answer)),
+            throw: (e: unknown) => status(running.throw(e)),
+            return: (code: number) => status(running.return() ?? { done: true, value: code }),
+          } as unknown as Running;
+          const taken = process ?? this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: source });
+          this.jobs.pause(this.jobs.start(taken, source, body, false), last);
+          process = undefined;
+          this.lastExit = lastExit;
+        }
+        this.lastExit = 148;
+        const stopped = this.jobs.find("%+")!;
+        return [...screen.flush(), textLine(""), textLine(jobLine(stopped))];
+      },
     };
     const { next, done, ...first } = step(() => running.next());
     return done ? first : { ...first, stream: { ...stream, delay: next ?? 0 } };
@@ -786,11 +847,6 @@ export class ShellSession implements ReplSession {
 
   getStatus(): string {
     return prettyCwd(this.cwd, this.user.home);
-  }
-
-  saveEditorFile(path: string, content: string): void {
-    // Like vim and nano, end the last line.
-    this.current.createFile(path, content === "" || content.endsWith("\n") ? content : content + "\n");
   }
 
   complete(before: string): CompletionResult {

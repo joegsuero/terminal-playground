@@ -4,13 +4,7 @@
  * the terminal emulator, line editor and multiplexer are backend-agnostic.
  */
 import { TerminalLine } from "@/types/types";
-
-export interface EditorRequest {
-  editor: "vim" | "nano";
-  path: string;
-  content: string;
-  existed: boolean;
-}
+import type { Frame } from "./screen/frame";
 
 /** A question for the user: the prompt to show, and whether to hide the answer. */
 export interface Question {
@@ -25,8 +19,8 @@ export interface LiveStep {
   next: number | null;
   /** It waits for a line: pass it to `tick`, or null for Ctrl+D. */
   ask?: Question;
-  /** It waits for the editor to close; then call `tick`. */
-  editor?: EditorRequest;
+  /** It draws the whole pane and waits for a key: pass it to `tick`. */
+  frame?: Frame;
   exit?: boolean;
   /** Nothing left to run. `code` is the exit status. */
   done?: boolean;
@@ -39,16 +33,19 @@ export interface LiveRun {
   tick(answer?: string | null): LiveStep;
   /** Ctrl+C: stops everything and returns the last lines to print. */
   interrupt(): TerminalLine[];
+  /** Ctrl+Z: leave it as a stopped job, for `fg` and `bg`. */
+  suspend?(): TerminalLine[];
 }
 
 export interface ExecResult {
   lines: TerminalLine[];
   clear?: boolean;
   exit?: boolean;
-  editor?: EditorRequest;
+  /** The line stopped to draw the whole pane. */
+  frame?: Frame;
   /** When the input was rewritten (e.g. history expansion), the echoed line. */
   echo?: string;
-  /** The line is not finished: it waits, keeps printing, asks or edits. */
+  /** The line is not finished: it waits, keeps printing, or asks. */
   stream?: LiveRun;
   /** The line stopped to ask before doing anything else. */
   ask?: Question;
@@ -69,6 +66,12 @@ export interface CompletionResult {
   suffix?: string;
 }
 
+/** Shared by a shell and those it opens. Empty when nobody is watching. */
+export interface PaneSize {
+  columns?: number;
+  rows?: number;
+}
+
 export interface ReplSession {
   /** Raw command history, newest last. The line editor reads/writes this. */
   commandHistory: string[];
@@ -80,8 +83,10 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
-  /** Width of the pane in characters, kept up to date by the line editor. */
-  columns?: number;
+  /** Size of the pane in characters, kept up to date by the line editor. */
+  size?: PaneSize;
+  /** Set by the line editor: go on now, something ended the command from outside. */
+  wake?: () => void;
   /** Where output goes that comes while the prompt is waiting (background jobs). */
   onOutput?: (lines: TerminalLine[]) => void;
   /** The pane closed: stop whatever is still running. */
@@ -92,6 +97,4 @@ export interface ReplSession {
   complete(before: string): CompletionResult;
   /** Short text for the tmux status bar (cwd, container counts, ...). */
   getStatus(): string;
-  /** Persist an editor buffer to the backing store (Linux only). */
-  saveEditorFile?(path: string, content: string): void;
 }

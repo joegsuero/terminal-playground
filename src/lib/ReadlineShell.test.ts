@@ -6,12 +6,27 @@ import { VirtualFileSystem } from "./vfs";
 
 /** Just enough of a terminal to see what the user would see. */
 class Screen {
-  rows: string[][] = [[]];
+  cells: string[][] = [[]];
+  rows = 10;
   row = 0;
   col = 0;
   private listener: (data: string) => void = () => {};
 
+  /** The screen below a full-screen program. */
+  private below: { cells: string[][]; row: number; col: number } | null = null;
+  private resized: () => void = () => {};
+
   constructor(public cols: number) {}
+
+  onResize(listener: () => void) {
+    this.resized = listener;
+    return { dispose: () => {} };
+  }
+
+  resize(cols: number) {
+    this.cols = cols;
+    this.resized();
+  }
 
   onData(listener: (data: string) => void) {
     this.listener = listener;
@@ -39,27 +54,38 @@ class Screen {
             this.row++;
             this.col = 0;
           }
-          (this.rows[this.row] ??= [])[this.col++] = token;
+          (this.cells[this.row] ??= [])[this.col++] = token;
         }
-        this.rows[this.row] ??= [];
+        this.cells[this.row] ??= [];
         continue;
       }
+      if (token === "\x1b[?1049h") {
+        this.below = { cells: this.cells, row: this.row, col: this.col };
+        this.cells = [[]];
+      }
+      if (token === "\x1b[?1049l") Object.assign(this, this.below);
       const n = Number(escape[1] || 1);
       if (escape[2] === "A") this.row = Math.max(0, this.row - n);
-      if (escape[2] === "B") this.row = Math.min(this.rows.length - 1, this.row + n);
+      if (escape[2] === "B") this.row = Math.min(this.cells.length - 1, this.row + n);
       if (escape[2] === "C") this.col = Math.min(this.cols - 1, this.col + n);
       if (escape[2] === "D") this.col = Math.max(0, this.col - n);
-      if (escape[2] === "H") this.row = this.col = 0;
-      if (escape[2] === "J" && escape[1] === "2") this.rows = [[]];
+      if (escape[2] === "H") {
+        const [, row = 1, col = 1] = (token.match(/(\d+);(\d+)/) ?? []).map(Number);
+        this.row = row - 1;
+        this.col = col - 1;
+        while (this.cells.length <= this.row) this.cells.push([]);
+      }
+      if (escape[2] === "K") this.cells[this.row].length = Math.min(this.cells[this.row].length, this.col);
+      if (escape[2] === "J" && escape[1] === "2") this.cells = [[]];
       else if (escape[2] === "J") {
-        this.rows.length = this.row + 1;
-        this.rows[this.row].length = Math.min(this.rows[this.row].length, this.col);
+        this.cells.length = this.row + 1;
+        this.cells[this.row].length = Math.min(this.cells[this.row].length, this.col);
       }
     }
   }
 
   get text() {
-    return this.rows.map((r) => Array.from(r, (c) => c ?? " ").join("").trimEnd());
+    return this.cells.map((r) => Array.from(r, (c) => c ?? " ").join("").trimEnd());
   }
 }
 
@@ -67,7 +93,7 @@ const open = (cols: number) => {
   const screen = new Screen(cols);
   const session = new ShellSession(new VirtualFileSystem());
   session.prompt = () => "\x1b[1mme\x1b[0m$ ";
-  const shell = new ReadlineShell(screen as unknown as Terminal, session, { onEditor: () => {}, onExit: () => {}, onUpdate: () => {} });
+  const shell = new ReadlineShell(screen as unknown as Terminal, session, { onExit: () => {}, onUpdate: () => {} });
   shell.start(false);
   return { screen, session, shell };
 };
@@ -246,5 +272,46 @@ describe("completion", () => {
     expect(line({ screen })).toBe("Display all 120 possibilities? (y or n)");
     screen.type("n");
     expect(line({ screen })).toBe("me$ cat f");
+  });
+});
+
+describe("full-screen programs", () => {
+  it("get the keys, and give the screen back as it was", () => {
+    const { screen, session } = open(40);
+    screen.type("echo before\rvim a.txt\r");
+    expect(screen.text[0]).toBe("");
+    expect(screen.text[1]).toBe("~");
+    screen.type("ihola\x1b");
+    expect(screen.text[0]).toBe("hola");
+    screen.type(":x\r");
+    expect(screen.text).toEqual(["me$ echo before", "before", "me$ vim a.txt", "me$"]);
+    expect(session.getFile("a.txt")?.content).toBe("hola\n");
+  });
+
+  it("are drawn again when the pane changes size", () => {
+    const { screen } = open(40);
+    screen.type("seq 30 | less\r");
+    expect(screen.text[0]).toBe("1");
+    screen.resize(20);
+    expect(screen.text.slice(0, 2)).toEqual(["1", "2"]);
+    screen.type("q");
+    expect(screen.text).toEqual(["me$ seq 30 | less", "me$"]);
+  });
+
+  it("Ctrl+Z gives the prompt back, and fg the program", () => {
+    const { screen } = open(60);
+    screen.type("vim a.txt\rihi\x1a");
+    expect(screen.text.slice(1)).toEqual(["[1]+  Stopped                 vim a.txt", "me$"]);
+    screen.type("fg\r");
+    expect(screen.text[0]).toBe("hi");
+    screen.type("\x1b:q!\r");
+    expect(screen.text.slice(-2)).toEqual(["vim a.txt", "me$"]);
+  });
+
+  it("Ctrl+Z also stops an ordinary command", () => {
+    const { screen } = open(60);
+    screen.type("sleep 50\r\x1a");
+    expect(screen.text).toEqual(["me$ sleep 50", "^Z", "[1]+  Stopped                 sleep 50", "me$"]);
+    screen.type("kill %1\r");
   });
 });

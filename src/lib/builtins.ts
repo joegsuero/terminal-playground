@@ -9,7 +9,7 @@ import type { Interpreter } from "./interpreter";
 import type { Job } from "./jobs";
 import { jobLine } from "./ShellSession";
 import { isArray, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
-import { Exit, IO, Interrupt, LoopControl, rawText, Return, Running, ShellError } from "./process";
+import { Exit, IO, Interrupt, LoopControl, Pause, rawText, Return, Running, ShellError } from "./process";
 
 export type Builtin = (args: string[], shell: Interpreter, io: IO) => Running<number | void>;
 
@@ -73,16 +73,35 @@ function* turn(shell: Interpreter, job: Job): Running<void> {
   shell.sh.jobs.step(job);
 }
 
-/** Wait for a job as if it had been started without the `&`. */
-function* finish(shell: Interpreter, job: Job): Running {
+/** Give a job the keyboard, as if it had been started without the `&`. */
+function* foreground(shell: Interpreter, job: Job): Running {
+  const { jobs } = shell.sh;
+  jobs.foreground = job;
+  job.state = "Running";
   try {
-    while (job.state === "Running") yield* turn(shell, job);
+    // It goes on from what it was waiting for: a moment, a line, a key.
+    let pause: Pause | undefined = job.pause;
+    if (pause && !("ask" in pause) && !("frame" in pause)) pause = { wait: Math.max(0, job.due - Date.now()) };
+    let answer = pause && (yield pause);
+    while (job.state === "Running") {
+      const { done, value } = job.body.next(answer);
+      if (done) {
+        job.state = "Done";
+        job.code = value as number;
+        shell.sh.machine.end(job.process.pid);
+      } else {
+        job.pause = value as Pause;
+        answer = yield job.pause;
+      }
+    }
   } catch (e) {
-    if (e instanceof Interrupt) shell.sh.jobs.kill(job, "INT");
-    shell.sh.jobs.forget(job);
+    if (e instanceof Interrupt) jobs.kill(job, "INT");
+    jobs.forget(job);
     throw e;
+  } finally {
+    if (jobs.foreground === job) jobs.foreground = undefined;
   }
-  shell.sh.jobs.forget(job);
+  jobs.forget(job);
   return job.code;
 }
 
@@ -395,19 +414,25 @@ export const builtins: Record<string, Builtin> = {
     const all = shell.sh.jobs.all();
     if (args.includes("-p")) all.forEach((j) => say(io, String(j.process.pid)));
     else all.forEach((j, i) => say(io, jobLine(j, i === all.length - 1 ? "+" : i === all.length - 2 ? "-" : " ", args.includes("-l"))));
-    all.filter((j) => j.state !== "Running").forEach((j) => shell.sh.jobs.forget(j));
+    const alive = shell.sh.jobs.alive();
+    all.filter((j) => !alive.includes(j)).forEach((j) => shell.sh.jobs.forget(j));
   },
   *fg(args, shell, io) {
     const job = shell.sh.jobs.find(args[0] ?? "%+");
-    if (!job || job.state !== "Running") {
+    if (!job || !shell.sh.jobs.alive().includes(job)) {
       complain(shell, io, `fg: ${args[0] ?? "current"}: no such job`);
       return 1;
     }
     say(io, job.command);
-    return yield* finish(shell, job);
+    return yield* foreground(shell, job);
   },
   *bg(args, shell, io) {
     const job = shell.sh.jobs.find(args[0] ?? "%+");
+    if (job?.state === "Stopped") {
+      say(io, `[${job.id}]+ ${job.command} &`);
+      shell.sh.jobs.resume(job);
+      return;
+    }
     complain(shell, io, job ? `bg: job ${job.id} already in background` : `bg: ${args[0] ?? "current"}: no such job`);
     return Number(!job);
   },
