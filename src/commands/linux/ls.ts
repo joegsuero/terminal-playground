@@ -27,6 +27,16 @@ const colorOf = (item: FileSystemItem): TerminalSegment["color"] => {
 /** 1K blocks an entry takes on disk: files are stored in 4K blocks. */
 const blocks = (item: FileSystemItem) => (item.type === "directory" ? 4 : Math.ceil(item.size / 4096) * 4);
 
+/** How many rows it takes to fit the names in columns, filled top to bottom. */
+const rowsNeeded = (names: string[], columns: number): number => {
+  for (let rows = 1; rows < names.length; rows++) {
+    let width = -2;
+    for (let i = 0; i < names.length; i += rows) width += Math.max(...names.slice(i, i + rows).map((n) => n.length)) + 2;
+    if (width <= columns) return rows;
+  }
+  return names.length;
+};
+
 export const ls: Command = {
   name: "ls",
   description: "List directory contents",
@@ -76,16 +86,18 @@ export const ls: Command = {
       }
       // On screen names share a row; a pipe or a file gets one per line, which
       // is what makes `ls | wc -l` and `ls | grep txt` work.
-      const separator = o.has("1") ? "\n" : "  ";
-      lines.push(
-        out(
-          items.map((it) => it.name + suffix(it)).join("\n"),
-          items.flatMap((it, i) => [
-            { text: it.name, color: colorOf(it) },
-            { text: suffix(it) + (i < items.length - 1 ? separator : "") },
-          ])
-        )
-      );
+      const names = items.map((it) => it.name + suffix(it));
+      const rows = o.has("1") ? items.length : rowsNeeded(names, fs.columns ?? 80);
+      const segments: TerminalSegment[] = [];
+      for (let row = 0; row < rows; row++) {
+        for (let i = row; i < items.length; i += rows) {
+          const last = i + rows >= items.length;
+          const column = names.slice(i - row, i - row + rows);
+          const gap = last ? (row < rows - 1 ? "\n" : "") : " ".repeat(Math.max(...column.map((n) => n.length)) - names[i].length + 2);
+          segments.push({ text: items[i].name, color: colorOf(items[i]) }, { text: suffix(items[i]) + gap });
+        }
+      }
+      lines.push(out(names.join("\n"), segments));
     };
 
     const operands = o.operands.length > 0 ? o.operands : ["."];

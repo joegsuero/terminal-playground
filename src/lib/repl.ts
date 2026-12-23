@@ -76,6 +76,8 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
+  /** Width of the pane in characters, kept up to date by the line editor. */
+  columns?: number;
   /** Where output goes that comes while the prompt is waiting (background jobs). */
   onOutput?: (lines: TerminalLine[]) => void;
   /** The pane closed: stop whatever is still running. */

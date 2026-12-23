@@ -91,6 +91,7 @@ export class ShellSession implements ReplSession {
   readonly process: Process;
   /** Commands left running with `&`. */
   readonly jobs: Jobs;
+  columns?: number;
   /** Output of a job while the prompt is waiting. Set by the line editor. */
   onOutput?: (lines: ExecResult["lines"]) => void;
   readonly startedAt = Date.now();

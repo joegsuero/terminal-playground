@@ -7,6 +7,7 @@ import { focusTerminal } from "@/components/Terminal/focusTerminal";
 import { GuidePanel } from "@/components/Guide/GuidePanel";
 import { MobileCoach } from "@/components/Guide/MobileCoach";
 import { LinuxTerminal } from "@/components/Terminal/LinuxTerminal";
+import { clearSaved, STORAGE_KEYS } from "@/components/Terminal/storage";
 import { DockerTerminal } from "@/components/Terminal/DockerTerminal";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ENVIRONMENTS_BY_ID, ReadyEnvironmentId, isReady } from "@/lib/environments";
@@ -62,6 +63,13 @@ const Index = () => {
       /* private mode */
     }
   }, []);
+
+  // Starting over forgets what was saved and mounts a new terminal.
+  const [generation, setGeneration] = useState(0);
+  const resetEnv = useCallback(() => {
+    clearSaved(STORAGE_KEYS[env]);
+    setGeneration((n) => n + 1);
+  }, [env]);
 
   // ---- Guide visibility ----------------------------------------------------
   const wide = useMediaQuery("(min-width: 1024px)");
@@ -136,6 +144,7 @@ const Index = () => {
         onEnvChange={changeEnv}
         guideOpen={guideVisible}
         onToggleGuide={toggleGuide}
+        onReset={resetEnv}
       />
 
       <main className="flex-1 min-h-0 flex">
@@ -143,7 +152,7 @@ const Index = () => {
           <div className="relative flex-1 min-h-0">
             {/* Remount per environment: each has its own engine and panes. */}
             <Terminal
-              key={env}
+              key={`${env}-${generation}`}
               themeMode={themeMode}
               accentHex={accent.hex}
               onInput={onInput}

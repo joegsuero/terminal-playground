@@ -512,6 +512,7 @@ export class ReadlineShell {
       return;
     }
 
+    this.session.columns = this.term.cols;
     const res = this.session.execute(line);
     if (res.echo && res.echo !== line) this.term.write(res.echo.replace(/\n/g, "\r\n") + "\r\n");
 

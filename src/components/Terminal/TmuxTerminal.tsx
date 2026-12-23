@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { ReplSession, EditorRequest } from "@/lib/repl";
 import { ReadlineShell } from "@/lib/ReadlineShell";
+import { saveSoon } from "./storage";
 import { EditorOverlay } from "./EditorOverlay";
 import { useTerminalStore } from "@/store/terminalStore";
 import { xtermTheme as buildXtermTheme } from "./xtermTheme";
@@ -106,17 +107,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const noteRun = useTerminalStore((s) => s.noteRun);
 
   // ---- Persistence --------------------------------------------------------
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>();
-  const persist = useCallback(() => {
-    clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, serialize());
-      } catch {
-        /* ignore quota errors */
-      }
-    }, 300);
-  }, [serialize, storageKey]);
+  const persist = useCallback(() => saveSoon(storageKey, serialize), [serialize, storageKey]);
 
   // ---- Pane runtime creation ---------------------------------------------
   const xtermTheme = useMemo(
