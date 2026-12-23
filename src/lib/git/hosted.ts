@@ -109,6 +109,9 @@ const build = (repo: Repo, { steps, tags = [] }: Ready): void => {
 /** Addresses of what is there from the start, for Tab. */
 export const READY_URLS = ["https://github.com/octo-learn/recipe-book.git", "https://github.com/octo-learn/hello-world.git"];
 
+/** The one with nothing in it. */
+export const EMPTY_URL = "https://github.com/user/my-project.git";
+
 /** The repository at HOST/PATH, or null when the server does not have it. */
 export const hosted = (session: ShellSession, host: string, path: string): Repo | null => {
   const name = `${host}/${path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")}`;

@@ -3,6 +3,8 @@ import { utf8 } from "./sha1";
 
 /** Ends the command with "fatal: ..." and status 128, as git's die() does. */
 export class Fatal extends Error {
+  /** Said after it by the simulator, not by git. */
+  aside?: string;
   constructor(
     message: string,
     readonly code = 128
