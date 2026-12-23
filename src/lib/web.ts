@@ -2,7 +2,7 @@
  * The internet as curl and wget see it: a few well-known pages and a plain
  * placeholder for every other domain. Nothing leaves the browser.
  */
-import { BASES, encodeBase, toBytes } from "./bytes";
+import { BASES, decodeBase, encodeBase, fromBytes, toBytes } from "./bytes";
 import type { Process } from "./machine";
 import { EXAMPLE_PAGE, HTTPBIN_JSON } from "./webPages";
 
@@ -25,6 +25,8 @@ export interface WebRequest {
   /** Address it comes from. */
   from: string;
   agent: string;
+  /** NAME:PASSWORD, when it says who asks. */
+  user?: string;
 }
 
 /** A program that waits for connections on a port of a (simulated) computer. */
@@ -73,6 +75,9 @@ export const reply = (status: number, type: string, body: string): WebResponse =
   body,
 });
 
+/** 301 and its family: "go there". */
+export const redirect = (status: number, location: string, page = reply(status, "text/html", "")): WebResponse => ({ ...page, headers: { Location: location } });
+
 const json = (value: unknown) => reply(200, "application/json", JSON.stringify(value, null, 2) + "\n");
 
 const ORIGIN = "203.0.113.7";
@@ -91,7 +96,6 @@ const httpbin = (u: ParsedUrl, method: string, data?: string): WebResponse => {
   const url = `${u.scheme}://${u.host}${u.path}`;
   const headers = Object.fromEntries(Object.entries({ ...u.headers, Host: u.host }).sort(([a], [b]) => (a < b ? -1 : 1)));
   const [, first, second, third] = path.split("/");
-  const redirect = (to: string, status = 302): WebResponse => ({ ...reply(status, "text/html", ""), headers: { Location: to } });
   const refused = (challenge: string): WebResponse => ({ ...reply(401, "text/html", ""), headers: { "WWW-Authenticate": challenge } });
   /** What came in the body, as the page shows it. */
   const sent = () => {
@@ -112,8 +116,8 @@ const httpbin = (u: ParsedUrl, method: string, data?: string): WebResponse => {
     case "cookies": return json({ cookies: Object.fromEntries((headers.Cookie ?? "").split(/;\s*/).filter(Boolean).map((c) => c.split(/=(.*)/s).slice(0, 2))) });
     case "redirect":
     case "relative-redirect":
-    case "absolute-redirect": return redirect(Number(second) > 1 ? `/relative-redirect/${Number(second) - 1}` : "/get");
-    case "redirect-to": return redirect(args.url ?? "/get", Number(args.status_code) || 302);
+    case "absolute-redirect": return redirect(302, Number(second) > 1 ? `/relative-redirect/${Number(second) - 1}` : "/get");
+    case "redirect-to": return redirect(Number(args.status_code) || 302, args.url ?? "/get");
     case "bearer": {
       const token = headers.Authorization?.match(/^Bearer (.+)$/)?.[1];
       return token ? json({ authenticated: true, token }) : refused("Bearer");
@@ -155,7 +159,9 @@ export const askServer = (server: Server | "asleep" | undefined, url: ParsedUrl,
   if (server === "asleep") return { error: "timeout" };
   if (!server || (server.local && from !== "127.0.0.1")) return { error: "refused" };
   const host = url.port === 80 ? url.host : `${url.host}:${url.port}`;
-  return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1" }) ?? { error: "empty" };
+  const login = url.headers?.Authorization?.match(/^Basic (.+)$/)?.[1];
+  const user = login && fromBytes(decodeBase(BASES.base64, login).bytes);
+  return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1", user }) ?? { error: "empty" };
 };
 
 /** Request a URL from the simulated internet. */

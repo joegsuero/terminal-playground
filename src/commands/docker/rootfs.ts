@@ -1,7 +1,10 @@
 /** The files of an image from the catalog. */
 import { BINARY, FileSystemItem, newDirectory, newFile, VirtualFileSystem } from "@/lib/vfs";
+import { HTTPD_CONF } from "./apache";
+import { CADDY_INDEX, CADDYFILE } from "./caddy";
 import { ImageSpec, Os, OS_RELEASE } from "./catalog";
 import { BUSYBOX, executable } from "./packages";
+import { WP_CONFIG } from "./webApps";
 
 /** When every image here was built: what tells its files from the ones a container changed. */
 const BUILT = new Date("2024-01-10T09:00:00.000Z");
@@ -70,7 +73,29 @@ const OWN_USER: Record<string, [name: string, id: number, home: string]> = {
   mariadb: ["mysql", 999, "/var/lib/mysql"],
   redis: ["redis", 999, "/data"],
   node: ["node", 1000, "/home/node"],
+  mongo: ["mongodb", 999, "/data/db"],
+  rabbitmq: ["rabbitmq", 999, "/var/lib/rabbitmq"],
 };
+
+const REGISTRY_CONFIG = `version: 0.1
+log:
+  fields:
+    service: registry
+storage:
+  cache:
+    blobdescriptor: inmemory
+  filesystem:
+    rootdirectory: /var/lib/registry
+http:
+  addr: :5000
+  headers:
+    X-Content-Type-Options: [nosniff]
+health:
+  storagedriver:
+    enabled: true
+    interval: 10s
+    threshold: 3
+`;
 
 /** What an image has besides its system and its programs. */
 const FILES: Record<string, (spec: ImageSpec) => Record<string, string>> = {
@@ -83,7 +108,13 @@ const FILES: Record<string, (spec: ImageSpec) => Record<string, string>> = {
     "/var/log/nginx/access.log": "",
     "/var/log/nginx/error.log": "",
   }),
-  httpd: () => ({ "/usr/local/apache2/htdocs/index.html": "<html><body><h1>It works!</h1></body></html>\n" }),
+  httpd: () => ({ "/usr/local/apache2/htdocs/index.html": "<html><body><h1>It works!</h1></body></html>\n", "/usr/local/apache2/conf/httpd.conf": HTTPD_CONF, "/usr/local/apache2/logs/": "" }),
+  caddy: () => ({ "/etc/caddy/Caddyfile": CADDYFILE, "/usr/share/caddy/index.html": CADDY_INDEX, "/config/caddy/": "", "/data/caddy/": "" }),
+  mongo: () => ({ "/data/db/": "", "/data/configdb/": "", "/docker-entrypoint-initdb.d/": "" }),
+  rabbitmq: ({ config }) => ({ "/var/lib/rabbitmq/": "", "/etc/rabbitmq/enabled_plugins": `[${config.ports.includes(15672) ? "rabbitmq_management," : ""}rabbitmq_prometheus].\n`, "/etc/rabbitmq/conf.d/10-defaults.conf": "loopback_users.guest = false\nlog.console = true\n" }),
+  registry: () => ({ "/etc/docker/registry/config.yml": REGISTRY_CONFIG, "/var/lib/registry/": "" }),
+  adminer: () => ({ "/var/www/html/adminer.php": "<?php\n// Adminer\n", "/var/www/html/index.php": "<?php\n// Adminer\n" }),
+  wordpress: () => ({ "/var/www/html/": "", "/usr/src/wordpress/wp-config-docker.php": WP_CONFIG }),
   postgres: () => ({ "/var/lib/postgresql/data/": "" }),
   mysql: () => ({ "/var/lib/mysql/": "" }),
   mariadb: () => ({ "/var/lib/mysql/": "" }),
@@ -95,14 +126,13 @@ const FILES: Record<string, (spec: ImageSpec) => Record<string, string>> = {
 export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFileSystem => {
   const put = (path: string, item: FileSystemItem) => fs.put(path, { ...item, modified: BUILT });
   const file = (path: string, content: string) => {
-    if (path.endsWith("/")) return void put(path.slice(0, -1), newDirectory("", "drwxr-xr-x", "root"));
     // put makes the directories that are missing; they belong to root as well.
     const parts = path.split("/").slice(1, -1);
     parts.forEach((_, i) => {
       const dir = `/${parts.slice(0, i + 1).join("/")}`;
       if (!fs.isDir(dir)) put(dir, newDirectory("", "drwxr-xr-x", "root"));
     });
-    put(path, newFile("", content, "root"));
+    if (!path.endsWith("/")) put(path, newFile("", content, "root"));
   };
 
   if (spec.name === "hello-world") {

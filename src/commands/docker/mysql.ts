@@ -3,7 +3,7 @@ import type { ContainerSession } from "@/lib/ContainerSession";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { Command, TerminalLine } from "@/types/types";
 import { err, lines, note, out, parseFlags } from "@/commands/linux/util";
-import { isTerminal, keepJson, program, readJson, runInitScripts, statementPrompt } from "./databases";
+import { giveTo, isTerminal, keepJson, program, readJson, runInitScripts, statementPrompt } from "./databases";
 import { limits } from "./postgres";
 import { say, serve, takes } from "./serve";
 import { Column, Database, execute, isNumber, Result, splitStatements, SqlError, Value, written } from "./sql";
@@ -138,6 +138,7 @@ export function* prepareMysql(session: ContainerSession, io: ProcessIO): Running
     users[user] = { password, host: "%", only: database ? [database] : [] };
   } else if (user || password) entry("Warn", `Specified ${own}_${user ? "USER" : "PASSWORD"} but missing ${own}_${user ? "PASSWORD" : "USER"}; ${own}_USER will not be created`);
   m.users = users;
+  giveTo(session, DATA, "mysql");
   say(io.out, "");
   session.machine.servers.set(PORT, { local: true, answer: () => null });
   const client = new MysqlClient(m, "root", database ?? "", false, true);

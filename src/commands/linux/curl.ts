@@ -59,7 +59,7 @@ export const curl: Command = {
     if (urls.length === 0) return refuse("curl: try 'curl --help' or 'curl --manual' for more information");
 
     // ---- What to send ----
-    const headers: Record<string, string> = { "User-Agent": o.get("A") ?? AGENT, Accept: "*/*" };
+    const base: Record<string, string> = { "User-Agent": o.get("A") ?? AGENT, Accept: "*/*" };
     const body: string[] = [];
     for (const [name, given] of o.given) {
       const value = String(given);
@@ -88,24 +88,25 @@ export const curl: Command = {
     const asJson = o.has("json");
     const sends = body.length > 0 && !o.has("G");
     const data = body.length > 0 ? body.join(asJson ? "" : "&") : undefined;
-    if (sends && !o.has("T")) headers["Content-Type"] = asJson ? "application/json" : "application/x-www-form-urlencoded";
-    if (asJson) headers.Accept = "application/json";
-    if (sends) headers["Content-Length"] = String(contentSize(data!));
-    if (o.get("u") !== undefined) headers.Authorization = `Basic ${encodeBase(BASES.base64, toBytes(o.get("u")!.includes(":") ? o.get("u")! : `${o.get("u")}:`))}`;
-    if (o.get("oauth2-bearer") !== undefined) headers.Authorization = `Bearer ${o.get("oauth2-bearer")}`;
-    if (o.get("e") !== undefined) headers.Referer = o.get("e")!;
-    if (o.get("b") !== undefined) headers.Cookie = o.get("b")!;
+    if (sends && !o.has("T")) base["Content-Type"] = asJson ? "application/json" : "application/x-www-form-urlencoded";
+    if (asJson) base.Accept = "application/json";
+    if (sends) base["Content-Length"] = String(contentSize(data!));
+    if (o.get("u") !== undefined) base.Authorization = `Basic ${encodeBase(BASES.base64, toBytes(o.get("u")!.includes(":") ? o.get("u")! : `${o.get("u")}:`))}`;
+    if (o.get("oauth2-bearer") !== undefined) base.Authorization = `Bearer ${o.get("oauth2-bearer")}`;
+    if (o.get("e") !== undefined) base.Referer = o.get("e")!;
+    if (o.get("b") !== undefined) base.Cookie = o.get("b")!;
     for (const h of o.all("H")) {
       const [name, value] = h.split(/:\s*(.*)/s);
       // "Name:" takes a header away.
-      if (value) headers[title(name)] = value;
-      else delete headers[title(name)];
+      if (value) base[title(name)] = value;
+      else delete base[title(name)];
     }
     const head = o.has("I");
     const asked = o.get("X");
     const outputs = o.all("o");
 
     for (const [i, given] of urls.entries()) {
+      const headers = { ...base };
       let method = asked ?? (head ? "HEAD" : o.has("T") ? "PUT" : sends ? "POST" : "GET");
       let u = parseUrl(given);
       if (!u) {
@@ -151,6 +152,8 @@ export const curl: Command = {
         said.push(`* Connection #0 to host ${u.host} left intact`, `* Issue another request to this URL: '${to}'`);
         const next: ParsedUrl | null = /^https?:/.test(to) ? parseUrl(to) : { ...u, path: to.startsWith("/") ? to : joinUrl(u.path, to) };
         if (!next) break;
+        // The password is for the first computer only.
+        if (next.host !== u.host && !o.has("location-trusted")) delete headers.Authorization;
         u = next;
         // As browsers do: after these a POST goes on as a GET.
         if (res.status <= 303 && !asked && method !== "HEAD") {
@@ -206,4 +209,7 @@ export const curl: Command = {
   },
 };
 /** A relative address, from the page it was on. */
-const joinUrl = (from: string, to: string) => new URL(to, `http://x${from}`).pathname;
+const joinUrl = (from: string, to: string) => {
+  const { pathname, search } = new URL(to, `http://x${from}`);
+  return pathname + search;
+};

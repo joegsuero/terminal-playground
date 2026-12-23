@@ -23,6 +23,7 @@ describe("postgres", () => {
 
   it("keeps the rows in its volume", () => {
     start();
+    expect(run("docker exec db ls -l /var/lib/postgresql/data").out).not.toMatch(/ user /);
     expect(sql("create table t (id serial primary key, name text)").out).toBe("CREATE TABLE");
     expect(sql("insert into t (name) values ('Ana'), ('Luis')").out).toBe("INSERT 0 2");
     expect(sql("update t set name = 'Eva' where id = 1").out).toBe("UPDATE 1");

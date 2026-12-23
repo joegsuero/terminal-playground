@@ -3,9 +3,9 @@ import { findUser, permits } from "@/lib/access";
 import { globRegex } from "@/lib/glob";
 import { ProcessIO, Running, Sink, textOf } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
-import { parseUrl, reply, WebRequest, WebResponse } from "@/lib/web";
+import { parseUrl, redirect, reply, WebRequest, WebResponse } from "@/lib/web";
 import type { Command } from "@/types/types";
-import { say, serve, stamp, takes } from "./serve";
+import { say, serve, stamp, takes, typeOf } from "./serve";
 
 interface Directive {
   words: string[];
@@ -77,8 +77,6 @@ const serverFor = (all: Directive[], port: number, host: string): Directive | un
   );
 };
 
-const TYPES: Record<string, string> = { html: "text/html", htm: "text/html", css: "text/css", js: "application/javascript", json: "application/json", txt: "text/plain", svg: "image/svg+xml", png: "image/png" };
-
 /** The version of the image, or the one of the distribution. */
 const versionOf = (session: ShellSession) => session.envVars.NGINX_VERSION ?? (session.ownsPrograms ? "1.24.0 (Ubuntu)" : "1.25.3");
 
@@ -102,7 +100,11 @@ const answer = (session: ShellSession, server: Directive, request: WebRequest, c
   const back = find(location?.block, "return") ?? find(server.block, "return");
   if (back) {
     const status = Number(back.words[1]);
-    return status >= 300 && status < 400 ? page(status, status === 301 ? "Moved Permanently" : "Found") : reply(status, "text/plain", back.words[2]?.replace(/\\n/g, "\n") ?? "");
+    const [host] = request.host.split(":");
+    // It adds the port it listens on, which is not the one -p published.
+    const port = valueOf(server.block, "listen")?.match(/\d+$/)?.[0] ?? "80";
+    const to = (back.words[2] ?? "").replace(/\$scheme/g, "http").replace(/\$(http_)?host/g, (_, http?: string) => (http ? request.host : host)).replace(/\$request_uri/g, request.path).replace(/\$uri/g, path);
+    return status >= 300 && status < 400 ? redirect(status, to.startsWith("/") ? `http://${host}${port === "80" ? "" : `:${port}`}${to}` : to, page(status, { 301: "Moved Permanently", 307: "Temporary Redirect", 308: "Permanent Redirect" }[status] ?? "Found")) : reply(status, "text/plain", back.words[2]?.replace(/\\n/g, "\n") ?? "");
   }
 
   const target = valueOf(location?.block, "proxy_pass");
@@ -126,7 +128,7 @@ const answer = (session: ShellSession, server: Directive, request: WebRequest, c
   let file = read(base);
   const tries = find(location?.block, "try_files")?.words.slice(1) ?? [];
   if (!file) for (const t of tries) file ??= t.startsWith("=") ? null : read(root + t.replace("$uri", path));
-  if (file?.type === "file" && permits(file, session.user, "r")) return reply(200, TYPES[file.name.split(".").pop()!] ?? "application/octet-stream", file.content ?? "");
+  if (file?.type === "file" && permits(file, session.user, "r")) return reply(200, typeOf(file.name) ?? "application/octet-stream", file.content ?? "");
   const denied = !file && session.whyMissing(base) === "Permission denied";
   if (!file && tries.includes("=404") && !session.isDirectory(base)) {
     if (denied) complain(`stat() "${base}" failed (13: Permission denied)`, "crit");

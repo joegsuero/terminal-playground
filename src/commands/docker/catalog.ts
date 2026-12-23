@@ -98,7 +98,7 @@ const CATALOG: Record<string, Entry> = {
   mongo: {
     os: "ubuntu", size: "757MB", version: "7.0.4", versions: { 4: "4.4.26", 5: "5.0.23", 6: "6.0.12", 7: "7.0.4" }, entrypoint: ENTRYPOINT, cmd: ["mongod"], port: 27017, volumes: ["/data/configdb", "/data/db"],
     env: (v) => ["GOSU_VERSION=1.16", "JSYAML_VERSION=3.13.1", `MONGO_MAJOR=${v.split(".").slice(0, 2).join(".")}`, `MONGO_VERSION=${v}`],
-    variant: (v) => ({ programs: ["mongod", parseInt(v) < 6 ? "mongo" : "mongosh"] }),
+    variant: (v) => ({ programs: ["mongod", ...(parseInt(v) < 6 ? ["mongo"] : []), ...(parseInt(v) > 4 ? ["mongosh"] : [])] }),
   },
   caddy: {
     os: "alpine", size: "48.4MB", version: "2.7.6", versions: { 2: "2.7.6" }, cmd: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"], port: 80, ports: [443, 2019], workdir: "/srv",
@@ -166,7 +166,8 @@ export const tagExists = (repository: string, tag: string): boolean => {
   });
   const major = Number(tag.match(/^v?(\d+)/)?.[1]);
   const newest = Number(entry.version.split(".")[0]);
-  return fits && !(major > newest + 4);
+  // Of the images it only knows by name, it does not know the newest version either.
+  return fits && !(Object.hasOwn(CATALOG, officialName(repository)) && major > newest + 4);
 };
 
 /** What `docker search` says about each image. */
@@ -214,7 +215,8 @@ export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undef
   if (!base) return undefined;
   const os = base.os ?? (tag.includes("alpine") ? "alpine" : "debian");
   const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|jammy|management).*$/, "");
-  const known = Object.entries(base.versions ?? {}).find(([major]) => wanted === major)?.[1];
+  // "2.4" is the newest 2.4.x there is.
+  const known = Object.entries(base.versions ?? {}).find(([major]) => wanted === major)?.[1] ?? [base.version, ...Object.values(base.versions ?? {})].find((v) => v.startsWith(`${wanted}.`));
   const version = known ?? (/^\d+(\.\d+)+$/.test(wanted) ? wanted : base.version);
   const entry: Entry = { ...base, ...base.variant?.(version, tag) };
   return {
