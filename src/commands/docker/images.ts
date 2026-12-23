@@ -4,7 +4,7 @@ import { ArchiveEntry, gunzip, packTar, unpackTar } from "@/lib/archive";
 import type { Changes } from "@/lib/fsChanges";
 import { packImages, unpackImages } from "@/lib/imageArchive";
 import type { ShellSession } from "@/lib/ShellSession";
-import { newDirectory, newFile, newLink, VirtualFileSystem } from "@/lib/vfs";
+import { FileSystemItem, newDirectory, newFile, newLink, VirtualFileSystem } from "@/lib/vfs";
 import { parseUrl } from "@/lib/web";
 import type { DockerImage } from "@/types/types";
 import { changeConfig } from "./imageConfig";
@@ -310,8 +310,8 @@ const deliver = (archive: string, file: string | undefined, { session }: Client,
   if (!session.createFile(file, archive)) fail(`failed to ${what}: open ${file}: ${session.problem.toLowerCase()}`);
   return "";
 };
-const refuseScreen = (file: string | undefined, { io }: Client) => {
-  if (file === undefined && io.out === io.interpreter.screen) fail("cowardly refusing to save to a terminal. Use the -o flag or redirect");
+export const refuseScreen = (file: string | undefined, { io }: Client, instead = "Use the -o flag or redirect") => {
+  if (file === undefined && io.out === io.interpreter.screen) fail(`cowardly refusing to save to a terminal. ${instead}`);
 };
 
 export const save: DockerCommandFunction = (args, engine, client) => {
@@ -355,6 +355,15 @@ export const entriesOf = (fs: Pick<VirtualFileSystem, "list">, dir = ""): Archiv
     return i.type === "directory" ? [{ path: `${path.slice(1)}/`, ...own }, ...entriesOf(fs, path)] : [{ path: path.slice(1), ...(i.type === "link" ? { target: i.target } : { content: i.content ?? "" }), ...own }];
   });
 
+/** The files of an archive, each with the path it has from where it is opened. */
+export const itemsIn = (entries: ArchiveEntry[]): [path: string, item: FileSystemItem][] =>
+  entries.flatMap((e) => {
+    const path = `/${e.path.replace(/^\.?\//, "").replace(/\/$/, "")}`;
+    if (path === "/") return [];
+    const item = e.path.endsWith("/") ? newDirectory("", e.permissions, e.owner) : e.target !== undefined ? newLink("", e.target, e.owner, e.group) : newFile("", e.content ?? "", e.owner, e.permissions, e.group);
+    return [[path, { ...item, name: path.slice(path.lastIndexOf("/") + 1), modified: new Date(e.modified) }]];
+  });
+
 /** `docker export`: the files of a container, without what is mounted and without its history. */
 export const exportContainer: DockerCommandFunction = (args, engine, client) => {
   const o = readOptions("export", args);
@@ -384,13 +393,7 @@ export const importImage: DockerCommandFunction = (args, engine, { session, io }
   const [source, name] = o.positional;
   const archive = readSource(source, session, io);
   const entries = unpackTar(gunzip(archive) ?? archive) ?? daemon("archive/tar: invalid tar header");
-  const changes: Changes = {};
-  for (const e of entries) {
-    const path = `/${e.path.replace(/^\.?\//, "").replace(/\/$/, "")}`;
-    if (path === "/") continue;
-    const item = e.path.endsWith("/") ? newDirectory("", e.permissions, e.owner) : e.target !== undefined ? newLink("", e.target, e.owner, e.group) : newFile("", e.content ?? "", e.owner, e.permissions, e.group);
-    changes[path] = { ...item, name: path.slice(path.lastIndexOf("/") + 1), modified: new Date(e.modified) };
-  }
+  const changes: Changes = Object.fromEntries(itemsIn(entries));
   const os = changes["/etc/os-release"]?.content?.match(/^ID="?(alpine|ubuntu|debian)/m)?.[1] as Os | undefined;
   const config: ImageConfig = { entrypoint: [], cmd: [], env: [`PATH=${PATH}`], workdir: "", user: "", ports: [], volumes: [] };
   changeConfig(config, o.all("-c", "--change"));

@@ -4,7 +4,7 @@ import { findUser } from "@/lib/access";
 import { FOREVER } from "@/lib/process";
 import { reply } from "@/lib/web";
 import type { Command } from "@/types/types";
-import { lines, parseFlags } from "@/commands/linux/util";
+import { lines, note, parseFlags } from "@/commands/linux/util";
 import { apachePrograms } from "./apache";
 import { apps } from "./apps";
 import { caddyPrograms } from "./caddy";
@@ -118,6 +118,7 @@ const hello = program("hello", "Say that Docker works", function* (_args, _sessi
 export const generic = (name: string): Command =>
   program(name, "Server", function* (_args, session, io) {
     say(io.out, `Starting ${name}...\n${name} is ready`);
+    io.write([note(`(this is a stand-in: the playground knows ${name} only by name. It listens on its port and answers one line of text over HTTP, and nothing else)`)]);
     const [port] = session.ports;
     return yield* serve(session, port ?? 80, { answer: () => reply(200, "text/plain", `${name} (simulated)\n`) }, () => say(io.out, `${name} is shutting down`));
   });
