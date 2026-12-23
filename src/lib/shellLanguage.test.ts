@@ -49,6 +49,11 @@ const terminal = () => {
 };
 
 describe("words and files", () => {
+  it("a file is read before > empties it", () => {
+    expect(run('echo a > f; echo "$(cat f)b" > f; cat f')).toBe("ab");
+    expect(run('x=$(echo in) > g; echo "$x"; $nothing > h; ls g h')).toBe("in\ng\nh");
+  });
+
   it("names go by the alphabet, or by their bytes with LC_ALL=C", () => {
     run("mkdir n; cd n; touch b B a A _z");
     expect(run("echo *")).toBe("_z a A b B");

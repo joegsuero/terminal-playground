@@ -298,6 +298,9 @@ export class Interpreter {
     let inner = io;
     const bare = n.kind === "simple" && n.words.length === 0;
     if (n.kind === "simple" && !(bare && n.assignments.length === 0)) yield* this.about(n.src, io);
+    // The words come first: `echo "$(cat f)" > f` reads f before it is emptied.
+    this.substitutionStatus = 0;
+    const argv = n.kind === "simple" ? yield* this.words(n.words, io) : [];
     if (n.redirections.length > 0 && !bare) {
       // `exec > file` changes where the shell itself writes from now on.
       const forGood = n.kind === "simple" && n.words.length === 1 && n.words[0].raw === "exec";
@@ -320,7 +323,7 @@ export class Interpreter {
     switch (n.kind) {
       case "simple": {
         this.unwritten = "";
-        const status = yield* this.simple(n, inner);
+        const status = yield* this.simple(n, argv, inner);
         if (!this.unwritten) return status;
         const name = n.words[0]?.raw ?? "";
         this.error(io, `${Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name) ? this.where() : ""}${name}: write error: ${this.unwritten}`);
@@ -497,15 +500,13 @@ export class Interpreter {
     else this.sh.setVar(a.name, value);
   }
 
-  private *simple(n: Node & { kind: "simple" }, io: IO): Running {
-    this.substitutionStatus = 0;
-    const argv = yield* this.words(n.words, io);
+  private *simple(n: Node & { kind: "simple" }, argv: string[], io: IO): Running {
     const last = argv[argv.length - 1];
 
     if (argv.length === 0) {
       for (const a of n.assignments) yield* this.assign(a, io);
       // `> file` on its own creates the file, and its failure is the status.
-      if (n.redirections.length > 0 && !(yield* this.redirect(n.redirections, io))) return 1;
+      if (n.words.length === 0 && n.redirections.length > 0 && !(yield* this.redirect(n.redirections, io))) return 1;
       return this.substitutionStatus;
     }
 
