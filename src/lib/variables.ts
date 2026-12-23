@@ -28,7 +28,11 @@ export const withItem = (v: Value | undefined, key: string, text: string | undef
   }
   const copy = typeof v === "string" ? [v] : v ? v.slice() : [];
   const n = Number(key) < 0 ? copy.length + Number(key) : Number(key);
-  if (text === undefined) delete copy[n];
+  if (text === undefined) {
+    delete copy[n];
+    // The last item is the last one there is.
+    while (copy.length > 0 && !(copy.length - 1 in copy)) copy.length--;
+  }
   else copy[n] = text;
   return copy;
 };

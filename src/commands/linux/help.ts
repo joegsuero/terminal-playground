@@ -19,6 +19,7 @@ const TOPICS: [title: string, names: string][] = [
   ["Network", "ip ifconfig ping traceroute curl wget dig host nslookup getent hostname ss netstat nc telnet whois ssh scp ssh-keygen"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
   ["Services and logs", "systemctl service journalctl nginx"],
+  ["The shell itself", "declare dirs disown exec getopts local mapfile popd pushd select shift shopt time trap"],
   ["Packages", "apt apt-get apt-cache dpkg cowsay figlet fortune lolcat sl"],
 ];
 
@@ -31,6 +32,8 @@ const SHELL_HELP = `The shell:
   $(cmd)  $((2 + 3))     the output of a command, arithmetic
   *.txt  file{1..3}      file names by pattern, lists
   if for while case      loops and conditions, here or in a script
+  diff <(cmd1) <(cmd2)   the output of a command as if it were a file
+  !!  !$  !text  ^a^b    the last command, its last word, one from before, corrected
 
 Keys:
   Tab completes commands, options and files · → takes the suggestion in grey
@@ -63,6 +66,10 @@ const BUILTINS: Record<string, string> = {
   jobs: "List what runs in the background", export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", bg: "Let a stopped job go on in the background", read: "Read a line into variables",
   set: "Change how the shell behaves", source: "Run a script in this shell", test: "Check a condition", type: "Say what a name is",
   unset: "Forget a variable", wait: "Wait for the background jobs",
+  declare: "Make variables of a kind: lists, numbers, constants", dirs: "List the places pushd remembers", disown: "Let a job outlive the terminal",
+  exec: "Become another program, or open files for the shell", getopts: "Read the options of a script", local: "Make a variable of a function",
+  mapfile: "Read lines into an array", popd: "Go back to the place pushd left", pushd: "Go to a directory and remember this one",
+  select: "Show a menu and ask", shift: "Drop the first arguments", shopt: "Turn on more of the shell", time: "Say how long a command takes", trap: "Run something when a signal comes or the script ends",
 };
 export const describe = (session: ShellSession, name: string): string | undefined => session.findCommand(name)?.description ?? BUILTINS[name];
 
@@ -163,16 +170,35 @@ export const history: Command = {
   description: "List the commands you have run",
   execute: () => [],
   *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
-    const all = session.commandHistory;
-    if (args[0] === "-c") {
-      all.length = 0;
-      session.current.saveHistory();
-      return;
-    }
-    if (args[0] !== undefined && !/^\d+$/.test(args[0])) {
-      io.write([err(`bash: history: ${args[0]}: numeric argument required`)]);
+    const shell = session.current;
+    const all = shell.commandHistory;
+    const [flag] = args;
+    const refuse = (text: string) => {
+      io.write([err(`bash: history: ${text}`)]);
       return 1;
+    };
+    if (flag === "-c") return shell.setHistory([]);
+    if (flag?.startsWith("-d")) {
+      const spec = flag.slice(2) || args[1];
+      if (!spec) {
+        io.write([err("bash: history: -d: option requires an argument\nhistory: usage: history [-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]")]);
+        return 2;
+      }
+      const range = spec.match(/^(-?\d+)(?:-(-?\d+))?$/);
+      if (!range) return refuse(`${spec}: numeric argument required`);
+      // Negative numbers count from the end.
+      const [first, last = first] = range.slice(1).filter((x) => x !== undefined).map((x) => (Number(x) < 0 ? all.length + Number(x) : Number(x) - 1));
+      if (first < 0 || last >= all.length || first > last) return refuse(`${spec}: history position out of range`);
+      return shell.setHistory(all.filter((_, i) => i < first || i > last));
     }
+    if (flag === "-s") return shell.setHistory([...all, args.slice(1).join(" ")]);
+    // It is written after every command, so these have nothing left to do.
+    if (/^-[anrw]$/.test(flag ?? "")) return shell.saveHistory();
+    if (flag?.startsWith("-")) {
+      io.write([err(`bash: history: ${flag}: invalid option\nhistory: usage: history [-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]`)]);
+      return 2;
+    }
+    if (flag !== undefined && !/^\d+$/.test(flag)) return refuse(`${flag}: numeric argument required`);
     const from = args[0] === undefined ? 0 : Math.max(0, all.length - Number(args[0]));
     io.write(lines(all.slice(from).map((c, i) => `${String(from + i + 1).padStart(5)}  ${c}`)));
   },

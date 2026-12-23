@@ -12,7 +12,7 @@ import { VirtualFileSystem, FileSystemItem, HOME, newFile, programIn } from "./v
 import { commands } from "@/commands/linux";
 import type { Command } from "@/types/types";
 import { blocked, findUser, listGroups, lockedIn, permits, ROOT, User } from "./access";
-import { ArithScope, evaluate } from "./arith";
+import { ArithScope, compute, evaluate } from "./arith";
 import { builtins } from "./builtins";
 import { join } from "./bytes";
 import { completeLine, Completer } from "./complete";
@@ -24,11 +24,13 @@ import { Machine, Process } from "./machine";
 import { PACKAGES, Packages } from "./packages";
 import { Services } from "./services";
 import { modeToNumber, modeToString } from "./mode";
-import { SIGNALS, Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
+import { SIGNALS, Exit, Interrupt, IO, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
+import { LONG_OPTIONS, SET_ALWAYS, SET_AT_PROMPT, SHOPT_AT_PROMPT } from "./shellOptions";
 import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
-import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
+import { expandHistory, remembered } from "./history";
+import { Incomplete, List, Node, parse, SyntaxFailure, RESERVED } from "./syntax";
 import { generateId } from "./terminalUtils";
-import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
+import { isArray, itemAt, itemsOf, textOfVar, Value, withItem } from "./variables";
 import { askServer, Host, LOCAL, ParsedUrl, request, WebResult } from "./web";
 import { prettyCwd, ANSI } from "./ansi";
 import { DEFAULT_PS1, expandPrompt } from "./prompt";
@@ -52,10 +54,6 @@ export const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history",
 const BOTH = new Set(["echo", "kill", "printf", "pwd"]);
 /** Programs that builtins.ts has the code of. */
 const BUILTIN_PROGRAMS = ["[", "false", "test", "true"];
-const KEYWORDS = new Set("if then elif else fi for while until do done case esac in function time { } ! [[ ]]".split(" "));
-
-/** `set -o` names that have a letter: options are kept by it. */
-export const LONG_OPTIONS: Record<string, string> = { allexport: "a", errexit: "e", noglob: "f", nounset: "u", verbose: "v", noclobber: "C", noexec: "n", xtrace: "x", errtrace: "E", functrace: "T" };
 
 export interface Located {
   kind: "alias" | "keyword" | "function" | "builtin" | "file";
@@ -74,6 +72,38 @@ const textLine = (content: string): ExecResult["lines"][number] => ({ id: genera
 
 /** An object without the fields that are undefined, to go over the usual ones. */
 const defined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** Variables the shell works out when someone reads them. */
+const SPECIAL: Record<string, (sh: ShellSession) => Value | undefined> = {
+  RANDOM: () => String(Math.floor(Math.random() * 32768)),
+  SRANDOM: () => String(Math.floor(Math.random() * 2 ** 32)),
+  SECONDS: (sh) => String(Math.floor((Date.now() - sh.startedAt) / 1000)),
+  LINENO: (sh) => String(sh.lineNumber),
+  EPOCHSECONDS: () => String(Math.floor(Date.now() / 1000)),
+  EPOCHREALTIME: () => (Date.now() / 1000).toFixed(6),
+  UID: (sh) => String(sh.user.uid),
+  EUID: (sh) => String(sh.user.uid),
+  GROUPS: (sh) => [String(sh.user.gid)],
+  PPID: (sh) => String(sh.process.ppid),
+  BASHPID: (sh) => String(sh.pid + sh.subshell),
+  PIPESTATUS: (sh) => sh.pipeStatus,
+  FUNCNAME: (sh) => (sh.calls.length > 0 ? [...sh.calls.map((c) => c.name), ...(sh.script ? ["main"] : [])] : undefined),
+  BASH_LINENO: (sh) => [...sh.calls.map((c) => String(c.line)), "0"],
+  BASH_SOURCE: (sh) => (sh.script || sh.calls.length > 0 ? [...sh.calls, ...(sh.script ? [0] : [])].map(() => sh.script ?? "main") : undefined),
+  BASH_COMMAND: (sh) => sh.runningText,
+  BASH_SUBSHELL: (sh) => String(sh.subshell),
+  BASH_VERSION: () => "5.2.21(1)-release",
+  BASH_VERSINFO: () => ["5", "2", "21", "1", "release", "x86_64-pc-linux-gnu"],
+  BASH: () => "/bin/bash",
+  HOSTTYPE: () => "x86_64",
+  OSTYPE: () => "linux-gnu",
+  MACHTYPE: () => "x86_64-pc-linux-gnu",
+  DIRSTACK: (sh) => [sh.cwd, ...sh.dirStack],
+  HISTCMD: (sh) => String(sh.commandHistory.length + 1),
+  COLUMNS: (sh) => (sh.columns === undefined || sh.script ? undefined : String(sh.columns)),
+  LINES: (sh) => (sh.rows === undefined || sh.script ? undefined : String(sh.rows)),
+  _: (sh) => sh.lastWord,
+};
 
 /** Where a shell opens, when it is not the Linux playground. */
 export interface ShellOptions {
@@ -123,16 +153,38 @@ export class ShellSession implements ReplSession {
   /** Exported variables: what commands and scripts inherit. */
   envVars: Record<string, string> = defaultEnv();
   /** Variables of this shell only (NAME=value without export), and arrays. */
-  shellVars: Record<string, Value> = { PS1: DEFAULT_PS1, PS2: "> " };
+  shellVars: Record<string, Value> = { PS1: DEFAULT_PS1, PS2: "> ", HISTCONTROL: "ignoreboth", HISTSIZE: "1000", HISTFILESIZE: "2000" };
   readonly: Set<string> = new Set();
   aliases: Record<string, string> = {};
   functions: Record<string, Node> = {};
   /** `set` options that are on: letters (e, u, x, f) and "pipefail". */
-  options: Set<string> = new Set();
+  options: Set<string> = new Set(SET_AT_PROMPT);
+  /** `shopt` options that are on. */
+  shopts: Set<string> = new Set(SHOPT_AT_PROMPT);
+  /** What `declare` said of a variable: i (a number), l and u (its case), n (the name of another). */
+  attributes: Record<string, string> = {};
+  /** Functions running, the innermost first, with the line each was called from. */
+  calls: { name: string; line: number }[] = [];
+  /** Exit status of every command of the last pipeline. */
+  pipeStatus: string[] = ["0"];
+  /** The last word of the last command: $_. */
+  lastWord = "";
+  /** The command that runs, as it was written. */
+  runningText = "";
+  /** How many subshells deep. */
+  subshell = 0;
+  /** Where `getopts` is inside a word like -abc. */
+  optionAt = { index: 0, at: 1 };
+  /** Directories `pushd` left, the last first. */
+  dirStack: string[] = [];
+  /** Signals someone sent to this very shell, for it to notice between commands. */
+  readonly raised: string[] = [];
+  /** What <(...) and >(...) hold, by the number in /dev/fd. */
+  streams = new Map<number, { content: string }>();
   /** $1, $2... */
   positional: string[] = [];
   /** One entry per running function: what its `local` variables hid. */
-  locals: Record<string, { env?: string; value?: Value }>[] = [];
+  locals: Record<string, { env?: string; value?: Value; attributes?: string }>[] = [];
   /** $0 while a script runs. */
   script?: string;
   lineNumber = 1;
@@ -154,7 +206,8 @@ export class ShellSession implements ReplSession {
   wake?: () => void;
   /** Output of a job while the prompt is waiting. Set by the line editor. */
   onOutput?: (lines: ExecResult["lines"]) => void;
-  readonly startedAt = Date.now();
+  /** When SECONDS was 0. */
+  startedAt = Date.now();
   lastBackgroundPid?: string;
   /** Commands `trap` left for a signal, or for EXIT. */
   traps: Record<string, string> = {};
@@ -167,6 +220,8 @@ export class ShellSession implements ReplSession {
   closed?: string;
 
   private screen = new Screen();
+  /** Where the lines typed here read and write. `exec > file` changes it for good. */
+  private io: IO = { in: null, out: this.screen, err: this.screen.stderr };
   /** A command is running, or waiting for something. */
   private busy = false;
   /** Lines typed so far of a command that is not complete yet. */
@@ -198,8 +253,10 @@ export class ShellSession implements ReplSession {
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
+        // With nobody to hear it now, it comes out with the next thing shown.
+        if (!this.onOutput) return;
         const lines = this.screen.flush();
-        if (lines.length > 0) this.onOutput?.(lines);
+        if (lines.length > 0) this.onOutput(lines);
       }
     );
     if (!options.machine) {
@@ -321,9 +378,17 @@ export class ShellSession implements ReplSession {
   getFile(path: string): FileSystemItem | null {
     const abs = this.resolvePath(path);
     if (abs === NULL.path) return NULL.item;
+    const stream = this.streamAt(abs);
+    if (stream) return { ...newFile(abs, stream.content, this.user.name, "prw-------"), size: 0 };
     const item = blocked(this.vfs, abs, this.user) ? null : this.vfs.stat(abs);
     // "notes.txt/" is nothing: a slash at the end asks for a directory.
     return item && item.type !== "directory" && path.endsWith("/") ? null : item;
+  }
+
+  /** What <(...) or >(...) left behind a name like /dev/fd/63. */
+  private streamAt(path: string): { content: string } | undefined {
+    const n = path.match(/^\/dev\/fd\/(\d+)$/)?.[1];
+    return n === undefined ? undefined : this.streams.get(Number(n));
   }
 
   /** The entry with this name: a link is itself, not what it leads to. */
@@ -331,6 +396,7 @@ export class ShellSession implements ReplSession {
     if (path.endsWith("/")) return this.getFile(path);
     const abs = this.resolvePath(path);
     if (abs === NULL.path) return NULL.item;
+    if (this.streamAt(abs)) return this.getFile(abs);
     return blocked(this.vfs, abs, this.user, false) ? null : this.vfs.getItem(abs);
   }
 
@@ -383,6 +449,7 @@ export class ShellSession implements ReplSession {
 
   createFile(path: string, content = ""): boolean {
     if (path === NULL.path) return true; // discard
+    if (this.streamAt(path)) return this.append(path, content);
     if (!this.refuse(this.openForWrite(path, true))) return false;
     const device = this.getFile(path)?.device;
     if (device) return this.writeDevice(device, content);
@@ -541,7 +608,7 @@ export class ShellSession implements ReplSession {
    * cannot be, in the system's words, or null when it is ready.
    */
   openForWrite(path: string, append: boolean): string | null {
-    if (this.resolvePath(path) === NULL.path) return null;
+    if (this.resolvePath(path) === NULL.path || this.streamAt(path)) return null;
     const reason = blocked(this.vfs, this.resolvePath(path), this.user);
     if (reason) return reason;
     const abs = this.realPath(path)!;
@@ -563,6 +630,9 @@ export class ShellSession implements ReplSession {
   /** Add text at the end of a file openForWrite prepared. False when there is no room, as in /dev/full. */
   append(abs: string, text: string): boolean {
     if (abs === NULL.path) return true;
+    const stream = this.streamAt(abs);
+    if (stream) stream.content += text;
+    if (stream) return true;
     const file = this.vfs.stat(abs);
     if (file?.device) return this.writeDevice(file.device, text);
     return this.vfs.writeFile(abs, join(file?.content ?? "", text));
@@ -583,24 +653,52 @@ export class ShellSession implements ReplSession {
   // ---- Variables ----------------------------------------------------------
 
   getVar(name: string): Value | undefined {
+    const special = SPECIAL[name]?.(this);
+    if (special !== undefined) return special;
+    name = this.targetOf(name);
     if (Object.hasOwn(this.shellVars, name)) return this.shellVars[name];
     return Object.hasOwn(this.envVars, name) ? this.envVars[name] : undefined;
   }
 
+  /** The variable a name stands for: `declare -n` makes one the name of another. */
+  targetOf(name: string): string {
+    for (let i = 0; i < 10 && this.attributes[name]?.includes("n"); i++) {
+      const to = this.shellVars[name] ?? this.envVars[name];
+      if (typeof to !== "string" || to === "") break;
+      name = to;
+    }
+    return name;
+  }
+
   setVar(name: string, value: Value): void {
+    if (this.attributes[name]?.includes("n") && (this.shellVars[name] ?? "") !== "") name = this.targetOf(name);
     if (this.readonly.has(name)) throw new ShellError(`${name}: readonly variable`);
+    if (name === "SECONDS") {
+      this.startedAt = Date.now() - (parseInt(String(value), 10) || 0) * 1000;
+      return;
+    }
+    const how = this.attributes[name] ?? "";
+    if (how && typeof value === "string") value = this.shaped(value, how);
     if (Object.hasOwn(this.envVars, name) && !isArray(value)) this.envVars[name] = value;
+    else if (this.options.has("a") && !isArray(value) && !Object.hasOwn(this.shellVars, name)) this.envVars[name] = value;
     else {
       delete this.envVars[name];
       this.shellVars[name] = value;
     }
   }
 
+  /** A value as the attributes of its variable want it. */
+  shaped(value: string, how: string): string {
+    if (how.includes("i")) return compute(value, this.arithScope).toString();
+    return how.includes("l") ? value.toLowerCase() : how.includes("u") ? value.toUpperCase() : value;
+  }
+
   /** `local name`: hide the variable until the function returns. */
   declareLocal(name: string): void {
     const frame = this.locals[this.locals.length - 1];
     if (Object.hasOwn(frame, name)) return;
-    frame[name] = { env: this.envVars[name], value: this.shellVars[name] };
+    frame[name] = { env: this.envVars[name], value: this.shellVars[name], attributes: this.attributes[name] };
+    delete this.attributes[name];
     delete this.envVars[name];
     delete this.shellVars[name];
   }
@@ -609,6 +707,8 @@ export class ShellSession implements ReplSession {
     for (const [name, old] of Object.entries(this.locals.pop() ?? {})) {
       delete this.envVars[name];
       delete this.shellVars[name];
+      delete this.attributes[name];
+      if (old.attributes) this.attributes[name] = old.attributes;
       if (old.env !== undefined) this.envVars[name] = old.env;
       if (old.value !== undefined) this.shellVars[name] = old.value;
     }
@@ -643,6 +743,7 @@ export class ShellSession implements ReplSession {
       can: (path, what) => this.can(path, what),
       owns: (file, group = false) => (group ? file.group === this.user.groups[0] : file.owner === this.user.name),
       option: (name) => this.options.has(LONG_OPTIONS[name] ?? name),
+      ignoreCase: this.shopts.has("nocasematch"),
       get: this.arithScope.get,
       set: (name, value) => {
         // BASH_REMATCH[n], after [[ text =~ regex ]]: item 0 starts a new list.
@@ -666,6 +767,12 @@ export class ShellSession implements ReplSession {
       script: this.script,
       lineNumber: this.lineNumber,
       traps: { ...this.traps },
+      shopts: new Set(this.shopts),
+      attributes: { ...this.attributes },
+      dirStack: this.dirStack,
+      calls: this.calls,
+      pipeStatus: this.pipeStatus,
+      subshell: this.subshell,
       user: this.user,
       umask: this.umask,
     };
@@ -725,7 +832,7 @@ export class ShellSession implements ReplSession {
   /** What a name stands for, in the order the shell looks it up. */
   locate(name: string): Located | null {
     if (Object.hasOwn(this.aliases, name)) return { kind: "alias", description: `${name} is aliased to \`${this.aliases[name]}'` };
-    if (KEYWORDS.has(name)) return { kind: "keyword", description: `${name} is a shell keyword` };
+    if (RESERVED.has(name)) return { kind: "keyword", description: `${name} is a shell keyword` };
     if (Object.hasOwn(this.functions, name)) return { kind: "function", description: `${name} is a function` };
     if (Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name)) return { kind: "builtin", description: `${name} is a shell builtin` };
     const path = this.whereIs(name);
@@ -784,25 +891,6 @@ export class ShellSession implements ReplSession {
     return request(url, method, data);
   }
 
-  // ---- History expansion --------------------------------------------------
-
-  /** !!, !n, !-n and !prefix. Throws when nothing in the history matches. */
-  private expandHistory(line: string): string {
-    // Single quotes and a backslash protect the "!".
-    return line.replace(/'[^']*'|\\!|\$!|!(!|-?\d+|[A-Za-z][\w-]*)/g, (match, ref: string | undefined) => {
-      if (ref === undefined) return match;
-      const history = this.commandHistory;
-      let found: string | undefined;
-      if (ref === "!") found = history[history.length - 1];
-      else if (/^-?\d+$/.test(ref)) {
-        const n = parseInt(ref, 10);
-        found = history[n < 0 ? history.length + n : n - 1];
-      } else found = [...history].reverse().find((c) => c.startsWith(ref));
-      if (found === undefined) throw new ShellError(`${match}: event not found`);
-      return found;
-    });
-  }
-
   // ---- Users ----------------------------------------------------------------
 
   /** Open a shell as another user, until `exit`. A login shell starts at home. */
@@ -837,8 +925,12 @@ export class ShellSession implements ReplSession {
     let line = this.pending ? input : input.trim();
     let echo: string | undefined;
     try {
-      const expanded = this.expandHistory(line);
+      const { line: expanded, printOnly } = this.options.has("H") ? expandHistory(line, this.commandHistory) : { line, printOnly: false };
       if (expanded !== line) echo = line = expanded;
+      if (printOnly) {
+        this.remember(line);
+        return { lines: [], echo, code: 0 };
+      }
     } catch (e) {
       if (e instanceof ShellError) return this.failure(e.message, 1);
       throw e;
@@ -847,26 +939,31 @@ export class ShellSession implements ReplSession {
     const source = this.pending ? `${this.pending}\n${line}` : line;
     let program: List;
     try {
-      program = parse(source, (name) => this.aliases[name]);
+      program = parse(source, (name) => this.aliases[name], this.shopts.has("extglob"));
     } catch (e) {
       if (e instanceof Incomplete) {
         this.pending = source;
         return { lines: [], echo, more: true };
       }
       if (!(e instanceof SyntaxFailure)) throw e;
+      const typed = echo ? source : /^\s/.test(this.pending || input) ? ` ${source.trimStart()}` : source;
       this.pending = "";
-      this.remember(source, input);
+      this.remember(typed);
       return { ...this.failure(e.message, 2), echo, source };
     }
+    const typed = echo ? source : /^\s/.test(this.pending || input) ? ` ${source.trimStart()}` : source;
     this.pending = "";
-    this.remember(source, input);
+    this.remember(typed);
     return { ...this.launch(program, source ?? line), echo, source };
   }
 
-  /** Keep a line in the history. A space before it, or repeating the last one, leaves it out. */
-  private remember(line: string, typed: string): void {
-    if (typed.startsWith(" ") || line === this.history[this.history.length - 1]) return;
-    this.history.push(line);
+  /** Keep a line in the history, if HISTCONTROL lets it. */
+  private remember(line: string): void {
+    const text = (name: string) => textOfVar(this.getVar(name)) ?? "";
+    const kept = remembered(this.history, line, { control: text("HISTCONTROL"), ignore: text("HISTIGNORE") });
+    if (kept === this.history) return;
+    const size = parseInt(text("HISTSIZE"), 10);
+    this.history = size >= 0 ? kept.slice(-size || kept.length) : kept;
     this.saveHistory();
   }
 
@@ -896,7 +993,10 @@ export class ShellSession implements ReplSession {
     const { next, done, ...first } = pass({ next: stream?.delay ?? null, done: !stream, ...result });
     // Leaving is not a failure, whatever the last command in there ended with.
     if (done) return run === guest.opener ? { ...first, code: 0 } : first;
-    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), suspend: () => run!.suspend?.() ?? [] } };
+    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), signal: () => {
+          const step = run!.signal ? run!.signal() : { lines: run!.interrupt(), next: null, done: true };
+          return step && pass(step);
+        }, suspend: () => run!.suspend?.() ?? [] } };
   }
 
   cancel(): void {
@@ -914,7 +1014,7 @@ export class ShellSession implements ReplSession {
   private launch(program: List, source = ""): ExecResult {
     const { screen } = this;
     const shell = new Interpreter(this, screen);
-    const running = this.guarded(shell.list(program, { in: null, out: screen, err: screen.stderr }), screen);
+    const running = this.guarded(shell.list(program, this.io), screen);
 
     /** The command in the list of processes, once it takes its time. */
     let process: Process | undefined;
@@ -924,26 +1024,31 @@ export class ShellSession implements ReplSession {
     /** Resume it, and say what it printed and why it stopped. */
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
       this.machine.services?.settle();
-      let { done, value } = resume();
-      if (killed && !done) ({ done, value } = running.throw(new Interrupt()));
+      let ended = "";
+      const kill = () => {
+        [ended, killed] = [killed, ""];
+        return running.throw(new Interrupt(ended));
+      };
+      // The signal came while it was waiting, or from what it just did.
+      let { done, value } = killed ? kill() : resume();
+      shell.rested();
+      if (killed && !done) ({ done, value } = kill());
       const lines = screen.flush();
       this.jobs.arm();
       this.busy = !done;
       this.machine.asking = undefined;
       if (done && process) {
         this.machine.end(process.pid);
-        if (killed) {
-          this.lastExit = 128 + (SIGNALS[killed] ?? 15);
-          if (killed !== "INT") lines.push(textLine(killed === "KILL" ? "Killed" : "Terminated"));
-        }
+        if (ended && this.lastExit > 128 && ended !== "INT") lines.push(textLine(ended === "KILL" ? "Killed" : ended === "HUP" ? "Hangup" : "Terminated"));
       }
       if (done) lines.push(...this.jobNews());
+      if (done && value !== "exit") lines.push(...this.beforePrompt());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
       const pause = (last = value as Pause);
       if (!process && source && this.interactive && !this.jobs.foreground) {
         process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source, ...this.whereabouts() });
         process.kill = (signal) => {
-          if (signal === "CONT") return true;
+          if (signal === "CONT" || this.ignores(signal)) return true;
           if (signal === "STOP" || signal === "TSTP") return false;
           killed = signal;
           this.wake?.();
@@ -967,6 +1072,7 @@ export class ShellSession implements ReplSession {
       delay: 0,
       tick: (answer) => step(() => running.next(answer)),
       interrupt: () => step(() => running.throw(new Interrupt())).lines,
+      signal: () => (this.ignores("INT") ? null : step(() => running.throw(new Interrupt()))),
       suspend: () => {
         const { foreground } = this.jobs;
         if (foreground) {
@@ -996,6 +1102,11 @@ export class ShellSession implements ReplSession {
     return done ? first : { ...first, stream: { ...stream, delay: next ?? 0 } };
   }
 
+  /** Whether a signal does nothing here: `trap '' INT`. */
+  ignores(signal: string): boolean {
+    return this.traps[signal] === "" && signal !== "KILL";
+  }
+
   /** Turn everything that can cut a command line short into an exit status. */
   private *guarded(body: Running, screen: Screen): Running<"exit" | void> {
     try {
@@ -1006,7 +1117,7 @@ export class ShellSession implements ReplSession {
         return this.leaveUser() ? undefined : "exit";
       }
       if (e instanceof Interrupt) {
-        this.lastExit = 130;
+        this.lastExit = 128 + (SIGNALS[e.signal] ?? 2);
         return;
       }
       let message: string;
@@ -1018,6 +1129,27 @@ export class ShellSession implements ReplSession {
       this.lastExit = e instanceof ShellError ? e.code : 1;
     }
   }
+
+  /** What $PROMPT_COMMAND prints before each prompt. $? is still that of the last command. */
+  private beforePrompt(): ExecResult["lines"] {
+    const command = this.getVar("PROMPT_COMMAND");
+    if (command === undefined || !this.interactive || this.preparing) return [];
+    const { lastExit } = this;
+    this.preparing = true;
+    try {
+      return itemsOf(command).flatMap((source) => {
+        const { lines, stream } = this.launch(parse(source, (name) => this.aliases[name]));
+        return [...lines, ...(stream?.interrupt() ?? [])];
+      });
+    } catch (e) {
+      if (e instanceof SyntaxFailure) return [textLine(`bash: PROMPT_COMMAND: line 1: ${e.message}`)];
+      throw e;
+    } finally {
+      this.preparing = false;
+      this.lastExit = lastExit;
+    }
+  }
+  private preparing = false;
 
   /** Run source text with nobody watching: no output, no questions. */
   private runQuietly(source: string): void {
@@ -1038,6 +1170,12 @@ export class ShellSession implements ReplSession {
   /** The lines typed in the shell the user is in. */
   get commandHistory(): string[] {
     return this.guest ? this.guest.shell.commandHistory : this.history;
+  }
+
+  /** `history -c`, `history -d`. */
+  setHistory(list: string[]): void {
+    this.history = list;
+    this.saveHistory();
   }
 
   /** The shell the user is in: this one, or one a command opened. */

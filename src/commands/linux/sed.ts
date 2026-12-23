@@ -42,7 +42,7 @@ const parseScript = (src: string, extended: boolean): Step[] => {
     while (/[ \t]/.test(src[i] ?? "")) i++;
   };
   /** Text up to the next delimiter that is not escaped or inside [ ]. */
-  const upTo = (delimiter: string, what: string): string => {
+  const upTo = (delimiter: string, what: string, pattern = true): string => {
     let out = "";
     let set = false;
     for (; i < src.length; i++) {
@@ -54,7 +54,7 @@ const parseScript = (src: string, extended: boolean): Step[] => {
         i++;
         return out;
       } else {
-        if (c === "[") set = src.indexOf("]", i + 2) > 0;
+        if (c === "[" && pattern) set = src.indexOf("]", i + 2) > 0;
         else if (c === "]") set = false;
         out += c;
       }
@@ -131,7 +131,7 @@ const parseScript = (src: string, extended: boolean): Step[] => {
           const delimiter = src[i++];
           if (!delimiter) fail("unterminated `s' command");
           const pattern = upTo(delimiter, "unterminated `s' command");
-          step.text = upTo(delimiter, "unterminated `s' command");
+          step.text = upTo(delimiter, "unterminated `s' command", false);
           const flags = src.slice(i).match(/^[gpiI\d]*/)![0];
           i += flags.length;
           step.all = flags.includes("g");
@@ -149,8 +149,8 @@ const parseScript = (src: string, extended: boolean): Step[] => {
         }
         case "y": {
           const delimiter = src[i++];
-          const from = [...unescape(upTo(delimiter, "unterminated `y' command"))];
-          const to = [...unescape(upTo(delimiter, "unterminated `y' command"))];
+          const from = [...unescape(upTo(delimiter, "unterminated `y' command", false))];
+          const to = [...unescape(upTo(delimiter, "unterminated `y' command", false))];
           if (from.length !== to.length) fail("strings for `y' command are different lengths");
           step.map = new Map(from.map((c, n) => [c, to[n]]));
           break;

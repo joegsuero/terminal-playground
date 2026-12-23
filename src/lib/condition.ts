@@ -2,12 +2,15 @@
 import { evaluate } from "./arith";
 import { escapeGlob, globRegex } from "./glob";
 import { ShellError } from "./process";
+import { posixRegex } from "./regex";
 import type { FileSystemItem } from "./vfs";
 
 export interface Operand {
   text: string;
   /** The same text as a pattern: quoted characters escaped. Only [[ ]] uses it. */
   pattern?: string;
+  /** The right side of =~, where quoted characters are only themselves. */
+  regex?: string;
   /** A word the parser read as an operator, such as && inside [[ ]]. */
   operator?: boolean;
 }
@@ -23,6 +26,8 @@ export interface ConditionScope {
   owns(file: FileSystemItem, group?: boolean): boolean;
   /** Whether a `set -o` option is on. */
   option(name: string): boolean;
+  /** shopt -s nocasematch */
+  ignoreCase?: boolean;
   get(name: string): string | undefined;
   set(name: string, value: string): void;
 }
@@ -77,14 +82,14 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
     const r = right.text;
     switch (op) {
       case "=":
-      case "==": return double ? globRegex(right.pattern ?? escapeGlob(r)).test(left) : left === r;
-      case "!=": return double ? !globRegex(right.pattern ?? escapeGlob(r)).test(left) : left !== r;
+      case "==": return double ? globRegex(right.pattern ?? escapeGlob(r), scope.ignoreCase ? "i" : "").test(left) : left === r;
+      case "!=": return double ? !globRegex(right.pattern ?? escapeGlob(r), scope.ignoreCase ? "i" : "").test(left) : left !== r;
       case "<": return left < r;
       case ">": return left > r;
       case "=~": {
         let m: RegExpMatchArray | null;
         try {
-          m = left.match(new RegExp(r));
+          m = left.match(posixRegex(right.regex ?? r, { extended: true, flags: scope.ignoreCase ? "i" : "" }));
         } catch {
           throw new ShellError(`syntax error in regular expression: ${r}`, 2);
         }

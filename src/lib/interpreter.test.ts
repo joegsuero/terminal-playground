@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import golden from "./__fixtures__/bash-cases.json";
 import type { ExecResult, LiveStep } from "./repl";
 import { ShellSession } from "./ShellSession";
@@ -6,8 +6,10 @@ import { createInitialData, HOME, VirtualFileSystem } from "./vfs";
 
 let sh: ShellSession;
 beforeEach(() => {
+  vi.useFakeTimers();
   sh = new ShellSession(new VirtualFileSystem());
 });
+afterEach(() => vi.useRealTimers());
 
 const textOf = (lines: ExecResult["lines"], type?: "output" | "error") =>
   lines.filter((l) => !type || l.type === type).map((l) => l.content + (l.partial ? "" : "\n")).join("");
@@ -19,6 +21,7 @@ const finish = (line: string, answers: (string | null)[] = []) => {
   let { code } = first;
   let step: Partial<LiveStep> = first;
   for (let i = 0; first.stream && !step.done && i < 1000; i++) {
+    vi.advanceTimersByTime(step.next ?? 0);
     step = first.stream.tick(step.ask ? answers.shift() ?? null : undefined);
     lines.push(...step.lines!);
     code = step.code;

@@ -20,9 +20,13 @@ export type Part =
   /** $(...) and `...` */
   | { t: "command"; src: string; quoted: boolean }
   /** $((...)) */
-  | { t: "arith"; src: string; quoted: boolean };
+  | { t: "arith"; src: string; quoted: boolean }
+  /** <(...) and >(...): a file name that gives what the command prints, or takes what it reads. */
+  | { t: "process"; src: string; into: boolean; quoted: boolean };
 
 export interface Word {
+  /** `local a=$b`: a value given to a declaration is not split into words. */
+  assigns?: boolean;
   parts: Part[];
   /** The word as it was typed, quotes included. */
   raw: string;
@@ -31,9 +35,13 @@ export interface Word {
 export interface Redirection {
   /** Descriptor it changes; "both" is stdout and stderr (&>). */
   fd: number | "both";
-  op: "<" | ">" | ">>" | "dup" | "heredoc" | "herestring";
+  /** {name}> file: the shell picks the number and leaves it in this variable. */
+  variable?: string;
+  op: "<" | ">" | ">>" | ">|" | "<>" | "dup" | "heredoc" | "herestring";
   /** File name, or the descriptor number for "dup", or the here-document text. */
   target: Word;
+  /** The word that ends a here-document. */
+  end?: string;
 }
 
 export interface Assignment {
@@ -47,12 +55,13 @@ export interface Assignment {
 
 export type Node = { line: number; redirections: Redirection[] } & (
   /** `declared` are the arrays given to declare, local...: declare -A m=([a]=1). */
-  | { kind: "simple"; assignments: Assignment[]; words: Word[]; declared?: Assignment[] }
+  | { kind: "simple"; assignments: Assignment[]; words: Word[]; declared?: Assignment[]; src: string }
   | { kind: "if"; branches: { test: List; body: List }[]; otherwise?: List }
   | { kind: "for"; name: string; items: Word[] | null; body: List }
+  | { kind: "select"; name: string; items: Word[] | null; body: List }
   | { kind: "cfor"; init: string; test: string; step: string; body: List }
   | { kind: "while"; until: boolean; test: List; body: List }
-  | { kind: "case"; subject: Word; clauses: { patterns: Word[]; body: List }[] }
+  | { kind: "case"; subject: Word; clauses: Clause[] }
   | { kind: "group"; body: List }
   | { kind: "subshell"; body: List }
   | { kind: "function"; name: string; body: Node }
@@ -60,9 +69,18 @@ export type Node = { line: number; redirections: Redirection[] } & (
   | { kind: "arith"; src: string }
 );
 
+export interface Clause {
+  patterns: Word[];
+  body: List;
+  /** ";;" ends the case, ";&" runs the next body too, and ";;&" goes on looking. */
+  end: ";;" | ";&" | ";;&";
+}
+
 export interface Pipeline {
   nodes: Node[];
   negate: boolean;
+  /** `time`, or `time -p`. */
+  timed?: "long" | "short";
   /** Source text, for `jobs`. */
   src: string;
 }
@@ -75,13 +93,28 @@ export interface ListItem {
 
 export type List = ListItem[];
 
-export class SyntaxFailure extends Error {}
+export class SyntaxFailure extends Error {
+  /** Line of the source where it is. */
+  line?: number;
+  /** The commands of the lines before it: a script runs them. */
+  before?: List;
+}
 /** The input is fine so far but needs more lines. */
 export class Incomplete extends SyntaxFailure {}
 
 // ---- Scanning ---------------------------------------------------------------
 
 const unexpected = (token: string) => new SyntaxFailure(`syntax error near unexpected token \`${token}'`);
+
+/** Index just past the ")" that closes the "(" at `i`, minding quotes. */
+const skipParens = (s: string, i: number): number => {
+  let depth = 0;
+  for (let j = i; j < s.length; j = /['"`\\$]/.test(s[j]) ? skipUnit(s, j) : j + 1) {
+    if (s[j] === "(") depth++;
+    else if (s[j] === ")" && --depth === 0) return j + 1;
+  }
+  throw new Incomplete("unexpected EOF while looking for matching `)'");
+};
 
 /** Index just past the quoted or $-construct that starts at `i`, or i + 1. */
 const skipUnit = (s: string, i: number): number => {
@@ -175,7 +208,7 @@ export const makeWord = (raw: string): Word => {
       i = end;
     } else if (c === "$" && raw[i + 1] === "'") {
       const end = skipUnit(raw, i);
-      text(raw.slice(i + 2, end - 1).replace(/\\(.)/g, (m, e: string) => ANSI_C[e] ?? m), true);
+      text(raw.slice(i + 2, end - 1).replace(/\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|[0-7]{1,3}|[^])/g, (m, e: string) => (/^[xu]./.test(e) ? String.fromCharCode(parseInt(e.slice(1), 16)) : /^[0-7]/.test(e) ? String.fromCharCode(parseInt(e, 8)) : ANSI_C[e] ?? m)), true);
       i = end;
     } else if (c === '"') {
       const end = skipUnit(raw, i);
@@ -191,6 +224,10 @@ export const makeWord = (raw: string): Word => {
         if (after === null) text(raw[j++], true);
         else j = after;
       }
+      i = end;
+    } else if ((c === "<" || c === ">") && raw[i + 1] === "(") {
+      const end = skipParens(raw, i + 1);
+      parts.push({ t: "process", src: raw.slice(i + 2, end - 1), into: c === ">", quoted: false });
       i = end;
     } else {
       const after = c === "$" || c === "`" ? dollar(raw, i, false) : null;
@@ -266,10 +303,12 @@ export const expandBraces = (input: string): string[] => {
 
 // ---- Parser ---------------------------------------------------------------------
 
-const RESERVED = new Set(["if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "in", "function", "{", "}", "[[", "]]", "!", "time"]);
+export const RESERVED = new Set(["if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "in", "function", "select", "{", "}", "[[", "]]", "!", "time"]);
 const DECLARE = new Set(["declare", "export", "local", "readonly", "typeset"]);
 const META = new Set([" ", "\t", "\n", ";", "&", "|", "<", ">", "(", ")"]);
-const REDIRECTION = /^(?:(\d*)(<<<|<<-|<<|<&|<|>>|>&|>\||>)|(&>>|&>))/;
+const REDIRECTION = /^(?:(\d+|\{[A-Za-z_]\w*\}(?=[<>]))?(<<<|<<-|<<|<&|<>|<|>>|>&|>\||>)|(&>>|&>))/;
+/** ?(...) and its family. */
+const EXTENDED = /^[?*+@!]\(/;
 
 class Parser {
   private pos = 0;
@@ -277,16 +316,29 @@ class Parser {
   /** Aliases being expanded, until the parser moves past their text. */
   private expanding: { name: string; end: number }[] = [];
 
+  /** Commands of the lines read so far, for scripts with an error further down. */
+  private done: List = [];
+
   constructor(
     private src: string,
-    private alias: (name: string) => string | undefined
+    private alias: (name: string) => string | undefined,
+    /** Whether ?(...) and its family are patterns here. In [[ ]] they always are. */
+    private extended: boolean
   ) {}
 
   program(): List {
-    const list = this.list(() => false);
-    if (this.pos < this.src.length) throw unexpected(this.token());
-    if (this.heredocs.length) throw new Incomplete("here-document delimited by end-of-file");
-    return list;
+    try {
+      const list = this.list(() => false, true);
+      if (this.pos < this.src.length) throw unexpected(this.token());
+      if (this.heredocs.length) throw new Incomplete("here-document delimited by end-of-file");
+      return list;
+    } catch (e) {
+      if (e instanceof SyntaxFailure) {
+        e.line ??= this.line;
+        e.before = this.done;
+      }
+      throw e;
+    }
   }
 
   private get line() {
@@ -351,7 +403,13 @@ class Parser {
   /** The text of the word at the cursor, or null when there is none. */
   private rawWord(): string | null {
     const from = this.pos;
-    while (this.pos < this.src.length && !META.has(this.src[this.pos])) this.pos = skipUnit(this.src, this.pos);
+    for (;;) {
+      const c = this.src[this.pos];
+      if (this.extended && EXTENDED.test(this.src.slice(this.pos, this.pos + 2))) this.pos = skipParens(this.src, this.pos + 1);
+      else if ((c === "<" || c === ">") && this.src[this.pos + 1] === "(") this.pos = skipParens(this.src, this.pos + 1);
+      else if (this.pos < this.src.length && !META.has(c)) this.pos = skipUnit(this.src, this.pos);
+      else break;
+    }
     if (this.pos > this.src.length) {
       // A backslash at the very end: the line goes on.
       this.pos = this.src.length;
@@ -378,10 +436,12 @@ class Parser {
     throw unexpected(this.token());
   }
 
-  private list(stop: () => boolean): List {
+  private list(stop: () => boolean, outermost = false): List {
     const items: List = [];
     for (;;) {
+      const before = this.pos;
       this.newlines();
+      if (outermost && this.src.slice(before, this.pos).includes("\n")) this.done = [...items];
       if (this.pos >= this.src.length || stop()) return items;
       const from = this.pos;
       const pipeline = this.pipeline();
@@ -393,7 +453,7 @@ class Parser {
         this.pos += 2;
         this.newlines();
         if (this.pos >= this.src.length) throw new Incomplete("syntax error: unexpected end of file");
-      } else if (this.src.startsWith(";;", this.pos)) {
+      } else if (/^;[;&]/.test(this.src.slice(this.pos, this.pos + 2))) {
         items.push({ pipeline, then });
         return items;
       } else if (this.src[this.pos] === ";" || this.src[this.pos] === "&") {
@@ -408,12 +468,18 @@ class Parser {
 
   private pipeline(): Pipeline {
     let negate = false;
-    while (this.accept("!")) negate = !negate;
-    this.accept("time");
+    let timed: Pipeline["timed"];
+    for (;;) {
+      if (this.accept("!")) negate = !negate;
+      else if (!timed && this.accept("time")) timed = this.accept("-p") ? "short" : "long";
+      else break;
+    }
+    this.blanks();
+    if (timed && (this.pos >= this.src.length || /[\n;&)]/.test(this.src[this.pos]))) return { nodes: [], negate, timed, src: "" };
     const nodes = [this.command()];
     for (;;) {
       this.blanks();
-      if (this.src[this.pos] !== "|" || this.src[this.pos + 1] === "|") return { nodes, negate, src: "" };
+      if (this.src[this.pos] !== "|" || this.src[this.pos + 1] === "|") return { nodes, negate, src: "", ...(timed && { timed }) };
       this.pos++;
       if (this.src[this.pos] === "&") {
         // |& sends stderr down the pipe too.
@@ -427,7 +493,7 @@ class Parser {
   }
 
   private body(...ends: string[]): List {
-    const list = this.list(() => ends.some((e) => (e === ")" ? this.src[this.pos] === ")" : e === ";;" ? this.src.startsWith(";;", this.pos) : this.peekWord() === e)));
+    const list = this.list(() => ends.some((e) => (e === ")" ? this.src[this.pos] === ")" : e === ";;" ? /^;[;&]/.test(this.src.slice(this.pos, this.pos + 2)) : this.peekWord() === e)));
     if (this.pos >= this.src.length) throw new Incomplete("syntax error: unexpected end of file");
     if (list.length === 0 && ends[0] !== ";;") throw unexpected(this.token());
     return list;
@@ -485,10 +551,11 @@ class Parser {
         this.pos += 4;
         return { ...base, kind: "while", until: word === "until", test, body };
       }
+      case "select":
       case "for": {
-        this.pos += 3;
+        this.pos += word.length;
         this.blanks();
-        if (this.src.startsWith("((", this.pos)) {
+        if (word === "for" && this.src.startsWith("((", this.pos)) {
           const [init = "", test = "", step = ""] = this.matchParens().split(";");
           this.accept(";");
           return { ...base, kind: "cfor", init, test, step, body: this.loopBody() };
@@ -500,14 +567,14 @@ class Parser {
         let items: Word[] | null = null;
         if (this.accept("in")) items = this.words();
         this.accept(";");
-        return { ...base, kind: "for", name, items, body: this.loopBody() };
+        return { ...base, kind: word, name, items, body: this.loopBody() };
       }
       case "case": {
         this.pos += 4;
         this.blanks();
         const subject = makeWord(this.rawWord() ?? "");
         this.expect("in");
-        const clauses: { patterns: Word[]; body: List }[] = [];
+        const clauses: Clause[] = [];
         for (;;) {
           this.newlines();
           if (this.accept("esac")) break;
@@ -522,18 +589,21 @@ class Parser {
           } while (this.accept("|"));
           this.expect(")");
           const body = this.body(";;", "esac");
-          this.accept(";;");
-          clauses.push({ patterns, body });
+          const end = (this.src.slice(this.pos).match(/^(;;&|;;|;&)/)?.[0] ?? ";;") as Clause["end"];
+          if (this.src.startsWith(end, this.pos)) this.pos += end.length;
+          clauses.push({ patterns, body, end });
         }
         return { ...base, kind: "case", subject, clauses };
       }
       case "[[": {
         this.pos += 2;
         const words: Word[] = [];
+        const { extended } = this;
+        this.extended = true;
         for (;;) {
           this.newlines();
           if (this.pos >= this.src.length) throw new Incomplete("syntax error: unexpected end of file");
-          const op = this.src.slice(this.pos).match(/^(&&|\|\||[()<>])/)?.[0];
+          const op = this.src.slice(this.pos).match(/^(&&|\|\||[()]|[<>](?!\())/)?.[0];
           if (op) {
             this.pos += op.length;
             words.push({ parts: [{ t: "text", v: op, quoted: false }], raw: op });
@@ -551,6 +621,7 @@ class Parser {
           if (!w) throw unexpected(this.token());
           words.push(makeWord(w));
         }
+        this.extended = extended;
         return { ...base, kind: "test", words };
       }
       case "function": {
@@ -563,7 +634,7 @@ class Parser {
         return { ...base, kind: "function", name, body: this.functionBody() };
       }
     }
-    const def = this.src.slice(this.pos).match(/^([A-Za-z_][\w-]*)[ \t]*\([ \t]*\)/);
+    const def = this.src.slice(this.pos).match(/^([A-Za-z_][\w.:+@-]*)[ \t]*\([ \t]*\)/);
     if (def) {
       this.pos += def[0].length;
       this.newlines();
@@ -616,24 +687,30 @@ class Parser {
     this.blanks();
     const m = this.src.slice(this.pos).match(REDIRECTION);
     if (!m) return null;
+    // <(...) is a word, not a redirection.
+    if (!m[1] && /^[<>]$/.test(m[0]) && this.src[this.pos + 1] === "(") return null;
     this.pos += m[0].length;
     const op = m[2] ?? m[3];
     this.blanks();
     const raw = this.rawWord();
     if (raw === null) throw unexpected(this.token());
     const target = makeWord(raw);
-    const fd = m[1] ? Number(m[1]) : op.startsWith("<") ? 0 : 1;
+    const variable = m[1]?.startsWith("{") ? m[1].slice(1, -1) : undefined;
+    const fd = m[1] && !variable ? Number(m[1]) : op.startsWith("<") ? 0 : 1;
+    const named = variable ? { variable } : {};
 
     if (op === "&>" || op === "&>>") return { fd: "both", op: op === "&>" ? ">" : ">>", target };
-    if (op === ">&" || op === "<&") return /^\d+$|^-$/.test(raw) ? { fd, op: "dup", target } : { fd: "both", op: ">", target };
+    // >& and a name sends both outputs there; and a number, or a variable that has one, copies a descriptor.
+    if (op === ">&" || op === "<&") return /^\d+-?$|^-$|^"?\$/.test(raw) || op === "<&" ? { fd, op: "dup", target, ...named } : { fd: "both", op: ">", target };
     if (op === "<<<") return { fd, op: "herestring", target };
     if (op === "<<" || op === "<<-") {
       const redirection: Redirection = { fd, op: "heredoc", target };
       const end = target.parts.map((p) => ("v" in p ? p.v : "")).join("");
+      redirection.end = end;
       this.heredocs.push({ redirection, end, strip: op === "<<-", literal: /['"\\]/.test(raw) });
       return redirection;
     }
-    return { fd, op: op === "<" ? "<" : op === ">>" ? ">>" : ">", target };
+    return { fd, op: op as "<" | ">" | ">>" | ">|" | "<>", target, ...named };
   }
 
   private simple(line: number): Node {
@@ -641,6 +718,7 @@ class Parser {
     const words: Word[] = [];
     const declared: Assignment[] = [];
     const redirections: Redirection[] = [];
+    const start = this.pos;
     for (;;) {
       const r = this.redirection();
       if (r) {
@@ -683,12 +761,13 @@ class Parser {
         words.push(makeWord(array[1]));
         continue;
       }
-      words.push(...expandBraces(raw).map(makeWord));
+      const assigns = words.length > 0 && DECLARE.has(words[0].raw) && /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(raw);
+      words.push(...expandBraces(raw).map(makeWord).map((w) => (assigns ? { ...w, assigns } : w)));
     }
     if (words.length === 0 && assignments.length === 0 && redirections.length === 0) {
       throw this.pos >= this.src.length ? new Incomplete("syntax error: unexpected end of file") : unexpected(this.token());
     }
-    return { kind: "simple", line, assignments, words, redirections, ...(declared.length > 0 ? { declared } : {}) };
+    return { kind: "simple", line, src: this.src.slice(start, this.pos).trim(), assignments, words, redirections, ...(declared.length > 0 ? { declared } : {}) };
   }
 
   /** The items of name=(...), up to the closing parenthesis. */
@@ -707,5 +786,6 @@ class Parser {
 }
 
 /** Parse shell source. Throws `Incomplete` or `SyntaxFailure`. */
-export const parse = (src: string, alias: (name: string) => string | undefined = () => undefined): List =>
-  new Parser(src, alias).program();
+export const parse = (src: string, alias: (name: string) => string | undefined = () => undefined, extended = false): List =>
+  // A script that turns the option on uses it from there: it is read whole, so it is on from the start.
+  new Parser(src, alias, extended || /\bshopt\s+-s\b[^\n;]*\bextglob\b/.test(src)).program();

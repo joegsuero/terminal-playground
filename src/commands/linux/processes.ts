@@ -289,6 +289,11 @@ export const send = (session: ShellSession, p: Process | undefined, signal: stri
   if (!p) return "No such process";
   if (session.user.uid !== 0 && p.user !== session.user.name) return "Operation not permitted";
   if (signal === "0") return null;
+  if (p.pid === session.pid && (session.script || session.traps[signal] !== undefined)) {
+    // `kill $$` in a script: it finds out between two commands.
+    session.raised.push(signal);
+    return null;
+  }
   if (p.pid === session.pid) {
     // An interactive bash ignores everything but KILL and HUP.
     if (signal === "KILL" || signal === "HUP") throw new Exit(137);
