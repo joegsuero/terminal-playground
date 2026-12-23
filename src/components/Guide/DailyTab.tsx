@@ -121,7 +121,7 @@ export const DailyTab: React.FC = () => {
               <button
                 type="button"
                 onClick={showNextHint}
-                className="h-8 px-3 rounded-md border text-[12.5px] text-muted-foreground hover:text-foreground"
+                className="h-8 touch:h-10 px-3 rounded-md border text-[12.5px] text-muted-foreground hover:text-foreground"
               >
                 {hints.length === 0 ? "Need a hint?" : "Another hint"}
               </button>
@@ -130,7 +130,7 @@ export const DailyTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setReveal(true)}
-                className="h-8 px-3 rounded-md border text-[12.5px] text-muted-foreground hover:text-foreground"
+                className="h-8 touch:h-10 px-3 rounded-md border text-[12.5px] text-muted-foreground hover:text-foreground"
               >
                 Show solution
               </button>
@@ -138,7 +138,7 @@ export const DailyTab: React.FC = () => {
             <button
               type="button"
               onClick={completeChallenge}
-              className="h-8 px-3 rounded-md text-[12.5px] text-faint hover:text-foreground"
+              className="h-8 touch:h-10 px-3 rounded-md text-[12.5px] text-faint hover:text-foreground"
             >
               I solved it another way
             </button>

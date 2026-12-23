@@ -110,6 +110,8 @@ export default {
 		plugin(({ addVariant }) => {
 			addVariant("touch", "@media (pointer: coarse)");
 			addVariant("short", "@media (max-height: 480px)");
+			// typing: the on-screen keyboard is open (useVisibleHeight).
+			addVariant("typing", "[data-typing] &");
 		}),
 	],
 } satisfies Config;

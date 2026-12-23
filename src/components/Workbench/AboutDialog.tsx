@@ -36,13 +36,22 @@ const Keys: React.FC<{ rows: [string, string][]; className?: string }> = ({ rows
   </dl>
 );
 
-export const AboutDialog: React.FC<{ triggerClassName: string }> = ({ triggerClassName }) => {
+interface AboutDialogProps {
+  /** With no trigger of its own, `open` says when it shows. */
+  triggerClassName?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export const AboutDialog: React.FC<AboutDialogProps> = ({ triggerClassName, open, onOpenChange }) => {
   const touch = useTouch();
   return (
-    <Dialog>
-      <DialogTrigger className={triggerClassName} aria-label="About and keyboard shortcuts">
-        <HelpCircle className="h-4 w-4" />
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {triggerClassName && (
+        <DialogTrigger className={triggerClassName} aria-label="About and keyboard shortcuts">
+          <HelpCircle className="h-4 w-4" />
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-lg bg-card">
         <DialogHeader>
           <DialogTitle className="text-lg leading-tight">{HEADLINE}</DialogTitle>

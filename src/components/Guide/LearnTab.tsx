@@ -54,10 +54,10 @@ export const LearnTab: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
 
         <p className="text-sm mt-2 mb-3">{explanation}</p>
 
-        <div className="flex items-center gap-2 rounded-md border bg-terminal px-3 py-2.5 font-mono text-sm">
+        <div className="flex items-center gap-2 rounded-md border bg-terminal px-3 py-2.5 font-mono text-sm max-sm:items-start">
           <span className="text-primary select-none">$</span>
           <span className="break-all">{expected}</span>
-          <span className="ml-auto pl-2 text-[11px] font-sans text-faint whitespace-nowrap select-none">
+          <span className="max-sm:hidden ml-auto pl-2 text-[11px] font-sans text-faint whitespace-nowrap select-none">
             type it ↵
           </span>
         </div>
@@ -77,7 +77,7 @@ export const LearnTab: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
           type="button"
           onClick={runner.back}
           disabled={step === 0}
-          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[12.5px] text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-40 disabled:pointer-events-none"
+          className="inline-flex items-center gap-1.5 h-8 touch:h-10 px-2.5 rounded-md text-[12.5px] text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-40 disabled:pointer-events-none"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
@@ -87,7 +87,7 @@ export const LearnTab: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
           onClick={runner.skip}
           disabled={done}
           title="Move on without running it. The lesson will not count as completed."
-          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
+          className="inline-flex items-center gap-1.5 h-8 touch:h-10 px-2.5 rounded-md border whitespace-nowrap text-[12.5px] text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:pointer-events-none"
         >
           Skip step <SkipForward className="h-3.5 w-3.5" />
         </button>
@@ -158,7 +158,7 @@ const OutcomeBanner: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
             ? "Every step ran in the terminal. On to the next one."
             : "Run every step to mark the lesson as completed."}
         </p>
-        <div className="flex gap-3 mt-2">
+        <div className="flex gap-3 mt-2 touch:gap-5 touch:[&>button]:py-2">
           {!clean && (
             <button type="button" onClick={runner.redo} className="inline-flex items-center gap-1 font-medium text-foreground hover:underline underline-offset-4">
               <RotateCcw className="h-3.5 w-3.5" /> Redo it
@@ -189,7 +189,7 @@ const LessonList: React.FC<{ runner: LessonRunner }> = ({ runner }) => (
               onClick={() => runner.selectLesson(i)}
               aria-current={current ? "step" : undefined}
               className={cn(
-                "w-full flex items-center gap-3 px-2 py-1.5 rounded-md text-left text-[13px] transition-colors",
+                "w-full flex items-center gap-3 px-2 py-1.5 touch:py-2.5 rounded-md text-left text-[13px] transition-colors",
                 current ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
               )}
             >

@@ -87,8 +87,9 @@ database is not simulated: it is PostgreSQL itself, compiled to WebAssembly.
   multiplexer.
 - **Progress that sticks.** Daily challenges, streaks and achievements, all
   saved in your browser.
-- **Works on your phone.** An extra key row (Tab, Ctrl+C, arrows, `|`, `~`)
-  appears on touch screens.
+- **Works on your phone.** An extra key row (Tab, Ctrl, arrows, `|`, `~`, Paste)
+  appears on touch screens and stays above the keyboard, with the command of the
+  lesson in sight.
 
 <table>
   <tr>

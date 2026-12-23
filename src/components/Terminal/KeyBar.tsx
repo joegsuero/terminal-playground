@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
+import { ClipboardPaste } from "lucide-react";
+import { useTouch } from "@/hooks/useMediaQuery";
 
 /**
  * Keys a phone keyboard does not have, or hides behind long presses, but a
@@ -25,33 +27,26 @@ const KEYS: { label: string; data: string; aria: string; mod?: boolean }[] = [
   { label: '"', data: '"', aria: "Double quote" },
 ];
 
-const coarsePointer = () =>
-  typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+const keyClass =
+  "shrink-0 min-w-[2.625rem] h-10 short:h-9 px-2 rounded-md bg-accent border-b-2 border-border-strong font-mono text-sm font-semibold active:translate-y-px";
 
 interface KeyBarProps {
   onKey: (data: string) => void;
   /** Ctrl was pressed here: it goes with the next key of the keyboard. */
   ctrl: boolean;
   onCtrl: (on: boolean) => void;
+  onPaste: (text: string) => void;
 }
 
-export const KeyBar: React.FC<KeyBarProps> = ({ onKey, ctrl, onCtrl }) => {
-  const [visible, setVisible] = useState(coarsePointer);
-
-  useEffect(() => {
-    const mql = window.matchMedia("(pointer: coarse)");
-    const update = () => setVisible(mql.matches);
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
-  }, []);
-
+export const KeyBar: React.FC<KeyBarProps> = ({ onKey, ctrl, onCtrl, onPaste }) => {
+  const visible = useTouch();
   if (!visible) return null;
 
   return (
     <div
       role="toolbar"
       aria-label="Terminal keys"
-      className="flex gap-1.5 overflow-x-auto scroll-quiet px-2 py-2 bg-secondary border-t"
+      className="shrink-0 flex gap-1.5 overflow-x-auto slide-row pl-2 pr-7 py-2 short:py-1.5 bg-secondary border-t"
     >
       {KEYS.map((k) => (
         <button
@@ -62,13 +57,26 @@ export const KeyBar: React.FC<KeyBarProps> = ({ onKey, ctrl, onCtrl }) => {
           onPointerDown={(e) => e.preventDefault()}
           aria-pressed={k.data === "" ? ctrl : undefined}
           onClick={() => (k.data === "" ? onCtrl(!ctrl) : onKey(k.data))}
-          className={`shrink-0 min-w-[2.75rem] h-10 px-2 rounded-md bg-accent border-b-2 border-border-strong font-mono text-sm font-semibold active:translate-y-px ${
+          className={`${keyClass} ${
             k.mod ? "text-primary" : "text-foreground"
           } ${k.data === "" && ctrl ? "ring-2 ring-primary" : ""}`}
         >
           {k.label}
         </button>
       ))}
+      {/* A long press on the terminal offers no Paste. */}
+      {navigator.clipboard?.readText && (
+        <button
+          type="button"
+          aria-label="Paste"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => navigator.clipboard.readText().then(onPaste, () => {})}
+          className={`${keyClass} inline-flex items-center justify-center gap-1.5 text-primary`}
+        >
+          <ClipboardPaste className="h-4 w-4" />
+          Paste
+        </button>
+      )}
     </div>
   );
 };
