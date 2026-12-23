@@ -1,0 +1,836 @@
+[
+ {
+  "name": "select constants",
+  "sql": "SELECT 1 AS one, 'two' AS two, NULL AS three, true AS yes, 2.50 AS four;\n",
+  "out": " one | two | three | yes | four \n-----+-----+-------+-----+------\n   1 | two |       | t   | 2.50\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "no rows",
+  "sql": "SELECT * FROM customers WHERE id < 0;\n",
+  "out": " id | name | email | city | joined \n----+------+-------+------+--------\n(0 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "no columns",
+  "sql": "SELECT;\nSELECT FROM products LIMIT 3;\n",
+  "out": "--\n(1 row)\n\n--\n(3 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "where and order",
+  "sql": "SELECT name, price FROM products WHERE price > 20 ORDER BY price DESC;\nSELECT name, stock FROM products WHERE category = 'tea' AND stock BETWEEN 50 AND 80 ORDER BY name;\nSELECT name FROM products WHERE name ILIKE '%mug%' ORDER BY 1;\n",
+  "out": "        name        | price \n--------------------+-------\n Gooseneck kettle   | 59.00\n Hand grinder       | 49.90\n Moka pot 6 cups    | 34.50\n French press 1 l   | 29.00\n Brazil Santos 1 kg | 24.90\n Digital scale      | 22.00\n(6 rows)\n\n       name       | stock \n------------------+-------\n Rooibos tea      |    70\n Sencha green tea |    55\n(2 rows)\n\n    name     \n-------------\n Ceramic mug\n Travel mug\n(2 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "limit offset distinct",
+  "sql": "SELECT id, name FROM customers ORDER BY id LIMIT 5 OFFSET 10;\nSELECT DISTINCT city FROM customers ORDER BY city NULLS LAST;\nSELECT DISTINCT ON (category) category, name, price FROM products ORDER BY category, price;\n",
+  "out": " id |     name      \n----+---------------\n 11 | Kemal Aydin\n 12 | Laura Rossi\n 13 | Mateo Silva\n 14 | Nadia Petrova\n 15 | Oscar Berg\n(5 rows)\n\n  city  \n--------\n Berlin\n Dublin\n Lisbon\n Madrid\n Oslo\n Paris\n Rome\n \n(8 rows)\n\n  category   |         name         | price \n-------------+----------------------+-------\n accessories | Paper filters x100   |  4.50\n coffee      | Colombia Huila 250 g |  9.50\n equipment   | Digital scale        | 22.00\n tea         | Rooibos tea          |  5.90\n(4 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "aggregates",
+  "sql": "SELECT count(*), sum(price), avg(price), min(price), max(price) FROM products;\nSELECT category, count(*) AS products, round(avg(price), 2) AS average FROM products GROUP BY category HAVING count(*) > 2 ORDER BY 1;\nSELECT count(*) FILTER (WHERE status = 'paid') AS paid, count(DISTINCT customer_id) FROM orders;\n",
+  "out": " count |  sum   |         avg         | min  |  max  \n-------+--------+---------------------+------+-------\n    16 | 320.00 | 20.0000000000000000 | 4.50 | 59.00\n(1 row)\n\n  category   | products | average \n-------------+----------+---------\n accessories |        3 |   12.13\n coffee      |        5 |   13.62\n equipment   |        5 |   38.88\n tea         |        3 |    7.03\n(4 rows)\n\n paid | count \n------+-------\n   24 |    35\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "grouping sets",
+  "sql": "SELECT category, stock > 50 AS plenty, count(*) FROM products GROUP BY ROLLUP (category, stock > 50) ORDER BY 1, 2;\n",
+  "out": "  category   | plenty | count \n-------------+--------+-------\n accessories | f      |     1\n accessories | t      |     2\n accessories |        |     3\n coffee      | f      |     2\n coffee      | t      |     3\n coffee      |        |     5\n equipment   | f      |     5\n equipment   |        |     5\n tea         | t      |     3\n tea         |        |     3\n             |        |    16\n(11 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "group by error",
+  "sql": "SELECT category, name, count(*) FROM products GROUP BY category;\n",
+  "out": "psql:t.sql:1: ERROR:  column \"products.name\" must appear in the GROUP BY clause or be used in an aggregate function\nLINE 1: SELECT category, name, count(*) FROM products GROUP BY categ...\n                         ^\n",
+  "code": 0
+ },
+ {
+  "name": "inner join",
+  "sql": "SELECT o.id, c.name, o.status FROM orders AS o JOIN customers AS c ON c.id = o.customer_id WHERE o.id <= 5 ORDER BY o.id;\n",
+  "out": " id |     name      | status  \n----+---------------+---------\n  1 | Ines Costa    | shipped\n  2 | Will Turner   | shipped\n  3 | Nadia Petrova | shipped\n  4 | Will Turner   | shipped\n  5 | Umar Farouk   | shipped\n(5 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "left join",
+  "sql": "SELECT c.name, count(o.id) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.name HAVING count(o.id) = 0 ORDER BY 1;\n",
+  "out": "     name      | count \n---------------+-------\n Julia Weber   |     0\n Karim Benali  |     0\n Lena Fischer  |     0\n Marco Bianchi |     0\n Nora Quist    |     0\n(5 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "using and self join",
+  "sql": "CREATE TABLE a (id int, x text); CREATE TABLE b (id int, y text);\nINSERT INTO a VALUES (1, 'a1'), (2, 'a2'); INSERT INTO b VALUES (2, 'b2'), (3, 'b3');\nSELECT * FROM a FULL JOIN b USING (id) ORDER BY id;\nSELECT * FROM a CROSS JOIN b;\nSELECT * FROM a NATURAL JOIN b;\n",
+  "out": "CREATE TABLE\nCREATE TABLE\nINSERT 0 2\nINSERT 0 2\n id | x  | y  \n----+----+----\n  1 | a1 | \n  2 | a2 | b2\n  3 |    | b3\n(3 rows)\n\n id | x  | id | y  \n----+----+----+----\n  1 | a1 |  2 | b2\n  1 | a1 |  3 | b3\n  2 | a2 |  2 | b2\n  2 | a2 |  3 | b3\n(4 rows)\n\n id | x  | y  \n----+----+----\n  2 | a2 | b2\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "insert update delete",
+  "sql": "INSERT INTO products (name, category, price) VALUES ('Cold brew bottle', 'equipment', 18.00);\nSELECT id, name, stock FROM products WHERE id > 15 ORDER BY id;\nUPDATE products SET stock = stock + 5 WHERE category = 'tea';\nDELETE FROM products WHERE name = 'Cold brew bottle';\nDELETE FROM products WHERE false;\n",
+  "out": "INSERT 0 1\n id |       name       | stock \n----+------------------+-------\n 16 | Travel mug       |     0\n 17 | Cold brew bottle |     0\n(2 rows)\n\nUPDATE 3\nDELETE 1\nDELETE 0\n",
+  "code": 0
+ },
+ {
+  "name": "returning",
+  "sql": "INSERT INTO customers (name, email) VALUES ('Zed', 'zed@example.com') RETURNING id, name;\nUPDATE products SET price = price * 1.1 WHERE id = 1 RETURNING name, price;\nDELETE FROM customers WHERE name = 'Zed' RETURNING *;\n",
+  "out": " id | name \n----+------\n 41 | Zed\n(1 row)\n\nINSERT 0 1\n         name         | price \n----------------------+-------\n Colombia Huila 250 g | 10.45\n(1 row)\n\nUPDATE 1\n id | name |      email      | city |   joined   \n----+------+-----------------+------+------------\n 41 | Zed  | zed@example.com |      | 2026-12-23\n(1 row)\n\nDELETE 1\n",
+  "code": 0
+ },
+ {
+  "name": "upsert",
+  "sql": "INSERT INTO products (id, name, category, price) VALUES (1, 'X', 'y', 1) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name RETURNING id, name;\nINSERT INTO products (id, name, category, price) VALUES (1, 'X', 'y', 1) ON CONFLICT DO NOTHING;\n",
+  "out": " id | name \n----+------\n  1 | X\n(1 row)\n\nINSERT 0 1\nINSERT 0 0\n",
+  "code": 0
+ },
+ {
+  "name": "not null violation",
+  "sql": "INSERT INTO customers (name) VALUES ('No Mail');\n",
+  "out": "psql:t.sql:1: ERROR:  null value in column \"email\" of relation \"customers\" violates not-null constraint\nDETAIL:  Failing row contains (41, No Mail, null, null, 2026-12-23).\n",
+  "code": 0
+ },
+ {
+  "name": "unique violation",
+  "sql": "INSERT INTO customers (name, email) VALUES ('Ana', 'ana.torres@example.com');\n",
+  "out": "psql:t.sql:1: ERROR:  duplicate key value violates unique constraint \"customers_email_key\"\nDETAIL:  Key (email)=(ana.torres@example.com) already exists.\n",
+  "code": 0
+ },
+ {
+  "name": "check violation",
+  "sql": "UPDATE products SET stock = -1 WHERE id = 2;\n",
+  "out": "psql:t.sql:1: ERROR:  new row for relation \"products\" violates check constraint \"products_stock_check\"\nDETAIL:  Failing row contains (2, Ethiopia Sidamo 250 g, coffee, 11.00, -1, {\"tags\": [\"organic\"], \"roast\": \"light\", \"origin\": \"Ethiopia\", \"w...).\n",
+  "code": 0
+ },
+ {
+  "name": "foreign key violation",
+  "sql": "INSERT INTO orders (customer_id) VALUES (9999);\nDELETE FROM customers WHERE id = 1;\n",
+  "out": "psql:t.sql:1: ERROR:  insert or update on table \"orders\" violates foreign key constraint \"orders_customer_id_fkey\"\nDETAIL:  Key (customer_id)=(9999) is not present in table \"customers\".\npsql:t.sql:2: ERROR:  update or delete on table \"customers\" violates foreign key constraint \"orders_customer_id_fkey\" on table \"orders\"\nDETAIL:  Key (id)=(1) is still referenced from table \"orders\".\n",
+  "code": 0
+ },
+ {
+  "name": "type errors",
+  "sql": "SELECT 'abc'::int;\nSELECT 1 / 0;\nINSERT INTO products (name, category, price) VALUES ('Dear', 'x', 12345678.9);\nSELECT '2025-02-30'::date;\nSELECT 5 + 'x';\n",
+  "out": "psql:t.sql:1: ERROR:  invalid input syntax for type integer: \"abc\"\nLINE 1: SELECT 'abc'::int;\n               ^\npsql:t.sql:2: ERROR:  division by zero\npsql:t.sql:3: ERROR:  numeric field overflow\nDETAIL:  A field with precision 8, scale 2 must round to an absolute value less than 10^6.\npsql:t.sql:4: ERROR:  date/time field value out of range: \"2025-02-30\"\nLINE 1: SELECT '2025-02-30'::date;\n               ^\npsql:t.sql:5: ERROR:  invalid input syntax for type integer: \"x\"\nLINE 1: SELECT 5 + 'x';\n                   ^\n",
+  "code": 0
+ },
+ {
+  "name": "unknown names",
+  "sql": "SELECT * FROM custmers;\nSELECT nme FROM customers;\nSELECT customers.nam FROM customers;\nSELECT lenght('x');\nSELECT * FROM shop.orders;\n",
+  "out": "psql:t.sql:1: ERROR:  relation \"custmers\" does not exist\nLINE 1: SELECT * FROM custmers;\n                      ^\npsql:t.sql:2: ERROR:  column \"nme\" does not exist\nLINE 1: SELECT nme FROM customers;\n               ^\nHINT:  Perhaps you meant to reference the column \"customers.name\".\npsql:t.sql:3: ERROR:  column customers.nam does not exist\nLINE 1: SELECT customers.nam FROM customers;\n               ^\nHINT:  Perhaps you meant to reference the column \"customers.name\".\npsql:t.sql:4: ERROR:  function lenght(unknown) does not exist\nLINE 1: SELECT lenght('x');\n               ^\nHINT:  No function matches the given name and argument types. You might need to add explicit type casts.\npsql:t.sql:5: ERROR:  relation \"shop.orders\" does not exist\nLINE 1: SELECT * FROM shop.orders;\n                      ^\n",
+  "code": 0,
+  "here": "psql:t.sql:1: ERROR:  relation \"custmers\" does not exist\nLINE 1: SELECT * FROM custmers;\n                      ^\npsql:t.sql:2: ERROR:  column \"nme\" does not exist\nLINE 1: SELECT nme FROM customers;\n               ^\nHINT:  Perhaps you meant to reference the column \"customers.name\".\npsql:t.sql:3: ERROR:  column customers.nam does not exist\nLINE 1: SELECT customers.nam FROM customers;\n               ^\nHINT:  Perhaps you meant to reference the column \"customers.name\".\npsql:t.sql:4: ERROR:  function lenght(unknown) does not exist\nLINE 1: SELECT lenght('x');\n               ^\nDETAIL:  There is no function of that name.\npsql:t.sql:5: ERROR:  relation \"shop.orders\" does not exist\nLINE 1: SELECT * FROM shop.orders;\n                      ^\n",
+  "why": "PostgreSQL 19 says in DETAIL that there is no function of that name, and has no HINT."
+ },
+ {
+  "name": "syntax errors",
+  "sql": "SELEC 1;\nSELECT * FORM customers;\nSELECT name price, FROM products;\nSELECT * FROM customers WHERE;\nSELECT (1 + 2;\n);\n",
+  "out": "psql:t.sql:1: ERROR:  syntax error at or near \"SELEC\"\nLINE 1: SELEC 1;\n        ^\npsql:t.sql:2: ERROR:  syntax error at or near \"FORM\"\nLINE 1: SELECT * FORM customers;\n                 ^\npsql:t.sql:3: ERROR:  syntax error at or near \"FROM\"\nLINE 1: SELECT name price, FROM products;\n                           ^\npsql:t.sql:4: ERROR:  syntax error at or near \";\"\nLINE 1: SELECT * FROM customers WHERE;\n                                     ^\npsql:t.sql:6: ERROR:  syntax error at or near \";\"\nLINE 1: SELECT (1 + 2;\n                     ^\n",
+  "code": 0
+ },
+ {
+  "name": "error on a later line",
+  "sql": "SELECT id,\n       name,\n       prise\nFROM products\nWHERE id = 1;\n",
+  "out": "psql:t.sql:5: ERROR:  column \"prise\" does not exist\nLINE 3:        prise\n               ^\nHINT:  Perhaps you meant to reference the column \"products.price\".\n",
+  "code": 0
+ },
+ {
+  "name": "error on a very long line",
+  "sql": "SELECT 1 AS aaaaaaaaaaaaaaaaaaaa, 2 AS bbbbbbbbbbbbbbbbbbbbbbb, 3 AS cccccccccccccccccccccc, nope, 4 AS ddddddddddddddddd, 5 AS eeeeeeeeeeeeeee;\nSELECT nope, 1 AS aaaaaaaaaaaaaaaaaaaa, 2 AS bbbbbbbbbbbbbbbbbbbbbbb, 3 AS cccccccccccccccccccccc, 4 AS ddddddddddddddddd, 5 AS eeeeeeeeeeeeeee;\n",
+  "out": "psql:t.sql:1: ERROR:  column \"nope\" does not exist\nLINE 1: ...bbbbbbbbbbbbbbbbbbb, 3 AS cccccccccccccccccccccc, nope, 4 AS...\n                                                             ^\npsql:t.sql:2: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope, 1 AS aaaaaaaaaaaaaaaaaaaa, 2 AS bbbbbbbbbbbbbbb...\n               ^\n",
+  "code": 0
+ },
+ {
+  "name": "error after wide characters",
+  "sql": "SELECT '日本語', 'ñandú', nope;\nSELECT\t'tab',\tnope;\n",
+  "out": "psql:t.sql:1: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT '日本語', 'ñandú', nope;\n                                  ^\npsql:t.sql:2: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT 'tab', nope;\n                      ^\n",
+  "code": 0
+ },
+ {
+  "name": "nulls",
+  "sql": "SELECT NULL = NULL AS eq, NULL IS NULL AS isn, coalesce(NULL, 'x') AS co, nullif(1, 1) AS nu, 1 IS DISTINCT FROM NULL AS di;\nSELECT count(*), count(city) FROM customers;\nSELECT name FROM customers WHERE city <> 'Madrid' AND city IS NULL;\n",
+  "out": " eq | isn | co | nu | di \n----+-----+----+----+----\n    | t   | x  |    | t\n(1 row)\n\n count | count \n-------+-------\n    40 |    35\n(1 row)\n\n name \n------\n(0 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "subqueries",
+  "sql": "SELECT name, price FROM products WHERE price > (SELECT avg(price) FROM products) ORDER BY price;\nSELECT name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id) ORDER BY 1;\nSELECT name FROM products WHERE id IN (SELECT product_id FROM order_items WHERE quantity = 3) ORDER BY 1 LIMIT 3;\nSELECT (SELECT 1 UNION SELECT 2);\n",
+  "out": "        name        | price \n--------------------+-------\n Digital scale      | 22.00\n Brazil Santos 1 kg | 24.90\n French press 1 l   | 29.00\n Moka pot 6 cups    | 34.50\n Hand grinder       | 49.90\n Gooseneck kettle   | 59.00\n(6 rows)\n\n     name      \n---------------\n Julia Weber\n Karim Benali\n Lena Fischer\n Marco Bianchi\n Nora Quist\n(5 rows)\n\n         name         \n----------------------\n Brazil Santos 1 kg\n Ceramic mug\n Colombia Huila 250 g\n(3 rows)\n\npsql:t.sql:4: ERROR:  more than one row returned by a subquery used as an expression\n",
+  "code": 0
+ },
+ {
+  "name": "cte",
+  "sql": "WITH big AS (SELECT * FROM order_totals WHERE total > 200) SELECT count(*), max(total) FROM big;\nWITH RECURSIVE t(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM t WHERE n < 5) SELECT n, n * n AS square FROM t;\n",
+  "out": " count |  max   \n-------+--------\n     6 | 226.80\n(1 row)\n\n n | square \n---+--------\n 1 |      1\n 2 |      4\n 3 |      9\n 4 |     16\n 5 |     25\n(5 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "window functions",
+  "sql": "SELECT name, category, price, rank() OVER (PARTITION BY category ORDER BY price DESC) FROM products WHERE category <> 'coffee' ORDER BY 2, 4;\nSELECT id, price, sum(price) OVER (ORDER BY id) AS running, lag(price) OVER (ORDER BY id) AS before FROM products LIMIT 4;\n",
+  "out": "        name        |  category   | price | rank \n--------------------+-------------+-------+------\n Travel mug         | accessories | 19.90 |    1\n Ceramic mug        | accessories | 12.00 |    2\n Paper filters x100 | accessories |  4.50 |    3\n Gooseneck kettle   | equipment   | 59.00 |    1\n Hand grinder       | equipment   | 49.90 |    2\n Moka pot 6 cups    | equipment   | 34.50 |    3\n French press 1 l   | equipment   | 29.00 |    4\n Digital scale      | equipment   | 22.00 |    5\n Sencha green tea   | tea         |  8.40 |    1\n Earl Grey tea      | tea         |  6.80 |    2\n Rooibos tea        | tea         |  5.90 |    3\n(11 rows)\n\n id | price | running | before \n----+-------+---------+--------\n  1 |  9.50 |    9.50 |       \n  2 | 11.00 |   20.50 |   9.50\n  3 | 24.90 |   45.40 |  11.00\n  4 | 12.50 |   57.90 |  24.90\n(4 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "transaction commit rollback",
+  "sql": "BEGIN;\nUPDATE products SET stock = 0;\nSELECT sum(stock) FROM products;\nROLLBACK;\nSELECT sum(stock) FROM products;\nBEGIN; DELETE FROM order_items WHERE order_id = 1; COMMIT;\nSELECT count(*) FROM order_items WHERE order_id = 1;\n",
+  "out": "BEGIN\nUPDATE 16\n sum \n-----\n   0\n(1 row)\n\nROLLBACK\n sum \n-----\n 898\n(1 row)\n\nBEGIN\nDELETE 2\nCOMMIT\n count \n-------\n     0\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "aborted transaction",
+  "sql": "BEGIN;\nSELECT 1/0;\nSELECT 1;\nCOMMIT;\nSELECT 1;\n",
+  "out": "BEGIN\npsql:t.sql:2: ERROR:  division by zero\npsql:t.sql:3: ERROR:  current transaction is aborted, commands ignored until end of transaction block\nROLLBACK\n ?column? \n----------\n        1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "savepoints",
+  "sql": "BEGIN;\nSAVEPOINT a;\nSELECT nope;\nROLLBACK TO a;\nRELEASE a;\nSELECT 1 AS fine;\nEND;\n",
+  "out": "BEGIN\nSAVEPOINT\npsql:t.sql:3: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\nROLLBACK\nRELEASE\n fine \n------\n    1\n(1 row)\n\nCOMMIT\n",
+  "code": 0
+ },
+ {
+  "name": "transaction warnings",
+  "sql": "COMMIT;\nROLLBACK;\nBEGIN;\nBEGIN;\nCOMMIT;\n",
+  "out": "psql:t.sql:1: WARNING:  there is no transaction in progress\nCOMMIT\npsql:t.sql:2: WARNING:  there is no transaction in progress\nROLLBACK\nBEGIN\npsql:t.sql:4: WARNING:  there is already a transaction in progress\nBEGIN\nCOMMIT\n",
+  "code": 0
+ },
+ {
+  "name": "create table and describe",
+  "sql": "CREATE TABLE suppliers (id serial PRIMARY KEY, name varchar(80) NOT NULL UNIQUE, rating numeric(3,1) DEFAULT 5.0 CHECK (rating >= 0), since timestamptz DEFAULT now(), parent int REFERENCES suppliers(id) ON DELETE SET NULL);\n\\d suppliers\n\\d+ suppliers\n\\ds\n",
+  "out": "CREATE TABLE\n                                     Table \"public.suppliers\"\n Column |           Type           | Collation | Nullable |                Default                \n--------+--------------------------+-----------+----------+---------------------------------------\n id     | integer                  |           | not null | nextval('suppliers_id_seq'::regclass)\n name   | character varying(80)    |           | not null | \n rating | numeric(3,1)             |           |          | 5.0\n since  | timestamp with time zone |           |          | now()\n parent | integer                  |           |          | \nIndexes:\n    \"suppliers_pkey\" PRIMARY KEY, btree (id)\n    \"suppliers_name_key\" UNIQUE CONSTRAINT, btree (name)\nCheck constraints:\n    \"suppliers_rating_check\" CHECK (rating >= 0::numeric)\nForeign-key constraints:\n    \"suppliers_parent_fkey\" FOREIGN KEY (parent) REFERENCES suppliers(id) ON DELETE SET NULL\nReferenced by:\n    TABLE \"suppliers\" CONSTRAINT \"suppliers_parent_fkey\" FOREIGN KEY (parent) REFERENCES suppliers(id) ON DELETE SET NULL\n\n                                                                Table \"public.suppliers\"\n Column |           Type           | Collation | Nullable |                Default                | Storage  | Compression | Stats target | Description \n--------+--------------------------+-----------+----------+---------------------------------------+----------+-------------+--------------+-------------\n id     | integer                  |           | not null | nextval('suppliers_id_seq'::regclass) | plain    |             |              | \n name   | character varying(80)    |           | not null |                                       | extended |             |              | \n rating | numeric(3,1)             |           |          | 5.0                                   | main     |             |              | \n since  | timestamp with time zone |           |          | now()                                 | plain    |             |              | \n parent | integer                  |           |          |                                       | plain    |             |              | \nIndexes:\n    \"suppliers_pkey\" PRIMARY KEY, btree (id)\n    \"suppliers_name_key\" UNIQUE CONSTRAINT, btree (name)\nCheck constraints:\n    \"suppliers_rating_check\" CHECK (rating >= 0::numeric)\nForeign-key constraints:\n    \"suppliers_parent_fkey\" FOREIGN KEY (parent) REFERENCES suppliers(id) ON DELETE SET NULL\nReferenced by:\n    TABLE \"suppliers\" CONSTRAINT \"suppliers_parent_fkey\" FOREIGN KEY (parent) REFERENCES suppliers(id) ON DELETE SET NULL\nAccess method: heap\n\n                List of relations\n Schema |       Name       |   Type   |  Owner   \n--------+------------------+----------+----------\n public | customers_id_seq | sequence | postgres\n public | orders_id_seq    | sequence | postgres\n public | products_id_seq  | sequence | postgres\n public | suppliers_id_seq | sequence | postgres\n(4 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "if not exists notices",
+  "sql": "CREATE TABLE IF NOT EXISTS products (id int);\nDROP TABLE IF EXISTS nothing;\nDROP TABLE nothing;\nCREATE TABLE products (id int);\n",
+  "out": "psql:t.sql:1: NOTICE:  relation \"products\" already exists, skipping\nCREATE TABLE\npsql:t.sql:2: NOTICE:  table \"nothing\" does not exist, skipping\nDROP TABLE\npsql:t.sql:3: ERROR:  table \"nothing\" does not exist\npsql:t.sql:4: ERROR:  relation \"products\" already exists\n",
+  "code": 0
+ },
+ {
+  "name": "drop with dependencies",
+  "sql": "DROP TABLE orders;\nDROP TABLE orders CASCADE;\n\\d order_items\n",
+  "out": "psql:t.sql:1: ERROR:  cannot drop table orders because other objects depend on it\nDETAIL:  constraint order_items_order_id_fkey on table order_items depends on table orders\nview order_totals depends on table orders\nHINT:  Use DROP ... CASCADE to drop the dependent objects too.\npsql:t.sql:2: NOTICE:  drop cascades to 2 other objects\nDETAIL:  drop cascades to constraint order_items_order_id_fkey on table order_items\ndrop cascades to view order_totals\nDROP TABLE\n                 Table \"public.order_items\"\n   Column   |     Type     | Collation | Nullable | Default \n------------+--------------+-----------+----------+---------\n order_id   | integer      |           | not null | \n product_id | integer      |           | not null | \n quantity   | integer      |           | not null | \n unit_price | numeric(8,2) |           | not null | \nIndexes:\n    \"order_items_pkey\" PRIMARY KEY, btree (order_id, product_id)\nCheck constraints:\n    \"order_items_quantity_check\" CHECK (quantity > 0)\nForeign-key constraints:\n    \"order_items_product_id_fkey\" FOREIGN KEY (product_id) REFERENCES products(id)\n\n",
+  "code": 0
+ },
+ {
+  "name": "alter table",
+  "sql": "ALTER TABLE products ADD COLUMN sku text;\nALTER TABLE products ALTER COLUMN sku SET DEFAULT 'none';\nALTER TABLE products RENAME COLUMN stock TO units;\nALTER TABLE products DROP CONSTRAINT products_price_check;\nALTER TABLE products ADD CONSTRAINT cheap CHECK (price < 50);\nALTER TABLE products ADD CONSTRAINT dear CHECK (price < 1000) NOT VALID;\n\\d products\n",
+  "out": "ALTER TABLE\nALTER TABLE\nALTER TABLE\nALTER TABLE\npsql:t.sql:5: ERROR:  check constraint \"cheap\" of relation \"products\" is violated by some row\nALTER TABLE\n                              Table \"public.products\"\n  Column  |     Type     | Collation | Nullable |             Default              \n----------+--------------+-----------+----------+----------------------------------\n id       | integer      |           | not null | generated by default as identity\n name     | text         |           | not null | \n category | text         |           | not null | \n price    | numeric(8,2) |           | not null | \n units    | integer      |           | not null | 0\n details  | jsonb        |           |          | \n sku      | text         |           |          | 'none'::text\nIndexes:\n    \"products_pkey\" PRIMARY KEY, btree (id)\nCheck constraints:\n    \"dear\" CHECK (price < 1000::numeric) NOT VALID\n    \"products_stock_check\" CHECK (units >= 0)\nReferenced by:\n    TABLE \"order_items\" CONSTRAINT \"order_items_product_id_fkey\" FOREIGN KEY (product_id) REFERENCES products(id)\n\n",
+  "code": 0
+ },
+ {
+  "name": "views",
+  "sql": "CREATE VIEW cheap AS SELECT id, name, price FROM products WHERE price < 10;\nSELECT * FROM cheap ORDER BY id;\n\\dv\n\\d+ cheap\n\\sv cheap\nDROP VIEW cheap;\nCREATE MATERIALIZED VIEW per_city AS SELECT city, count(*) FROM customers GROUP BY city;\nREFRESH MATERIALIZED VIEW per_city;\n\\d per_city\n\\dm\n",
+  "out": "CREATE VIEW\n id |         name         | price \n----+----------------------+-------\n  1 | Colombia Huila 250 g |  9.50\n  6 | Earl Grey tea        |  6.80\n  7 | Sencha green tea     |  8.40\n  8 | Rooibos tea          |  5.90\n 14 | Paper filters x100   |  4.50\n(5 rows)\n\n            List of relations\n Schema |     Name     | Type |  Owner   \n--------+--------------+------+----------\n public | cheap        | view | postgres\n public | order_totals | view | postgres\n(2 rows)\n\n                               View \"public.cheap\"\n Column |     Type     | Collation | Nullable | Default | Storage  | Description \n--------+--------------+-----------+----------+---------+----------+-------------\n id     | integer      |           |          |         | plain    | \n name   | text         |           |          |         | extended | \n price  | numeric(8,2) |           |          |         | main     | \nView definition:\n SELECT id,\n    name,\n    price\n   FROM products\n  WHERE price < 10::numeric;\n\nCREATE OR REPLACE VIEW public.cheap AS\n SELECT id,\n    name,\n    price\n   FROM products\n  WHERE price < 10::numeric\nDROP VIEW\nSELECT 8\nREFRESH MATERIALIZED VIEW\n       Materialized view \"public.per_city\"\n Column |  Type  | Collation | Nullable | Default \n--------+--------+-----------+----------+---------\n city   | text   |           |          | \n count  | bigint |           |          | \n\n                List of relations\n Schema |   Name   |       Type        |  Owner   \n--------+----------+-------------------+----------\n public | per_city | materialized view | postgres\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "indexes",
+  "sql": "CREATE INDEX ON customers (city);\nCREATE UNIQUE INDEX lower_mail ON customers (lower(email));\nCREATE INDEX paid ON orders (placed_at) WHERE status = 'paid';\n\\di\n\\d customers\n\\d paid\n\\d lower_mail\n",
+  "out": "CREATE INDEX\nCREATE INDEX\nCREATE INDEX\n                        List of relations\n Schema |          Name          | Type  |  Owner   |    Table    \n--------+------------------------+-------+----------+-------------\n public | customers_city_idx     | index | postgres | customers\n public | customers_email_key    | index | postgres | customers\n public | customers_pkey         | index | postgres | customers\n public | lower_mail             | index | postgres | customers\n public | order_items_pkey       | index | postgres | order_items\n public | orders_customer_id_idx | index | postgres | orders\n public | orders_pkey            | index | postgres | orders\n public | paid                   | index | postgres | orders\n public | products_pkey          | index | postgres | products\n(9 rows)\n\n                          Table \"public.customers\"\n Column |  Type   | Collation | Nullable |             Default              \n--------+---------+-----------+----------+----------------------------------\n id     | integer |           | not null | generated by default as identity\n name   | text    |           | not null | \n email  | text    |           | not null | \n city   | text    |           |          | \n joined | date    |           | not null | CURRENT_DATE\nIndexes:\n    \"customers_pkey\" PRIMARY KEY, btree (id)\n    \"customers_city_idx\" btree (city)\n    \"customers_email_key\" UNIQUE CONSTRAINT, btree (email)\n    \"lower_mail\" UNIQUE, btree (lower(email))\nReferenced by:\n    TABLE \"orders\" CONSTRAINT \"orders_customer_id_fkey\" FOREIGN KEY (customer_id) REFERENCES customers(id)\n\n                     Index \"public.paid\"\n  Column   |            Type             | Key? | Definition \n-----------+-----------------------------+------+------------\n placed_at | timestamp without time zone | yes  | placed_at\nbtree, for table \"public.orders\", predicate (status = 'paid'::text)\n\n      Index \"public.lower_mail\"\n Column | Type | Key? |  Definition  \n--------+------+------+--------------\n lower  | text | yes  | lower(email)\nunique, btree, for table \"public.customers\"\n\n",
+  "code": 0
+ },
+ {
+  "name": "explain",
+  "sql": "EXPLAIN (COSTS OFF) SELECT * FROM orders WHERE customer_id = 3;\nEXPLAIN (COSTS OFF) SELECT * FROM orders WHERE id = 3;\nEXPLAIN (COSTS OFF) SELECT c.name, count(*) FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.name;\n",
+  "out": "         QUERY PLAN          \n-----------------------------\n Seq Scan on orders\n   Filter: (customer_id = 3)\n(2 rows)\n\n     QUERY PLAN     \n--------------------\n Seq Scan on orders\n   Filter: (id = 3)\n(2 rows)\n\n                QUERY PLAN                 \n-------------------------------------------\n HashAggregate\n   Group Key: c.name\n   ->  Hash Join\n         Hash Cond: (o.customer_id = c.id)\n         ->  Seq Scan on orders o\n         ->  Hash\n               ->  Seq Scan on customers c\n(7 rows)\n\n",
+  "code": 0,
+  "here": "         QUERY PLAN          \n-----------------------------\n Seq Scan on orders\n   Filter: (customer_id = 3)\n(2 rows)\n\n     QUERY PLAN     \n--------------------\n Seq Scan on orders\n   Filter: (id = 3)\n(2 rows)\n\n                QUERY PLAN                 \n-------------------------------------------\n Finalize HashAggregate\n   Group Key: c.name\n   ->  Hash Join\n         Hash Cond: (o.customer_id = c.id)\n         ->  Partial HashAggregate\n               Group Key: o.customer_id\n               ->  Seq Scan on orders o\n         ->  Hash\n               ->  Seq Scan on customers c\n(9 rows)\n\n",
+  "why": "PostgreSQL 19 may choose a partial aggregate before the join."
+ },
+ {
+  "name": "json",
+  "sql": "SELECT details->>'origin' AS origin, details->'tags'->>0 AS tag FROM products WHERE category = 'coffee' ORDER BY id;\nSELECT name FROM products WHERE details @> '{\"roast\": \"medium\"}' ORDER BY 1;\nSELECT jsonb_pretty(details) FROM products WHERE id = 1;\nSELECT jsonb_build_object('a', 1, 'b', ARRAY[1,2]), row_to_json(p) FROM (SELECT 1 AS x, 'y' AS z) p;\nSELECT '{bad}'::jsonb;\n",
+  "out": "  origin  |    tag     \n----------+------------\n Colombia | organic\n Ethiopia | organic\n Brazil   | \n Kenya    | fair trade\n Peru     | organic\n(5 rows)\n\n         name         \n----------------------\n Colombia Huila 250 g\n Decaf Peru 250 g\n Kenya AA 250 g\n(3 rows)\n\n       jsonb_pretty        \n---------------------------\n {                        +\n     \"tags\": [            +\n         \"organic\",       +\n         \"fair trade\"     +\n     ],                   +\n     \"roast\": \"medium\",   +\n     \"origin\": \"Colombia\",+\n     \"weight_g\": 250      +\n }\n(1 row)\n\n  jsonb_build_object   |   row_to_json   \n-----------------------+-----------------\n {\"a\": 1, \"b\": [1, 2]} | {\"x\":1,\"z\":\"y\"}\n(1 row)\n\npsql:t.sql:5: ERROR:  invalid input syntax for type json\nLINE 1: SELECT '{bad}'::jsonb;\n               ^\nDETAIL:  Token \"bad\" is invalid.\nCONTEXT:  JSON data, line 1: {bad...\n",
+  "code": 0
+ },
+ {
+  "name": "arrays and ranges",
+  "sql": "SELECT ARRAY[1,2,3], ARRAY['a b','c,d',NULL], '{}'::int[], int4range(1,5), unnest(ARRAY[7,8]);\nSELECT array_agg(name ORDER BY name) FROM products WHERE category = 'tea';\n",
+  "out": "  array  |       array        | int4 | int4range | unnest \n---------+--------------------+------+-----------+--------\n {1,2,3} | {\"a b\",\"c,d\",NULL} | {}   | [1,5)     |      7\n {1,2,3} | {\"a b\",\"c,d\",NULL} | {}   | [1,5)     |      8\n(2 rows)\n\n                     array_agg                      \n----------------------------------------------------\n {\"Earl Grey tea\",\"Rooibos tea\",\"Sencha green tea\"}\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "types on the right",
+  "sql": "SELECT 1::smallint, 2::bigint, 3::real, 4.5::float8, 5::oid, '6'::money, '7'::text, '0/8'::pg_lsn, '9'::xid, true, '10.0.0.1'::inet;\n",
+  "out": " int2 | int8 | float4 | float8 | oid | money | text | pg_lsn | xid | ?column? |   inet   \n------+------+--------+--------+-----+-------+------+--------+-----+----------+----------\n    1 |    2 |      3 |    4.5 |   5 | $6.00 | 7    | 0/8    |   9 | t        | 10.0.0.1\n(1 row)\n\n",
+  "code": 0,
+  "here": " int2 | int8 | float4 | float8 | oid | money | text |   pg_lsn   | xid | ?column? |   inet   \n------+------+--------+--------+-----+-------+------+------------+-----+----------+----------\n    1 |    2 |      3 |    4.5 |   5 | $6.00 | 7    | 0/00000008 |   9 | t        | 10.0.0.1\n(1 row)\n\n",
+  "why": "PostgreSQL 19 writes a log position with all its digits."
+ },
+ {
+  "name": "dates",
+  "sql": "SELECT DATE '2025-01-31' + INTERVAL '1 month' AS next, extract(dow FROM DATE '2025-01-31') AS dow, to_char(TIMESTAMP '2025-03-04 05:06:07', 'YYYY/MM/DD HH24:MI') AS shown, date_trunc('month', TIMESTAMP '2025-03-04 05:06:07');\nSELECT age(DATE '2025-03-01', DATE '2024-01-15'), TIMESTAMPTZ '2025-03-04 05:06:07+02', TIME '10:20', INTERVAL '90 minutes';\nSET TIME ZONE 'Europe/Madrid'; SELECT TIMESTAMPTZ '2025-07-01 12:00+00'; SHOW timezone;\n",
+  "out": "        next         | dow |      shown       |     date_trunc      \n---------------------+-----+------------------+---------------------\n 2025-02-28 00:00:00 |   5 | 2025/03/04 05:06 | 2025-03-01 00:00:00\n(1 row)\n\n         age          |      timestamptz       |   time   | interval \n----------------------+------------------------+----------+----------\n 1 year 1 mon 17 days | 2025-03-04 03:06:07+00 | 10:20:00 | 01:30:00\n(1 row)\n\nSET\n      timestamptz       \n------------------------\n 2025-07-01 14:00:00+02\n(1 row)\n\n   TimeZone    \n---------------\n Europe/Madrid\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "line breaks in values",
+  "sql": "SELECT E'one\\ntwo\\nthree' AS lines, 1 AS n, E'a\\nb' AS more;\nSELECT 1 AS \"two\nlines\", 'x' AS y;\n",
+  "out": " lines | n | more \n-------+---+------\n one  +| 1 | a   +\n two  +|   | b\n three |   | \n(1 row)\n\n  two +| y \n lines |   \n-------+---\n     1 | x\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "wide characters",
+  "sql": "SELECT '日本語' AS jp, 'ñandú' AS es, '😀 ok' AS emoji, 'abc' AS plain UNION ALL SELECT 'a', 'b', 'c', '한국어';\n",
+  "out": "   jp   |  es   | emoji | plain  \n--------+-------+-------+--------\n 日本語 | ñandú | 😀 ok | abc\n a      | b     | c     | 한국어\n(2 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "control characters",
+  "sql": "SELECT E'tab\\there' AS t, E'cr\\rx' AS c, E'\\x01' AS one, E'bell\\x07' AS b;\n",
+  "out": "      t       |   c   | one  |    b     \n--------------+-------+------+----------\n tab     here | cr\\rx | \\x01 | bell\\x07\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "bytea and long text",
+  "sql": "SELECT '\\xdeadbeef'::bytea, repeat('x', 100) AS long;\n",
+  "out": "   bytea    |                                                 long                                                 \n------------+------------------------------------------------------------------------------------------------------\n \\xdeadbeef | xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "set operations and values",
+  "sql": "VALUES (1, 'a'), (2, 'b');\nSELECT 1 UNION ALL SELECT 1 ORDER BY 1;\nSELECT 1 INTERSECT SELECT 2;\nTABLE products LIMIT 2;\n",
+  "out": " column1 | column2 \n---------+---------\n       1 | a\n       2 | b\n(2 rows)\n\n ?column? \n----------\n        1\n        1\n(2 rows)\n\n ?column? \n----------\n(0 rows)\n\n id |         name          | category | price | stock |                                            details                                            \n----+-----------------------+----------+-------+-------+-----------------------------------------------------------------------------------------------\n  1 | Colombia Huila 250 g  | coffee   |  9.50 |   120 | {\"tags\": [\"organic\", \"fair trade\"], \"roast\": \"medium\", \"origin\": \"Colombia\", \"weight_g\": 250}\n  2 | Ethiopia Sidamo 250 g | coffee   | 11.00 |    80 | {\"tags\": [\"organic\"], \"roast\": \"light\", \"origin\": \"Ethiopia\", \"weight_g\": 250}\n(2 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "case",
+  "sql": "SELECT name, CASE WHEN stock = 0 THEN 'out' WHEN stock < 20 THEN 'low' ELSE 'ok' END AS level FROM products ORDER BY id LIMIT 12;\n",
+  "out": "         name          | level \n-----------------------+-------\n Colombia Huila 250 g  | ok\n Ethiopia Sidamo 250 g | ok\n Brazil Santos 1 kg    | ok\n Kenya AA 250 g        | ok\n Decaf Peru 250 g      | ok\n Earl Grey tea         | ok\n Sencha green tea      | ok\n Rooibos tea           | ok\n French press 1 l      | ok\n Moka pot 6 cups       | low\n Hand grinder          | low\n Digital scale         | ok\n(12 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "functions",
+  "sql": "CREATE FUNCTION add_tax(p numeric, rate numeric DEFAULT 0.21) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$ SELECT round(p * (1 + rate), 2) $$;\nSELECT add_tax(100), add_tax(10, 0.1);\n\\df\n\\df+ add_tax\n\\sf add_tax\n\\sf+ add_tax\nDROP FUNCTION add_tax;\nSELECT add_tax(1);\n",
+  "out": "CREATE FUNCTION\n add_tax | add_tax \n---------+---------\n  121.00 |   11.00\n(1 row)\n\n                                 List of functions\n Schema |  Name   | Result data type |         Argument data types          | Type \n--------+---------+------------------+--------------------------------------+------\n public | add_tax | numeric          | p numeric, rate numeric DEFAULT 0.21 | func\n(1 row)\n\n                                                                                      List of functions\n Schema |  Name   | Result data type |         Argument data types          | Type | Volatility | Parallel |  Owner   | Security | Access privileges | Language | Internal name | Description \n--------+---------+------------------+--------------------------------------+------+------------+----------+----------+----------+-------------------+----------+---------------+-------------\n public | add_tax | numeric          | p numeric, rate numeric DEFAULT 0.21 | func | immutable  | unsafe   | postgres | invoker  |                   | sql      |               | \n(1 row)\n\nCREATE OR REPLACE FUNCTION public.add_tax(p numeric, rate numeric DEFAULT 0.21)\n RETURNS numeric\n LANGUAGE sql\n IMMUTABLE\nAS $function$ SELECT round(p * (1 + rate), 2) $function$\n        CREATE OR REPLACE FUNCTION public.add_tax(p numeric, rate numeric DEFAULT 0.21)\n         RETURNS numeric\n         LANGUAGE sql\n         IMMUTABLE\n1       AS $function$ SELECT round(p * (1 + rate), 2) $function$\nDROP FUNCTION\npsql:t.sql:8: ERROR:  function add_tax(integer) does not exist\nLINE 1: SELECT add_tax(1);\n               ^\nHINT:  No function matches the given name and argument types. You might need to add explicit type casts.\n",
+  "code": 0,
+  "here": "CREATE FUNCTION\n add_tax | add_tax \n---------+---------\n  121.00 |   11.00\n(1 row)\n\n                                 List of functions\n Schema |  Name   | Result data type |         Argument data types          | Type \n--------+---------+------------------+--------------------------------------+------\n public | add_tax | numeric          | p numeric, rate numeric DEFAULT 0.21 | func\n(1 row)\n\n                                                                                      List of functions\n Schema |  Name   | Result data type |         Argument data types          | Type | Volatility | Parallel |  Owner   | Security | Access privileges | Language | Internal name | Description \n--------+---------+------------------+--------------------------------------+------+------------+----------+----------+----------+-------------------+----------+---------------+-------------\n public | add_tax | numeric          | p numeric, rate numeric DEFAULT 0.21 | func | immutable  | unsafe   | postgres | invoker  |                   | sql      |               | \n(1 row)\n\nCREATE OR REPLACE FUNCTION public.add_tax(p numeric, rate numeric DEFAULT 0.21)\n RETURNS numeric\n LANGUAGE sql\n IMMUTABLE\nAS $function$ SELECT round(p * (1 + rate), 2) $function$\n        CREATE OR REPLACE FUNCTION public.add_tax(p numeric, rate numeric DEFAULT 0.21)\n         RETURNS numeric\n         LANGUAGE sql\n         IMMUTABLE\n1       AS $function$ SELECT round(p * (1 + rate), 2) $function$\nDROP FUNCTION\npsql:t.sql:8: ERROR:  function add_tax(integer) does not exist\nLINE 1: SELECT add_tax(1);\n               ^\nDETAIL:  There is no function of that name.\n",
+  "why": "PostgreSQL 19 says in DETAIL that there is no function of that name, and has no HINT."
+ },
+ {
+  "name": "plpgsql",
+  "sql": "CREATE FUNCTION hello(who text) RETURNS text LANGUAGE plpgsql AS $$\nBEGIN\n  IF who IS NULL THEN\n    RAISE EXCEPTION 'nobody there' USING HINT = 'Say a name.', DETAIL = 'who is null';\n  END IF;\n  RAISE NOTICE 'greeting %', who;\n  RAISE WARNING 'careful';\n  RETURN 'hello ' || who;\nEND $$;\nSELECT hello('Ana');\nSELECT hello(NULL);\nDO $$ BEGIN PERFORM 1/0; END $$;\nDO $$ BEGIN RAISE INFO 'x'; END $$;\n",
+  "out": "CREATE FUNCTION\npsql:t.sql:10: NOTICE:  greeting Ana\npsql:t.sql:10: WARNING:  careful\n   hello   \n-----------\n hello Ana\n(1 row)\n\npsql:t.sql:11: ERROR:  nobody there\nDETAIL:  who is null\nHINT:  Say a name.\nCONTEXT:  PL/pgSQL function hello(text) line 4 at RAISE\npsql:t.sql:12: ERROR:  division by zero\nCONTEXT:  SQL statement \"SELECT 1/0\"\nPL/pgSQL function inline_code_block line 1 at PERFORM\npsql:t.sql:13: INFO:  x\nDO\n",
+  "code": 0
+ },
+ {
+  "name": "triggers",
+  "sql": "CREATE TABLE log (at text);\nCREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO log VALUES (TG_OP || ' ' || NEW.id); RETURN NEW; END $$;\nCREATE TRIGGER t1 AFTER INSERT OR UPDATE ON products FOR EACH ROW EXECUTE FUNCTION note();\nUPDATE products SET stock = 1 WHERE id < 3;\nSELECT * FROM log;\n\\d products\nALTER TABLE products DISABLE TRIGGER t1;\n\\d products\n",
+  "out": "CREATE TABLE\nCREATE FUNCTION\nCREATE TRIGGER\nUPDATE 2\n    at    \n----------\n UPDATE 1\n UPDATE 2\n(2 rows)\n\n                              Table \"public.products\"\n  Column  |     Type     | Collation | Nullable |             Default              \n----------+--------------+-----------+----------+----------------------------------\n id       | integer      |           | not null | generated by default as identity\n name     | text         |           | not null | \n category | text         |           | not null | \n price    | numeric(8,2) |           | not null | \n stock    | integer      |           | not null | 0\n details  | jsonb        |           |          | \nIndexes:\n    \"products_pkey\" PRIMARY KEY, btree (id)\nCheck constraints:\n    \"products_price_check\" CHECK (price > 0::numeric)\n    \"products_stock_check\" CHECK (stock >= 0)\nReferenced by:\n    TABLE \"order_items\" CONSTRAINT \"order_items_product_id_fkey\" FOREIGN KEY (product_id) REFERENCES products(id)\nTriggers:\n    t1 AFTER INSERT OR UPDATE ON products FOR EACH ROW EXECUTE FUNCTION note()\n\nALTER TABLE\n                              Table \"public.products\"\n  Column  |     Type     | Collation | Nullable |             Default              \n----------+--------------+-----------+----------+----------------------------------\n id       | integer      |           | not null | generated by default as identity\n name     | text         |           | not null | \n category | text         |           | not null | \n price    | numeric(8,2) |           | not null | \n stock    | integer      |           | not null | 0\n details  | jsonb        |           |          | \nIndexes:\n    \"products_pkey\" PRIMARY KEY, btree (id)\nCheck constraints:\n    \"products_price_check\" CHECK (price > 0::numeric)\n    \"products_stock_check\" CHECK (stock >= 0)\nReferenced by:\n    TABLE \"order_items\" CONSTRAINT \"order_items_product_id_fkey\" FOREIGN KEY (product_id) REFERENCES products(id)\nDisabled user triggers:\n    t1 AFTER INSERT OR UPDATE ON products FOR EACH ROW EXECUTE FUNCTION note()\n\n",
+  "code": 0
+ },
+ {
+  "name": "procedures",
+  "sql": "CREATE PROCEDURE p(a int, INOUT b int) LANGUAGE plpgsql AS $$ BEGIN b := a * 2; END $$;\nCALL p(4, NULL);\n\\df p\n\\dfp\n\\dfn\n",
+  "out": "CREATE PROCEDURE\n b \n---\n 8\n(1 row)\n\n                            List of functions\n Schema | Name | Result data type |      Argument data types      | Type \n--------+------+------------------+-------------------------------+------\n public | p    |                  | IN a integer, INOUT b integer | proc\n(1 row)\n\n                            List of functions\n Schema | Name | Result data type |      Argument data types      | Type \n--------+------+------------------+-------------------------------+------\n public | p    |                  | IN a integer, INOUT b integer | proc\n(1 row)\n\n                       List of functions\n Schema | Name | Result data type | Argument data types | Type \n--------+------+------------------+---------------------+------\n(0 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "sequences",
+  "sql": "CREATE SEQUENCE s START 10 INCREMENT 5;\nSELECT nextval('s'), nextval('s'), currval('s');\n\\d s\n\\ds+ s\nSELECT * FROM s;\n",
+  "out": "CREATE SEQUENCE\n nextval | nextval | currval \n---------+---------+---------\n      10 |      15 |      15\n(1 row)\n\n                             Sequence \"public.s\"\n  Type  | Start | Minimum |       Maximum       | Increment | Cycles? | Cache \n--------+-------+---------+---------------------+-----------+---------+-------\n bigint |    10 |       1 | 9223372036854775807 |         5 | no      |     1\n\n                              List of relations\n Schema | Name |   Type   |  Owner   | Persistence |    Size    | Description \n--------+------+----------+----------+-------------+------------+-------------\n public | s    | sequence | postgres | permanent   | 8192 bytes | \n(1 row)\n\n last_value | log_cnt | is_called \n------------+---------+-----------\n         15 |      31 | t\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "partitions and inheritance",
+  "sql": "CREATE TABLE m (d date, v int) PARTITION BY RANGE (d);\nCREATE TABLE m1 PARTITION OF m FOR VALUES FROM ('2025-01-01') TO ('2025-02-01');\nCREATE TABLE m2 PARTITION OF m DEFAULT;\n\\d m\n\\d+ m\n\\d m1\n\\d+ m1\nCREATE TABLE base (a int); CREATE TABLE child (b int) INHERITS (base);\n\\d base\n\\d+ base\n\\d child\n",
+  "out": "CREATE TABLE\nCREATE TABLE\nCREATE TABLE\n           Partitioned table \"public.m\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n d      | date    |           |          | \n v      | integer |           |          | \nPartition key: RANGE (d)\nNumber of partitions: 2 (Use \\d+ to list them.)\n\n                                      Partitioned table \"public.m\"\n Column |  Type   | Collation | Nullable | Default | Storage | Compression | Stats target | Description \n--------+---------+-----------+----------+---------+---------+-------------+--------------+-------------\n d      | date    |           |          |         | plain   |             |              | \n v      | integer |           |          |         | plain   |             |              | \nPartition key: RANGE (d)\nPartitions: m1 FOR VALUES FROM ('2025-01-01') TO ('2025-02-01'),\n            m2 DEFAULT\n\n                 Table \"public.m1\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n d      | date    |           |          | \n v      | integer |           |          | \nPartition of: m FOR VALUES FROM ('2025-01-01') TO ('2025-02-01')\n\n                                           Table \"public.m1\"\n Column |  Type   | Collation | Nullable | Default | Storage | Compression | Stats target | Description \n--------+---------+-----------+----------+---------+---------+-------------+--------------+-------------\n d      | date    |           |          |         | plain   |             |              | \n v      | integer |           |          |         | plain   |             |              | \nPartition of: m FOR VALUES FROM ('2025-01-01') TO ('2025-02-01')\nPartition constraint: ((d IS NOT NULL) AND (d >= '2025-01-01'::date) AND (d < '2025-02-01'::date))\nAccess method: heap\n\nCREATE TABLE\nCREATE TABLE\n                Table \"public.base\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n a      | integer |           |          | \nNumber of child tables: 1 (Use \\d+ to list them.)\n\n                                          Table \"public.base\"\n Column |  Type   | Collation | Nullable | Default | Storage | Compression | Stats target | Description \n--------+---------+-----------+----------+---------+---------+-------------+--------------+-------------\n a      | integer |           |          |         | plain   |             |              | \nChild tables: child\nAccess method: heap\n\n               Table \"public.child\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n a      | integer |           |          | \n b      | integer |           |          | \nInherits: base\n\n",
+  "code": 0
+ },
+ {
+  "name": "enum and domain",
+  "sql": "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');\nCREATE DOMAIN positive AS int CHECK (VALUE > 0) NOT NULL;\nCREATE TYPE pair AS (a int, b text);\n\\dT\n\\dT+ mood\n\\dD\nSELECT 'ok'::mood < 'happy'::mood, ROW(1, 'x y')::pair;\nSELECT 'bad'::mood;\nSELECT (-1)::positive;\n\\d pair\n",
+  "out": "CREATE TYPE\nCREATE DOMAIN\nCREATE TYPE\n       List of data types\n Schema |   Name   | Description \n--------+----------+-------------\n public | mood     | \n public | pair     | \n public | positive | \n(3 rows)\n\n                                      List of data types\n Schema | Name | Internal name | Size | Elements |  Owner   | Access privileges | Description \n--------+------+---------------+------+----------+----------+-------------------+-------------\n public | mood | mood          | 4    | sad     +| postgres |                   | \n        |      |               |      | ok      +|          |                   | \n        |      |               |      | happy    |          |                   | \n(1 row)\n\n                                 List of domains\n Schema |   Name   |  Type   | Collation | Nullable | Default |       Check       \n--------+----------+---------+-----------+----------+---------+-------------------\n public | positive | integer |           | not null |         | CHECK (VALUE > 0)\n(1 row)\n\n ?column? |    row    \n----------+-----------\n t        | (1,\"x y\")\n(1 row)\n\npsql:t.sql:8: ERROR:  invalid input value for enum mood: \"bad\"\nLINE 1: SELECT 'bad'::mood;\n               ^\npsql:t.sql:9: ERROR:  value for domain positive violates check constraint \"positive_check\"\n           Composite type \"public.pair\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n a      | integer |           |          | \n b      | text    |           |          | \n\n",
+  "code": 0
+ },
+ {
+  "name": "generated columns and storage",
+  "sql": "CREATE TABLE g (w numeric, h numeric, area numeric GENERATED ALWAYS AS (w * h) STORED, id int GENERATED ALWAYS AS IDENTITY);\nINSERT INTO g (w, h) VALUES (2, 3);\nSELECT * FROM g;\nINSERT INTO g (area) VALUES (1);\nINSERT INTO g (id) VALUES (1);\n\\d g\n",
+  "out": "CREATE TABLE\nINSERT 0 1\n w | h | area | id \n---+---+------+----\n 2 | 3 |    6 |  1\n(1 row)\n\npsql:t.sql:4: ERROR:  cannot insert a non-DEFAULT value into column \"area\"\nDETAIL:  Column \"area\" is a generated column.\npsql:t.sql:5: ERROR:  cannot insert a non-DEFAULT value into column \"id\"\nDETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS.\nHINT:  Use OVERRIDING SYSTEM VALUE to override.\n                               Table \"public.g\"\n Column |  Type   | Collation | Nullable |              Default               \n--------+---------+-----------+----------+------------------------------------\n w      | numeric |           |          | \n h      | numeric |           |          | \n area   | numeric |           |          | generated always as (w * h) stored\n id     | integer |           | not null | generated always as identity\n\n",
+  "code": 0
+ },
+ {
+  "name": "comments",
+  "sql": "COMMENT ON TABLE products IS 'What we sell';\nCOMMENT ON COLUMN products.price IS 'In euros';\n\\dt+ products\n\\d+ products\n",
+  "out": "COMMENT\nCOMMENT\n                                     List of relations\n Schema |   Name   | Type  |  Owner   | Persistence | Access method | Size  | Description  \n--------+----------+-------+----------+-------------+---------------+-------+--------------\n public | products | table | postgres | permanent   | heap          | 48 kB | What we sell\n(1 row)\n\n                                                         Table \"public.products\"\n  Column  |     Type     | Collation | Nullable |             Default              | Storage  | Compression | Stats target | Description \n----------+--------------+-----------+----------+----------------------------------+----------+-------------+--------------+-------------\n id       | integer      |           | not null | generated by default as identity | plain    |             |              | \n name     | text         |           | not null |                                  | extended |             |              | \n category | text         |           | not null |                                  | extended |             |              | \n price    | numeric(8,2) |           | not null |                                  | main     |             |              | In euros\n stock    | integer      |           | not null | 0                                | plain    |             |              | \n details  | jsonb        |           |          |                                  | extended |             |              | \nIndexes:\n    \"products_pkey\" PRIMARY KEY, btree (id)\nCheck constraints:\n    \"products_price_check\" CHECK (price > 0::numeric)\n    \"products_stock_check\" CHECK (stock >= 0)\nReferenced by:\n    TABLE \"order_items\" CONSTRAINT \"order_items_product_id_fkey\" FOREIGN KEY (product_id) REFERENCES products(id)\nAccess method: heap\n\n",
+  "code": 0
+ },
+ {
+  "name": "schemas",
+  "sql": "CREATE SCHEMA hr;\nCREATE TABLE hr.people (id int);\n\\dn\n\\dt hr.*\n\\dt\n\\dt *.people\n\\d hr.people\nSET search_path TO hr, public;\n\\dt\nSHOW search_path;\nDROP SCHEMA hr;\nDROP SCHEMA hr CASCADE;\n",
+  "out": "CREATE SCHEMA\nCREATE TABLE\n      List of schemas\n  Name  |       Owner       \n--------+-------------------\n hr     | postgres\n public | pg_database_owner\n(2 rows)\n\n         List of relations\n Schema |  Name  | Type  |  Owner   \n--------+--------+-------+----------\n hr     | people | table | postgres\n(1 row)\n\n            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n public | customers   | table | postgres\n public | order_items | table | postgres\n public | orders      | table | postgres\n public | products    | table | postgres\n(4 rows)\n\n         List of relations\n Schema |  Name  | Type  |  Owner   \n--------+--------+-------+----------\n hr     | people | table | postgres\n(1 row)\n\n                 Table \"hr.people\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n id     | integer |           |          | \n\nSET\n            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n hr     | people      | table | postgres\n public | customers   | table | postgres\n public | order_items | table | postgres\n public | orders      | table | postgres\n public | products    | table | postgres\n(5 rows)\n\n search_path \n-------------\n hr, public\n(1 row)\n\npsql:t.sql:11: ERROR:  cannot drop schema hr because other objects depend on it\nDETAIL:  table people depends on schema hr\nHINT:  Use DROP ... CASCADE to drop the dependent objects too.\npsql:t.sql:12: NOTICE:  drop cascades to table people\nDROP SCHEMA\n",
+  "code": 0
+ },
+ {
+  "name": "temporary and unlogged tables",
+  "sql": "CREATE TEMP TABLE tmp (a int);\nCREATE UNLOGGED TABLE fast (a int);\n\\d tmp\n\\d fast\n\\dt fast\n",
+  "out": "CREATE TABLE\nCREATE TABLE\n               Table \"pg_temp_N.tmp\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n a      | integer |           |          | \n\n           Unlogged table \"public.fast\"\n Column |  Type   | Collation | Nullable | Default \n--------+---------+-----------+----------+---------\n a      | integer |           |          | \n\n        List of relations\n Schema | Name | Type  |  Owner   \n--------+------+-------+----------\n public | fast | table | postgres\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "select into and create table as",
+  "sql": "CREATE TABLE copy1 AS SELECT * FROM products WHERE id < 4;\nSELECT id INTO copy2 FROM products;\nCREATE TABLE copy3 (LIKE products INCLUDING ALL);\n\\d copy3\n",
+  "out": "SELECT 3\nSELECT 16\nCREATE TABLE\n                               Table \"public.copy3\"\n  Column  |     Type     | Collation | Nullable |             Default              \n----------+--------------+-----------+----------+----------------------------------\n id       | integer      |           | not null | generated by default as identity\n name     | text         |           | not null | \n category | text         |           | not null | \n price    | numeric(8,2) |           | not null | \n stock    | integer      |           | not null | 0\n details  | jsonb        |           |          | \nIndexes:\n    \"copy3_pkey\" PRIMARY KEY, btree (id)\nCheck constraints:\n    \"products_price_check\" CHECK (price > 0::numeric)\n    \"products_stock_check\" CHECK (stock >= 0)\n\n",
+  "code": 0
+ },
+ {
+  "name": "prepared statements",
+  "sql": "PREPARE q(int) AS SELECT name FROM products WHERE id = $1;\nEXECUTE q(3);\nEXECUTE q('x');\nDEALLOCATE q;\nEXECUTE q(3);\n",
+  "out": "PREPARE\n        name        \n--------------------\n Brazil Santos 1 kg\n(1 row)\n\npsql:t.sql:3: ERROR:  invalid input syntax for type integer: \"x\"\nLINE 1: EXECUTE q('x');\n                  ^\nDEALLOCATE\npsql:t.sql:5: ERROR:  prepared statement \"q\" does not exist\n",
+  "code": 0
+ },
+ {
+  "name": "cursors",
+  "sql": "BEGIN;\nDECLARE c CURSOR FOR SELECT id FROM products ORDER BY id;\nFETCH 2 FROM c;\nMOVE 3 IN c;\nFETCH c;\nCLOSE c;\nCOMMIT;\n",
+  "out": "BEGIN\nDECLARE CURSOR\n id \n----\n  1\n  2\n(2 rows)\n\nMOVE 3\n id \n----\n  6\n(1 row)\n\nCLOSE CURSOR\nCOMMIT\n",
+  "code": 0
+ },
+ {
+  "name": "several statements on a line",
+  "sql": "SELECT 1 AS a; SELECT 2 AS b;\nSELECT 1 AS a\\; SELECT 2 AS b;\nSELECT 1\\; SELECT 1/0\\; SELECT 3;\n",
+  "out": " a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n ?column? \n----------\n        1\n(1 row)\n\npsql:t.sql:3: ERROR:  division by zero\n",
+  "code": 0
+ },
+ {
+  "name": "comments in sql",
+  "sql": "-- nothing here\nSELECT 1 /* inside /* nested */ still */ AS a; -- after\n/* before */ SELECT 2 AS b;\nSELECT '-- not a comment' AS c;\n",
+  "out": " a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n        c         \n------------------\n -- not a comment\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "quoting",
+  "sql": "SELECT 'it''s', E'a\\'b', $$dollar 'quoted'$$, $x$a $$ b$x$, \"name\" FROM customers WHERE id = 1;\nSELECT 1 AS \"Mixed Case\", 2 AS \"with \"\"quotes\"\"\";\n",
+  "out": " ?column? | ?column? |    ?column?     | ?column? |    name    \n----------+----------+-----------------+----------+------------\n it's     | a'b      | dollar 'quoted' | a $$ b   | Ana Torres\n(1 row)\n\n Mixed Case | with \"quotes\" \n------------+---------------\n          1 |             2\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "settings",
+  "sql": "SHOW work_mem;\nSET work_mem = '8MB';\nSHOW work_mem;\nRESET work_mem;\nSET nothing = 1;\nSELECT current_setting('server_encoding'), set_config('a.b', 'c', false);\n",
+  "out": " work_mem \n----------\n 4MB\n(1 row)\n\nSET\n work_mem \n----------\n 8MB\n(1 row)\n\nRESET\npsql:t.sql:5: ERROR:  unrecognized configuration parameter \"nothing\"\n current_setting | set_config \n-----------------+------------\n UTF8            | c\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "truncate",
+  "sql": "TRUNCATE order_items;\nTRUNCATE customers;\nSELECT count(*) FROM order_items;\n",
+  "out": "TRUNCATE TABLE\npsql:t.sql:2: ERROR:  cannot truncate a table referenced in a foreign key constraint\nDETAIL:  Table \"orders\" references \"customers\".\nHINT:  Truncate table \"orders\" at the same time, or use TRUNCATE ... CASCADE.\n count \n-------\n     0\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "roles and grants",
+  "sql": "CREATE ROLE ana LOGIN PASSWORD 'x';\nCREATE ROLE readers;\nGRANT readers TO ana;\nGRANT SELECT ON products, customers TO readers;\nGRANT UPDATE (stock) ON products TO ana;\n\\dp products\n\\du\n\\drg\nSET ROLE ana;\nSELECT count(*) FROM products;\nSELECT count(*) FROM orders;\nDELETE FROM products;\nCREATE TABLE mine (a int);\nRESET ROLE;\nREVOKE ALL ON products, customers FROM readers, ana;\nDROP ROLE readers, ana;\n",
+  "out": "CREATE ROLE\nCREATE ROLE\nGRANT ROLE\nGRANT\nGRANT\n                                  Access privileges\n Schema |   Name   | Type  |     Access privileges     | Column privileges | Policies \n--------+----------+-------+---------------------------+-------------------+----------\n public | products | table | postgres=arwdDxt/postgres+| stock:           +| \n        |          |       | readers=r/postgres        |   ana=w/postgres  | \n(1 row)\n\n                             List of roles\n Role name |                         Attributes                         \n-----------+------------------------------------------------------------\n ana       | \n postgres  | Superuser, Create role, Create DB, Replication, Bypass RLS\n readers   | Cannot login\n\n               List of role grants\n Role name | Member of |   Options    | Grantor  \n-----------+-----------+--------------+----------\n ana       | readers   | INHERIT, SET | postgres\n(1 row)\n\nSET\n count \n-------\n    16\n(1 row)\n\npsql:t.sql:11: ERROR:  permission denied for table orders\npsql:t.sql:12: ERROR:  permission denied for table products\npsql:t.sql:13: ERROR:  permission denied for schema public\nLINE 1: CREATE TABLE mine (a int);\n                     ^\nRESET\nREVOKE\nDROP ROLE\n",
+  "code": 0,
+  "here": "CREATE ROLE\nCREATE ROLE\nGRANT ROLE\nGRANT\nGRANT\n                                   Access privileges\n Schema |   Name   | Type  |     Access privileges      | Column privileges | Policies \n--------+----------+-------+----------------------------+-------------------+----------\n public | products | table | postgres=arwdDxtm/postgres+| stock:           +| \n        |          |       | readers=r/postgres         |   ana=w/postgres  | \n(1 row)\n\n                             List of roles\n Role name |                         Attributes                         \n-----------+------------------------------------------------------------\n ana       | \n postgres  | Superuser, Create role, Create DB, Replication, Bypass RLS\n readers   | Cannot login\n\n               List of role grants\n Role name | Member of |   Options    | Grantor  \n-----------+-----------+--------------+----------\n ana       | readers   | INHERIT, SET | postgres\n(1 row)\n\nSET\n count \n-------\n    16\n(1 row)\n\npsql:t.sql:11: ERROR:  permission denied for table orders\npsql:t.sql:12: ERROR:  permission denied for table products\npsql:t.sql:13: ERROR:  permission denied for schema public\nLINE 1: CREATE TABLE mine (a int);\n                     ^\nRESET\nREVOKE\nDROP ROLE\n",
+  "why": "Since PostgreSQL 17 there is one more privilege, m for MAINTAIN."
+ },
+ {
+  "name": "row security",
+  "sql": "ALTER TABLE orders ENABLE ROW LEVEL SECURITY;\nCREATE POLICY own ON orders FOR SELECT TO PUBLIC USING (customer_id = 1);\n\\d orders\n\\dp orders\n",
+  "out": "ALTER TABLE\nCREATE POLICY\n                                        Table \"public.orders\"\n   Column    |            Type             | Collation | Nullable |             Default              \n-------------+-----------------------------+-----------+----------+----------------------------------\n id          | integer                     |           | not null | generated by default as identity\n customer_id | integer                     |           | not null | \n status      | text                        |           | not null | 'pending'::text\n placed_at   | timestamp without time zone |           | not null | LOCALTIMESTAMP(0)\nIndexes:\n    \"orders_pkey\" PRIMARY KEY, btree (id)\n    \"orders_customer_id_idx\" btree (customer_id)\nCheck constraints:\n    \"orders_status_check\" CHECK (status = ANY (ARRAY['pending'::text, 'paid'::text, 'shipped'::text, 'cancelled'::text]))\nForeign-key constraints:\n    \"orders_customer_id_fkey\" FOREIGN KEY (customer_id) REFERENCES customers(id)\nReferenced by:\n    TABLE \"order_items\" CONSTRAINT \"order_items_order_id_fkey\" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE\nPolicies:\n    POLICY \"own\" FOR SELECT\n      USING ((customer_id = 1))\n\n                                     Access privileges\n Schema |  Name  | Type  | Access privileges | Column privileges |         Policies         \n--------+--------+-------+-------------------+-------------------+--------------------------\n public | orders | table |                   |                   | own (r):                +\n        |        |       |                   |                   |   (u): (customer_id = 1)\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\d without tables",
+  "sql": "DROP TABLE customers, orders, order_items, products CASCADE;\n\\d\n\\dt\n\\dt x*\n\\d x\n\\di\n",
+  "out": "psql:t.sql:1: NOTICE:  drop cascades to view order_totals\nDROP TABLE\npsql:t.sql:2: error: Did not find any relations.\npsql:t.sql:3: error: Did not find any relations.\npsql:t.sql:4: error: Did not find any relation named \"x*\".\npsql:t.sql:5: error: Did not find any relation named \"x\".\npsql:t.sql:6: error: Did not find any relations.\n",
+  "code": 0
+ },
+ {
+  "name": "\\d family",
+  "sql": "\\d\n\\dt\n\\dv\n\\ds\n\\di\n\\dt+\n\\dti\n",
+  "out": "                List of relations\n Schema |       Name       |   Type   |  Owner   \n--------+------------------+----------+----------\n public | customers        | table    | postgres\n public | customers_id_seq | sequence | postgres\n public | order_items      | table    | postgres\n public | order_totals     | view     | postgres\n public | orders           | table    | postgres\n public | orders_id_seq    | sequence | postgres\n public | products         | table    | postgres\n public | products_id_seq  | sequence | postgres\n(8 rows)\n\n            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n public | customers   | table | postgres\n public | order_items | table | postgres\n public | orders      | table | postgres\n public | products    | table | postgres\n(4 rows)\n\n            List of relations\n Schema |     Name     | Type |  Owner   \n--------+--------------+------+----------\n public | order_totals | view | postgres\n(1 row)\n\n                List of relations\n Schema |       Name       |   Type   |  Owner   \n--------+------------------+----------+----------\n public | customers_id_seq | sequence | postgres\n public | orders_id_seq    | sequence | postgres\n public | products_id_seq  | sequence | postgres\n(3 rows)\n\n                        List of relations\n Schema |          Name          | Type  |  Owner   |    Table    \n--------+------------------------+-------+----------+-------------\n public | customers_email_key    | index | postgres | customers\n public | customers_pkey         | index | postgres | customers\n public | order_items_pkey       | index | postgres | order_items\n public | orders_customer_id_idx | index | postgres | orders\n public | orders_pkey            | index | postgres | orders\n public | products_pkey          | index | postgres | products\n(6 rows)\n\n                                      List of relations\n Schema |    Name     | Type  |  Owner   | Persistence | Access method | Size  | Description \n--------+-------------+-------+----------+-------------+---------------+-------+-------------\n public | customers   | table | postgres | permanent   | heap          | 48 kB | \n public | order_items | table | postgres | permanent   | heap          | 64 kB | \n public | orders      | table | postgres | permanent   | heap          | 56 kB | \n public | products    | table | postgres | permanent   | heap          | 48 kB | \n(4 rows)\n\n                        List of relations\n Schema |          Name          | Type  |  Owner   |    Table    \n--------+------------------------+-------+----------+-------------\n public | customers              | table | postgres | \n public | customers_email_key    | index | postgres | customers\n public | customers_pkey         | index | postgres | customers\n public | order_items            | table | postgres | \n public | order_items_pkey       | index | postgres | order_items\n public | orders                 | table | postgres | \n public | orders_customer_id_idx | index | postgres | orders\n public | orders_pkey            | index | postgres | orders\n public | products               | table | postgres | \n public | products_pkey          | index | postgres | products\n(10 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\d with patterns",
+  "sql": "\\dt order*\n\\dt *_items\n\\dt ORDERS\n\\dt \"ORDERS\"\n\\dt public.*\n\\dt shop.public.orders\n\\dt other.public.orders\n\\dt a.b.c.d\n\\d order_t*\n",
+  "out": "            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n public | order_items | table | postgres\n public | orders      | table | postgres\n(2 rows)\n\n            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n public | order_items | table | postgres\n(1 row)\n\n         List of relations\n Schema |  Name  | Type  |  Owner   \n--------+--------+-------+----------\n public | orders | table | postgres\n(1 row)\n\npsql:t.sql:4: error: Did not find any relation named \"\"ORDERS\"\".\n            List of relations\n Schema |    Name     | Type  |  Owner   \n--------+-------------+-------+----------\n public | customers   | table | postgres\n public | order_items | table | postgres\n public | orders      | table | postgres\n public | products    | table | postgres\n(4 rows)\n\n         List of relations\n Schema |  Name  | Type  |  Owner   \n--------+--------+-------+----------\n public | orders | table | postgres\n(1 row)\n\npsql:t.sql:7: error: cross-database references are not implemented: other.public.orders\npsql:t.sql:8: error: improper qualified name (too many dotted names): a.b.c.d\n             View \"public.order_totals\"\n  Column  |  Type   | Collation | Nullable | Default \n----------+---------+-----------+----------+---------\n order_id | integer |           |          | \n customer | text    |           |          | \n status   | text    |           |          | \n day      | date    |           |          | \n units    | bigint  |           |          | \n total    | numeric |           |          | \n\n",
+  "code": 0
+ },
+ {
+  "name": "other lists",
+  "sql": "\\db\n\\dn+\n\\dL\n\\dA\n\\dx\n\\ddp\n\\dy\n",
+  "out": "       List of tablespaces\n    Name    |  Owner   | Location \n------------+----------+----------\n pg_default | postgres | \n pg_global  | postgres | \n(2 rows)\n\n                                       List of schemas\n  Name  |       Owner       |           Access privileges            |      Description       \n--------+-------------------+----------------------------------------+------------------------\n public | pg_database_owner | pg_database_owner=UC/pg_database_owner+| standard public schema\n        |                   | =U/pg_database_owner                   | \n(1 row)\n\n                      List of languages\n  Name   |  Owner   | Trusted |         Description          \n---------+----------+---------+------------------------------\n plpgsql | postgres | t       | PL/pgSQL procedural language\n(1 row)\n\nList of access methods\n  Name  | Type  \n--------+-------\n brin   | Index\n btree  | Index\n gin    | Index\n gist   | Index\n hash   | Index\n heap   | Table\n spgist | Index\n(7 rows)\n\n                 List of installed extensions\n  Name   | Version |   Schema   |         Description          \n---------+---------+------------+------------------------------\n plpgsql | 1.0     | pg_catalog | PL/pgSQL procedural language\n(1 row)\n\n         Default access privileges\n Owner | Schema | Type | Access privileges \n-------+--------+------+-------------------\n(0 rows)\n\n              List of event triggers\n Name | Event | Owner | Enabled | Function | Tags \n------+-------+-------+---------+----------+------\n(0 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\df of the system",
+  "sql": "\\df lower\n\\df pg_catalog.left*\n\\da max\n\\do ->>\n\\dT json*\n",
+  "out": "                         List of functions\n   Schema   | Name  | Result data type | Argument data types | Type \n------------+-------+------------------+---------------------+------\n pg_catalog | lower | anyelement       | anymultirange       | func\n pg_catalog | lower | anyelement       | anyrange            | func\n pg_catalog | lower | text             | text                | func\n(3 rows)\n\n                         List of functions\n   Schema   | Name | Result data type | Argument data types | Type \n------------+------+------------------+---------------------+------\n pg_catalog | left | text             | text, integer       | func\n(1 row)\n\n                                                        List of aggregate functions\n   Schema   | Name |      Result data type       |     Argument data types     |                        Description                         \n------------+------+-----------------------------+-----------------------------+------------------------------------------------------------\n pg_catalog | max  | anyarray                    | anyarray                    | maximum value of all anyarray input values\n pg_catalog | max  | anyenum                     | anyenum                     | maximum value of all enum input values\n pg_catalog | max  | bigint                      | bigint                      | maximum value of all bigint input values\n pg_catalog | max  | character                   | character                   | maximum value of all bpchar input values\n pg_catalog | max  | date                        | date                        | maximum value of all date input values\n pg_catalog | max  | double precision            | double precision            | maximum value of all float8 input values\n pg_catalog | max  | inet                        | inet                        | maximum value of all inet input values\n pg_catalog | max  | integer                     | integer                     | maximum value of all integer input values\n pg_catalog | max  | interval                    | interval                    | maximum value of all interval input values\n pg_catalog | max  | money                       | money                       | maximum value of all money input values\n pg_catalog | max  | numeric                     | numeric                     | maximum value of all numeric input values\n pg_catalog | max  | oid                         | oid                         | maximum value of all oid input values\n pg_catalog | max  | pg_lsn                      | pg_lsn                      | maximum value of all pg_lsn input values\n pg_catalog | max  | real                        | real                        | maximum value of all float4 input values\n pg_catalog | max  | smallint                    | smallint                    | maximum value of all smallint input values\n pg_catalog | max  | text                        | text                        | maximum value of all text input values\n pg_catalog | max  | tid                         | tid                         | maximum value of all tid input values\n pg_catalog | max  | time with time zone         | time with time zone         | maximum value of all time with time zone input values\n pg_catalog | max  | time without time zone      | time without time zone      | maximum value of all time input values\n pg_catalog | max  | timestamp with time zone    | timestamp with time zone    | maximum value of all timestamp with time zone input values\n pg_catalog | max  | timestamp without time zone | timestamp without time zone | maximum value of all timestamp input values\n pg_catalog | max  | xid8                        | xid8                        | maximum value of all xid8 input values\n(22 rows)\n\n                                         List of operators\n   Schema   | Name | Left arg type | Right arg type | Result type |           Description           \n------------+------+---------------+----------------+-------------+---------------------------------\n pg_catalog | ->>  | json          | integer        | text        | get json array element as text\n pg_catalog | ->>  | json          | text           | text        | get json object field as text\n pg_catalog | ->>  | jsonb         | integer        | text        | get jsonb array element as text\n pg_catalog | ->>  | jsonb         | text           | text        | get jsonb object field as text\n(4 rows)\n\n             List of data types\n   Schema   |   Name   |     Description     \n------------+----------+---------------------\n pg_catalog | json     | JSON stored as text\n pg_catalog | jsonb    | Binary JSON\n pg_catalog | jsonpath | JSON path\n(3 rows)\n\n",
+  "code": 0,
+  "here": "                         List of functions\n   Schema   | Name  | Result data type | Argument data types | Type \n------------+-------+------------------+---------------------+------\n pg_catalog | lower | anyelement       | anymultirange       | func\n pg_catalog | lower | anyelement       | anyrange            | func\n pg_catalog | lower | text             | text                | func\n(3 rows)\n\n                         List of functions\n   Schema   | Name | Result data type | Argument data types | Type \n------------+------+------------------+---------------------+------\n pg_catalog | left | text             | text, integer       | func\n(1 row)\n\n                                                        List of aggregate functions\n   Schema   | Name |      Result data type       |     Argument data types     |                        Description                         \n------------+------+-----------------------------+-----------------------------+------------------------------------------------------------\n pg_catalog | max  | anyarray                    | anyarray                    | maximum value of all anyarray input values\n pg_catalog | max  | anyenum                     | anyenum                     | maximum value of all enum input values\n pg_catalog | max  | bigint                      | bigint                      | maximum value of all bigint input values\n pg_catalog | max  | bytea                       | bytea                       | maximum value of all bytea input values\n pg_catalog | max  | character                   | character                   | maximum value of all bpchar input values\n pg_catalog | max  | date                        | date                        | maximum value of all date input values\n pg_catalog | max  | double precision            | double precision            | maximum value of all float8 input values\n pg_catalog | max  | inet                        | inet                        | maximum value of all inet input values\n pg_catalog | max  | integer                     | integer                     | maximum value of all integer input values\n pg_catalog | max  | interval                    | interval                    | maximum value of all interval input values\n pg_catalog | max  | money                       | money                       | maximum value of all money input values\n pg_catalog | max  | numeric                     | numeric                     | maximum value of all numeric input values\n pg_catalog | max  | oid                         | oid                         | maximum value of all oid input values\n pg_catalog | max  | oid8                        | oid8                        | maximum value of all oid8 input values\n pg_catalog | max  | pg_lsn                      | pg_lsn                      | maximum value of all pg_lsn input values\n pg_catalog | max  | real                        | real                        | maximum value of all float4 input values\n pg_catalog | max  | record                      | record                      | maximum value of all record input values\n pg_catalog | max  | smallint                    | smallint                    | maximum value of all smallint input values\n pg_catalog | max  | text                        | text                        | maximum value of all text input values\n pg_catalog | max  | tid                         | tid                         | maximum value of all tid input values\n pg_catalog | max  | time with time zone         | time with time zone         | maximum value of all time with time zone input values\n pg_catalog | max  | time without time zone      | time without time zone      | maximum value of all time input values\n pg_catalog | max  | timestamp with time zone    | timestamp with time zone    | maximum value of all timestamp with time zone input values\n pg_catalog | max  | timestamp without time zone | timestamp without time zone | maximum value of all timestamp input values\n pg_catalog | max  | xid8                        | xid8                        | maximum value of all xid8 input values\n(25 rows)\n\n                                         List of operators\n   Schema   | Name | Left arg type | Right arg type | Result type |           Description           \n------------+------+---------------+----------------+-------------+---------------------------------\n pg_catalog | ->>  | json          | integer        | text        | get json array element as text\n pg_catalog | ->>  | json          | text           | text        | get json object field as text\n pg_catalog | ->>  | jsonb         | integer        | text        | get jsonb array element as text\n pg_catalog | ->>  | jsonb         | text           | text        | get jsonb object field as text\n(4 rows)\n\n             List of data types\n   Schema   |   Name   |     Description     \n------------+----------+---------------------\n pg_catalog | json     | JSON stored as text\n pg_catalog | jsonb    | Binary JSON\n pg_catalog | jsonpath | JSON path\n(3 rows)\n\n",
+  "why": "PostgreSQL 19 has three more forms of max."
+ },
+ {
+  "name": "\\dconfig",
+  "sql": "\\dconfig work_mem\n",
+  "out": "List of configuration parameters\n Parameter | Value \n-----------+-------\n work_mem  | 4MB\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\x",
+  "sql": "\\x\nSELECT id, name, city FROM customers WHERE id IN (1, 4) ORDER BY id;\nSELECT 1 AS a WHERE false;\n\\x off\nSELECT 1 AS a;\n\\x auto\nSELECT 1 AS short;\n",
+  "out": "Expanded display is on.\n-[ RECORD 1 ]----\nid   | 1\nname | Ana Torres\ncity | Madrid\n-[ RECORD 2 ]----\nid   | 4\nname | Diego Ruiz\ncity | \n\n(0 rows)\n\nExpanded display is off.\n a \n---\n 1\n(1 row)\n\nExpanded display is used automatically.\n short \n-------\n     1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\x with line breaks and borders",
+  "sql": "\\x on\n\\pset border 0\nSELECT E'a\\nb' AS lines, 'x' AS \"a longer name\";\n\\pset border 1\nSELECT E'a\\nb' AS lines, 'x' AS \"a longer name\";\n\\pset border 2\nSELECT E'a\\nb' AS lines, 'x' AS \"a longer name\" UNION ALL SELECT 'c', NULL;\n",
+  "out": "Expanded display is on.\nBorder style is 0.\n* Record 1    \nlines         a+\n              b\na longer name x\n\nBorder style is 1.\n-[ RECORD 1 ]-+--\nlines         | a+\n              | b\na longer name | x\n\nBorder style is 2.\n+-[ RECORD 1 ]--+---+\n| lines         | a+|\n|               | b |\n| a longer name | x |\n+-[ RECORD 2 ]--+---+\n| lines         | c |\n| a longer name |   |\n+---------------+---+\n\n",
+  "code": 0
+ },
+ {
+  "name": "borders",
+  "sql": "\\pset border 0\nSELECT id, name FROM products LIMIT 2;\nSELECT E'a\\nb' AS l, 1 AS n;\n\\pset border 2\nSELECT id, name FROM products LIMIT 2;\nSELECT E'a\\nb' AS l, 1 AS n;\n\\pset border 3\n\\pset border 1\n",
+  "out": "Border style is 0.\nid         name          \n-- ---------------------\n 1 Colombia Huila 250 g\n 2 Ethiopia Sidamo 250 g\n(2 rows)\n\nl n \n- -\na+1\nb \n(1 row)\n\nBorder style is 2.\n+----+-----------------------+\n| id |         name          |\n+----+-----------------------+\n|  1 | Colombia Huila 250 g  |\n|  2 | Ethiopia Sidamo 250 g |\n+----+-----------------------+\n(2 rows)\n\n+---+---+\n| l | n |\n+---+---+\n| a+| 1 |\n| b |   |\n+---+---+\n(1 row)\n\nBorder style is 3.\nBorder style is 1.\n",
+  "code": 0
+ },
+ {
+  "name": "unicode lines",
+  "sql": "\\pset linestyle unicode\nSELECT id, name FROM products LIMIT 2;\n\\pset border 2\nSELECT E'a\\nb' AS l, 1 AS n;\n\\x\nSELECT E'a\\nb' AS l, 1 AS n;\n",
+  "out": "Line style is unicode.\n id │         name          \n────┼───────────────────────\n  1 │ Colombia Huila 250 g\n  2 │ Ethiopia Sidamo 250 g\n(2 rows)\n\nBorder style is 2.\n┌───┬───┐\n│ l │ n │\n├───┼───┤\n│ a↵│ 1 │\n│ b │   │\n└───┴───┘\n(1 row)\n\nExpanded display is on.\n┌─[ RECORD 1 ]─┐\n│ l │ a       ↵│\n│   │ b        │\n│ n │ 1        │\n└───┴──────────┘\n\n",
+  "code": 0
+ },
+ {
+  "name": "old-ascii lines",
+  "sql": "\\pset linestyle old-ascii\nSELECT E'a\\nb' AS l, 1 AS n, E'x\\ny' AS m;\n\\pset border 2\nSELECT E'a\\nb' AS l, 1 AS n, E'x\\ny' AS m;\n",
+  "out": "Line style is old-ascii.\n l | n | m \n---+---+---\n a | 1 | x \n b     : y\n(1 row)\n\nBorder style is 2.\n+---+---+---+\n| l | n | m |\n+---+---+---+\n| a | 1 | x |\n| b     : y |\n+---+---+---+\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "wrapped",
+  "sql": "\\pset format wrapped\n\\pset columns 40\nSELECT id, name, 'some long text that has to be folded somewhere' AS text FROM products LIMIT 2;\n\\pset linestyle unicode\nSELECT id, 'some long text that has to be folded somewhere' AS text FROM products LIMIT 1;\n\\x\nSELECT id, 'some long text that has to be folded somewhere' AS text FROM products LIMIT 1;\n",
+  "out": "Output format is wrapped.\nTarget width is 40.\n id |     name     |        text        \n----+--------------+--------------------\n  1 | Colombia Hui.| some long text tha.\n    |.la 250 g     |.t has to be folded.\n    |              |. somewhere\n  2 | Ethiopia Sid.| some long text tha.\n    |.amo 250 g    |.t has to be folded.\n    |              |. somewhere\n(2 rows)\n\nLine style is unicode.\n id │               text                \n────┼───────────────────────────────────\n  1 │ some long text that has to be fol…\n    │…ded somewhere\n(1 row)\n\nExpanded display is on.\n─[ RECORD 1 ]──────────────────────────\nid   │ 1\ntext │ some long text that has to be fo…\n     │…lded somewhere\n\n",
+  "code": 0
+ },
+ {
+  "name": "expanded auto",
+  "sql": "\\pset columns 40\n\\x auto\nSELECT 1 AS a, 2 AS b;\nSELECT * FROM products WHERE id = 1;\n",
+  "out": "Target width is 40.\nExpanded display is used automatically.\n a | b \n---+---\n 1 | 2\n(1 row)\n\n-[ RECORD 1 ]-------------------------------------------------------------------------------------------\nid       | 1\nname     | Colombia Huila 250 g\ncategory | coffee\nprice    | 9.50\nstock    | 120\ndetails  | {\"tags\": [\"organic\", \"fair trade\"], \"roast\": \"medium\", \"origin\": \"Colombia\", \"weight_g\": 250}\n\n",
+  "code": 0
+ },
+ {
+  "name": "null and title",
+  "sql": "\\pset null '(null)'\nSELECT NULL AS a, 1 AS b;\n\\C 'My table'\nSELECT NULL AS a, 1 AS b;\n\\C\n\\pset null ''\n",
+  "out": "Null display is \"(null)\".\n   a    | b \n--------+---\n (null) | 1\n(1 row)\n\nTitle is \"My table\".\n  My table\n   a    | b \n--------+---\n (null) | 1\n(1 row)\n\nTitle is unset.\nNull display is \"\".\n",
+  "code": 0
+ },
+ {
+  "name": "unaligned",
+  "sql": "\\a\nSELECT id, name FROM products LIMIT 2;\n\\f ,\nSELECT id, name FROM products LIMIT 2;\n\\t\nSELECT id, name FROM products LIMIT 2;\n\\pset recordsep ' / '\nSELECT id, name FROM products LIMIT 2;\n\\x\n\\t\nSELECT id, name FROM products LIMIT 2;\n",
+  "out": "Output format is unaligned.\nid|name\n1|Colombia Huila 250 g\n2|Ethiopia Sidamo 250 g\n(2 rows)\nField separator is \",\".\nid,name\n1,Colombia Huila 250 g\n2,Ethiopia Sidamo 250 g\n(2 rows)\nTuples only is on.\n1,Colombia Huila 250 g\n2,Ethiopia Sidamo 250 g\nRecord separator is \" / \".\n1,Colombia Huila 250 g / 2,Ethiopia Sidamo 250 g\nExpanded display is on.\nTuples only is off.\nid,1 / name,Colombia Huila 250 g /  / id,2 / name,Ethiopia Sidamo 250 g\n",
+  "code": 0
+ },
+ {
+  "name": "csv",
+  "sql": "\\pset format csv\nSELECT id, name, 'a,b' AS c, 'say \"hi\"' AS q, NULL AS n, E'x\\ny' AS l FROM products LIMIT 2;\n\\pset csv_fieldsep ;\nSELECT 1 AS a, 'x;y' AS b;\n\\x\nSELECT 1 AS a, 'x;y' AS b;\n\\pset csv_fieldsep ab\n",
+  "out": "Output format is csv.\nid,name,c,q,n,l\n1,Colombia Huila 250 g,\"a,b\",\"say \"\"hi\"\"\",,\"x\ny\"\n2,Ethiopia Sidamo 250 g,\"a,b\",\"say \"\"hi\"\"\",,\"x\ny\"\nField separator for CSV is \";\".\na;b\n1;\"x;y\"\nExpanded display is on.\na;1\nb;\"x;y\"\npsql:t.sql:7: error: \\pset: csv_fieldsep must be a single one-byte character\n",
+  "code": 0
+ },
+ {
+  "name": "html",
+  "sql": "\\H\nSELECT 1 AS a, '<b> & \"c\"' AS b, NULL AS c, E'x\\ny' AS d;\n\\T class=\"t\"\n\\x\nSELECT 1 AS a, 2 AS b;\n\\H\n",
+  "out": "Output format is html.\n<table border=\"1\">\n  <tr>\n    <th align=\"center\">a</th>\n    <th align=\"center\">b</th>\n    <th align=\"center\">c</th>\n    <th align=\"center\">d</th>\n  </tr>\n  <tr valign=\"top\">\n    <td align=\"right\">1</td>\n    <td align=\"left\">&lt;b&gt; &amp; &quot;c&quot;</td>\n    <td align=\"left\">&nbsp; </td>\n    <td align=\"left\">x<br />\ny</td>\n  </tr>\n</table>\n<p>(1 row)<br />\n</p>\nTable attributes are \"class=\"t\"\".\nExpanded display is on.\n<table border=\"1\" class=\"t\">\n\n  <tr><td colspan=\"2\" align=\"center\">Record 1</td></tr>\n  <tr valign=\"top\">\n    <th>a</th>\n    <td align=\"right\">1</td>\n  </tr>\n  <tr valign=\"top\">\n    <th>b</th>\n    <td align=\"right\">2</td>\n  </tr>\n</table>\n\nOutput format is aligned.\n",
+  "code": 0
+ },
+ {
+  "name": "tuples only",
+  "sql": "\\t\nSELECT id, name FROM products LIMIT 2;\n\\t off\n\\pset footer off\nSELECT id, name FROM products LIMIT 2;\n",
+  "out": "Tuples only is on.\n  1 | Colombia Huila 250 g\n  2 | Ethiopia Sidamo 250 g\n\n id |         name          \n----+-----------------------\n  1 | Colombia Huila 250 g\n  2 | Ethiopia Sidamo 250 g\n\n",
+  "code": 0
+ },
+ {
+  "name": "tuples only bordered and expanded",
+  "sql": "\\t on\n\\pset border 2\nSELECT 1 AS a, 2 AS b;\n\\x\nSELECT 1 AS a, 2 AS b UNION ALL SELECT 3, 4;\n\\pset border 1\nSELECT 1 AS a, 2 AS b UNION ALL SELECT 3, 4;\n",
+  "out": "Border style is 2.\n| 1 | 2 |\n+---+---+\n\nExpanded display is on.\n+---+---+\n| a | 1 |\n| b | 2 |\n+---+---+\n| a | 3 |\n| b | 4 |\n+---+---+\n\nBorder style is 1.\na | 1\nb | 2\n--+--\na | 3\nb | 4\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\pset alone",
+  "sql": "\\pset\n",
+  "out": "border                   1\ncolumns                  0\ncsv_fieldsep             ','\nexpanded                 off\nfieldsep                 '|'\nfieldsep_zero            off\nfooter                   on\nformat                   aligned\nlinestyle                ascii\nnull                     ''\nnumericlocale            off\npager                    1\npager_min_lines          0\nrecordsep                '\\n'\nrecordsep_zero           off\ntableattr                \ntitle                    \ntuples_only              off\nunicode_border_linestyle single\nunicode_column_linestyle single\nunicode_header_linestyle single\nxheader_width            full\n",
+  "code": 0
+ },
+ {
+  "name": "\\pset messages",
+  "sql": "\\pset border\n\\pset format\n\\pset linestyle\n\\pset null\n\\pset footer\n\\pset pager\n\\pset pager always\n\\pset pager off\n\\pset pager_min_lines 5\n\\pset columns\n\\pset fieldsep_zero\n\\pset recordsep_zero\n\\pset foo\n\\pset linestyle nope\n\\pset title x\n\\pset tableattr\n\\pset expanded nope\n\\pset tuples_only maybe\n",
+  "out": "Border style is 1.\nOutput format is aligned.\nLine style is ascii.\nNull display is \"\".\nDefault footer is off.\nPager usage is off.\nPager is always used.\nPager usage is off.\nPager won't be used for less than 5 lines.\nTarget width is unset.\nField separator is zero byte.\nRecord separator is zero byte.\npsql:t.sql:13: error: \\pset: unknown option: foo\npsql:t.sql:14: error: \\pset: allowed line styles are ascii, old-ascii, unicode\nTitle is \"x\".\nTable attributes unset.\npsql:t.sql:17: error: unrecognized value \"nope\" for \"expanded\"\nAvailable values are: on, off, auto.\npsql:t.sql:18: error: unrecognized value \"maybe\" for \"tuples_only\": Boolean expected\n",
+  "code": 0
+ },
+ {
+  "name": "variables",
+  "sql": "\\set x 5\n\\set who 'O''Brien'\n\\set col name\nSELECT :x + 1 AS n, :'who' AS who, :\"col\" FROM products WHERE id = :x;\n\\echo :x :'who' :\"col\" :nothing\n\\echo 'single :x' \"double :x\" ':x'\nSELECT ':x', 'a:x', :x::text, ARRAY[1,2,3,4][1::x];\n\\unset x\nSELECT :x;\n",
+  "out": " n |   who   |       name       \n---+---------+------------------\n 6 | O'Brien | Decaf Peru 250 g\n(1 row)\n\n5 'O''Brien' \"name\" :nothing\nsingle :x \"double :x\" :x\npsql:t.sql:7: ERROR:  syntax error at or near \"[\"\nLINE 1: SELECT ':x', 'a:x', 5::text, ARRAY[1,2,3,4][1::x];\n                                                   ^\npsql:t.sql:9: ERROR:  syntax error at or near \":\"\nLINE 1: SELECT :x;\n               ^\n",
+  "code": 0
+ },
+ {
+  "name": "variables that are statements",
+  "sql": "\\set q 'SELECT 1 AS a;'\n:q\n\\set two 'SELECT 1 AS a; SELECT 2 AS b'\n:two;\n\\set back '\\\\echo hi'\n:back\n",
+  "out": " a \n---\n 1\n(1 row)\n\n a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\nhi\n",
+  "code": 0
+ },
+ {
+  "name": "variable tests",
+  "sql": "\\set x 5\n\\echo :{?x} :{?y}\nSELECT :{?x} AS x, :{?y} AS y;\n",
+  "out": "TRUE FALSE\n x | y \n---+---\n t | f\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\set errors",
+  "sql": "\\set ECHO nope\n\\set AUTOCOMMIT maybe\n\\set FETCH_COUNT x\n\\set a-b 3\n\\set VERBOSITY loud\n\\unset AUTOCOMMIT\n\\echo :AUTOCOMMIT\n\\set QUIET\n\\echo :QUIET\n",
+  "out": "psql:t.sql:1: error: unrecognized value \"nope\" for \"ECHO\"\nAvailable values are: none, errors, queries, all.\npsql:t.sql:2: error: unrecognized value \"maybe\" for \"AUTOCOMMIT\": Boolean expected\npsql:t.sql:3: error: invalid value \"x\" for \"FETCH_COUNT\": integer expected\npsql:t.sql:4: error: invalid variable name: \"a-b\"\npsql:t.sql:5: error: unrecognized value \"loud\" for \"VERBOSITY\"\nAvailable values are: default, verbose, terse, sqlstate.\noff\non\n",
+  "code": 0
+ },
+ {
+  "name": "query result variables",
+  "sql": "SELECT 1 FROM products;\n\\echo :ROW_COUNT :ERROR :SQLSTATE\nSELECT nope;\n\\echo :ROW_COUNT :ERROR :SQLSTATE :LAST_ERROR_SQLSTATE\n\\echo :LAST_ERROR_MESSAGE\nUPDATE products SET stock = 1;\n\\echo :ROW_COUNT\n",
+  "out": " ?column? \n----------\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n        1\n(16 rows)\n\n16 false 00000\npsql:t.sql:3: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\n0 true 42703 42703\ncolumn \"nope\" does not exist\nUPDATE 16\n16\n",
+  "code": 0
+ },
+ {
+  "name": "\\gset",
+  "sql": "SELECT count(*) AS n, max(price) AS top FROM products \\gset\n\\echo :n :top\nSELECT 1 AS a, NULL AS b \\gset p_\n\\echo :p_a :p_b\nSELECT 1 AS a UNION ALL SELECT 2 \\gset\nSELECT 1 AS a WHERE false \\gset\nSELECT nope \\gset\n",
+  "out": "16 59.00\n1 :p_b\npsql:t.sql:5: error: more than one row returned for \\gset\npsql:t.sql:6: error: no rows returned for \\gset\npsql:t.sql:7: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope \n               ^\n",
+  "code": 0
+ },
+ {
+  "name": "\\gexec",
+  "sql": "SELECT format('SELECT count(*) AS %I FROM %I', t, t) FROM unnest(ARRAY['orders', 'products']) t \\gexec\nSELECT 'SELECT 1/0' UNION ALL SELECT 'SELECT 2' \\gexec\n",
+  "out": " orders \n--------\n    300\n(1 row)\n\n products \n----------\n       16\n(1 row)\n\npsql:t.sql:2: ERROR:  division by zero\n ?column? \n----------\n        2\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\gdesc",
+  "sql": "SELECT id, name, price, placed_at FROM products, LATERAL (SELECT placed_at FROM orders LIMIT 1) o \\gdesc\nSELECT \\gdesc\nSELECT nope \\gdesc\nSELECT 'x'::varchar(9), 1.5::numeric(4,1) \\gdesc\n",
+  "out": "  Column   |            Type             \n-----------+-----------------------------\n id        | integer\n name      | text\n price     | numeric(8,2)\n placed_at | timestamp without time zone\n(4 rows)\n\nThe command has no result, or the result has no columns.\npsql:t.sql:3: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope \n               ^\n Column  |         Type         \n---------+----------------------\n varchar | character varying(9)\n numeric | numeric(4,1)\n(2 rows)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\gx and \\g options",
+  "sql": "SELECT 1 AS a, 2 AS b \\gx\nSELECT 1 AS a, 2 AS b \\g (format=csv tuples_only=on)\nSELECT 1 AS a, 2 AS b \\g (border=2)\nSELECT 1 AS a \\g\n\\g\nSELECT 3 AS again;\n\\g\n",
+  "out": "-[ RECORD 1 ]\na | 1\nb | 2\n\n1,2\n+---+---+\n| a | b |\n+---+---+\n| 1 | 2 |\n+---+---+\n(1 row)\n\n a \n---\n 1\n(1 row)\n\n a \n---\n 1\n(1 row)\n\n again \n-------\n     3\n(1 row)\n\n again \n-------\n     3\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\g to a file and a pipe",
+  "sql": "SELECT 1 AS a \\g /tmp/pgx_g.txt\n\\! cat /tmp/pgx_g.txt\nSELECT generate_series(1, 5) \\g | wc -l\n",
+  "out": " a \n---\n 1\n(1 row)\n\n9\n",
+  "code": 0
+ },
+ {
+  "name": "\\o",
+  "sql": "\\o /tmp/pgx_o.txt\nSELECT 1 AS a;\nCREATE TABLE z (a int);\n\\qecho to the file\n\\echo to the screen\nSELECT nope;\n\\o\n\\! cat /tmp/pgx_o.txt\n\\o | tr a-z A-Z\nSELECT 'shout' AS x;\n\\o\n\\o /nowhere/x\n",
+  "out": "to the screen\npsql:t.sql:6: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\n a \n---\n 1\n(1 row)\n\nCREATE TABLE\nto the file\n   X   \n-------\n SHOUT\n(1 ROW)\n\npsql:t.sql:12: error: /nowhere/x: No such file or directory\n",
+  "code": 0
+ },
+ {
+  "name": "\\copy out",
+  "sql": "\\copy (SELECT id, name FROM products ORDER BY id LIMIT 2) TO /tmp/pgx_c.csv WITH (FORMAT csv, HEADER)\n\\! cat /tmp/pgx_c.csv\n\\copy products (id, name) TO STDOUT\n\\copy (SELECT 1, NULL, E'a\\tb') TO STDOUT\n\\copy (SELECT 1) TO PROGRAM 'cat'\n",
+  "out": "COPY 2\nid,name\n1,Colombia Huila 250 g\n2,Ethiopia Sidamo 250 g\n1\tColombia Huila 250 g\n2\tEthiopia Sidamo 250 g\n3\tBrazil Santos 1 kg\n4\tKenya AA 250 g\n5\tDecaf Peru 250 g\n6\tEarl Grey tea\n7\tSencha green tea\n8\tRooibos tea\n9\tFrench press 1 l\n10\tMoka pot 6 cups\n11\tHand grinder\n12\tDigital scale\n13\tGooseneck kettle\n14\tPaper filters x100\n15\tCeramic mug\n16\tTravel mug\n1\t\\N\ta\\tb\nCOPY 1\n1\n",
+  "code": 0
+ },
+ {
+  "name": "\\copy in",
+  "sql": "CREATE TABLE s (name text, country text, since date);\n\\! printf 'name,country,since\\nA,B,2020-01-02\\n\"C,D\",,2021-02-03\\n' > /tmp/pgx_i.csv\n\\copy s FROM /tmp/pgx_i.csv CSV HEADER\nSELECT * FROM s;\n\\copy s FROM /tmp/pgx_i.csv CSV\n\\copy s FROM '/tmp/pgx_i.csv' WITH (FORMAT csv, HEADER true)\n\\copy s (name) FROM PROGRAM 'echo prog'\nSELECT count(*) FROM s;\n",
+  "out": "CREATE TABLE\nCOPY 2\n name | country |   since    \n------+---------+------------\n A    | B       | 2020-01-02\n C,D  |         | 2021-02-03\n(2 rows)\n\npsql:t.sql:5: ERROR:  invalid input syntax for type date: \"since\"\nCONTEXT:  COPY s, line 1, column since: \"since\"\nCOPY 2\nCOPY 1\n count \n-------\n     5\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\copy errors",
+  "sql": "\\copy\n\\copy products\n\\copy products FROM\n\\copy products FROM /nowhere/x.csv\n\\copy nothing FROM /etc/passwd\n\\copy nothing TO STDOUT\n",
+  "out": "psql:t.sql:1: error: \\copy: arguments required\npsql:t.sql:2: error: \\copy: parse error at end of line\npsql:t.sql:3: error: \\copy: parse error at end of line\npsql:t.sql:4: error: /nowhere/x.csv: No such file or directory\npsql:t.sql:5: ERROR:  relation \"nothing\" does not exist\npsql:t.sql:6: ERROR:  relation \"nothing\" does not exist\n",
+  "code": 0
+ },
+ {
+  "name": "copy from stdin",
+  "sql": "CREATE TABLE t (a int, b text);\nCOPY t FROM STDIN;\n1\tone\n2\t\\N\n\\.\nSELECT * FROM t;\nCOPY t (b) FROM STDIN WITH (FORMAT csv);\n\"x,y\"\n\\.\nCOPY t FROM STDIN;\nbad\trow\n\\.\nCOPY nothing FROM STDIN;\nSELECT count(*) FROM t;\nCOPY t TO STDOUT;\n",
+  "out": "CREATE TABLE\nCOPY 2\n a |  b  \n---+-----\n 1 | one\n 2 | \n(2 rows)\n\nCOPY 1\npsql:t.sql:12: ERROR:  invalid input syntax for type integer: \"bad\"\nCONTEXT:  COPY t, line 1, column a: \"bad\"\npsql:t.sql:13: ERROR:  relation \"nothing\" does not exist\n",
+  "code": 0
+ },
+ {
+  "name": "\\if",
+  "sql": "\\set x 3\nSELECT :x > 2 AS big \\gset\n\\if :big\n\\echo big\nSELECT 1 AS yes;\n\\else\n\\echo small\nSELECT nope;\n\\endif\n\\if false\n\\echo a\n\\elif on\n\\echo b\n\\if 0\n\\echo c\n\\else\n\\echo d\n\\endif\n\\else\n\\echo e\n\\endif\n",
+  "out": "big\n yes \n-----\n   1\n(1 row)\n\nb\nd\n",
+  "code": 0
+ },
+ {
+  "name": "\\if mistakes",
+  "sql": "\\if maybe\n\\echo no\n\\endif\n\\endif\n\\else\n\\elif true\n\\if true\n\\else\n\\else\n\\elif 1\n\\endif\n\\if 1\n",
+  "out": "psql:t.sql:1: error: unrecognized value \"maybe\" for \"\\if expression\": Boolean expected\npsql:t.sql:4: error: \\endif: no matching \\if\npsql:t.sql:5: error: \\else: no matching \\if\npsql:t.sql:6: error: \\elif: no matching \\if\npsql:t.sql:9: error: \\else: cannot occur after \\else\npsql:t.sql:10: error: \\elif: cannot occur after \\else\npsql:t.sql:12: error: reached EOF without finding closing \\endif(s)\n",
+  "code": 0
+ },
+ {
+  "name": "\\if inside a query",
+  "sql": "SELECT 1 AS a\n\\if false\n, 2 AS b\n\\else\n, 3 AS c\n\\endif\n;\n",
+  "out": " a | c \n---+---\n 1 | 3\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\echo and friends",
+  "sql": "\\echo one   two 'three  four' \"five  six\" '\\n' 'a\\tb'\n\\echo -n no newline\n\\echo\n\\echo \"-n\" x\n\\qecho results\n\\warn careful\n\\echo `echo from the shell`\n\\echo a\\\\ SELECT 1 AS after;\n",
+  "out": "one two three  four \"five  six\" \n a\tb\nno newline\n\"-n\" x\nresults\ncareful\nfrom the shell\na\n after \n-------\n     1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\i",
+  "sql": "\\! printf 'SELECT 1 AS inner;\\nSELECT nope;\\n\\\\echo end\\n' > /tmp/pgx_inc.sql\n\\i /tmp/pgx_inc.sql\n\\i /nowhere/x.sql\n\\i\n",
+  "out": " inner \n-------\n     1\n(1 row)\n\npsql:/tmp/pgx_inc.sql:2: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\nend\npsql:t.sql:3: error: /nowhere/x.sql: No such file or directory\npsql:t.sql:4: error: \\i: missing required argument\n",
+  "code": 0
+ },
+ {
+  "name": "\\conninfo and \\encoding",
+  "sql": "\\encoding\n",
+  "out": "UTF8\n",
+  "code": 0
+ },
+ {
+  "name": "\\timing",
+  "sql": "\\timing on\n\\timing off\n\\timing nope\n",
+  "out": "Timing is on.\nTiming is off.\npsql:t.sql:3: error: unrecognized value \"nope\" for \"\\timing\": Boolean expected\nTiming is off.\n",
+  "code": 0
+ },
+ {
+  "name": "\\p \\r \\w",
+  "sql": "SELECT 1 AS a\n\\p\n;\n\\p\nSELECT 2\n\\r\n\\p\nSELECT 3 AS w\n\\w /tmp/pgx_w.sql\n;\n\\! cat /tmp/pgx_w.sql\n",
+  "out": "SELECT 1 AS a\n a \n---\n 1\n(1 row)\n\nSELECT 1 AS a\n;\nQuery buffer reset (cleared).\nSELECT 1 AS a\n;\n w \n---\n 3\n(1 row)\n\nSELECT 3 AS w\n",
+  "code": 0
+ },
+ {
+  "name": "unknown commands and extra arguments",
+  "sql": "\\foo\n\\d1\n\\timing on extra\n\\conninfoo\n\\t a b\nSELECT 1 \\nope\n;\n",
+  "out": "psql:t.sql:1: error: invalid command \\foo\npsql:t.sql:2: error: invalid command \\d1\nTiming is on.\npsql:t.sql:3: warning: \\timing: extra argument \"extra\" ignored\npsql:t.sql:4: error: invalid command \\conninfoo\npsql:t.sql:5: error: unrecognized value \"a\" for \"tuples_only\": Boolean expected\npsql:t.sql:6: error: invalid command \\nope\n ?column? \n----------\n        1\n(1 row)\n\nTime: N ms\n",
+  "code": 0
+ },
+ {
+  "name": "\\errverbose and verbosity",
+  "sql": "\\errverbose\n\\set VERBOSITY terse\nSELECT nope;\nINSERT INTO orders (customer_id) VALUES (9999);\n\\set VERBOSITY sqlstate\nSELECT nope;\n",
+  "out": "There is no previous error.\npsql:t.sql:3: ERROR:  column \"nope\" does not exist at character 8\npsql:t.sql:4: ERROR:  insert or update on table \"orders\" violates foreign key constraint \"orders_customer_id_fkey\"\npsql:t.sql:6: ERROR:  42703\n",
+  "code": 0
+ },
+ {
+  "name": "show context",
+  "sql": "DO $$ BEGIN RAISE NOTICE 'n'; END $$;\n\\set SHOW_CONTEXT always\nDO $$ BEGIN RAISE NOTICE 'n'; END $$;\n\\set SHOW_CONTEXT never\nDO $$ BEGIN PERFORM 1/0; END $$;\n",
+  "out": "psql:t.sql:1: NOTICE:  n\nDO\npsql:t.sql:3: NOTICE:  n\nCONTEXT:  PL/pgSQL function inline_code_block line 1 at RAISE\nDO\npsql:t.sql:5: ERROR:  division by zero\n",
+  "code": 0
+ },
+ {
+  "name": "echo all",
+  "sql": "\\set ECHO all\nSELECT 1 AS a;\n-- comment\n\n\\echo x\n\\set ECHO queries\nSELECT 2 AS b;\n\\d nothing\n\\set ECHO errors\nSELECT nope;\n",
+  "out": "SELECT 1 AS a;\n a \n---\n 1\n(1 row)\n\n-- comment\n\\echo x\nx\n\\set ECHO queries\nSELECT 2 AS b;\n b \n---\n 2\n(1 row)\n\npsql:t.sql:8: error: Did not find any relation named \"nothing\".\npsql:t.sql:10: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\npsql:t.sql:10: STATEMENT:  SELECT nope;\n",
+  "code": 0
+ },
+ {
+  "name": "echo hidden",
+  "sql": "\\set ECHO_HIDDEN on\n\\dn\n\\set ECHO_HIDDEN noexec\n\\dn\n",
+  "out": "********* QUERY **********\nSELECT n.nspname AS \"Name\",\n  pg_catalog.pg_get_userbyid(n.nspowner) AS \"Owner\"\nFROM pg_catalog.pg_namespace n\nWHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'\nORDER BY 1;\n**************************\n\n      List of schemas\n  Name  |       Owner       \n--------+-------------------\n public | pg_database_owner\n(1 row)\n\n********* QUERY **********\nSELECT n.nspname AS \"Name\",\n  pg_catalog.pg_get_userbyid(n.nspowner) AS \"Owner\"\nFROM pg_catalog.pg_namespace n\nWHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'\nORDER BY 1;\n**************************\n\n",
+  "code": 0
+ },
+ {
+  "name": "quiet",
+  "sql": "\\set QUIET on\nCREATE TABLE q (a int);\n\\pset null x\n\\x\n\\a\nSELECT 1 AS a;\n",
+  "out": "a|1\n",
+  "code": 0
+ },
+ {
+  "name": "on error stop",
+  "sql": "\\set ON_ERROR_STOP on\nSELECT 1 AS a;\nSELECT nope;\nSELECT 2 AS b;\n",
+  "out": " a \n---\n 1\n(1 row)\n\npsql:t.sql:3: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\n",
+  "code": 3
+ },
+ {
+  "name": "autocommit off",
+  "sql": "\\set AUTOCOMMIT off\nCREATE TABLE ac (a int);\nROLLBACK;\nSELECT * FROM ac;\nROLLBACK;\n",
+  "out": "CREATE TABLE\nROLLBACK\npsql:t.sql:4: ERROR:  relation \"ac\" does not exist\nLINE 1: SELECT * FROM ac;\n                      ^\nROLLBACK\n",
+  "code": 0
+ },
+ {
+  "name": "on error rollback",
+  "sql": "\\set ON_ERROR_ROLLBACK on\nBEGIN;\nSELECT 1 AS a;\nSELECT nope;\nSELECT 2 AS b;\nCOMMIT;\n",
+  "out": "BEGIN\n a \n---\n 1\n(1 row)\n\npsql:t.sql:4: ERROR:  column \"nope\" does not exist\nLINE 1: SELECT nope;\n               ^\n b \n---\n 2\n(1 row)\n\nCOMMIT\n",
+  "code": 0
+ },
+ {
+  "name": "single line",
+  "sql": "\\set SINGLELINE on\nSELECT 1 AS a\nSELECT 2 AS b\n",
+  "out": " a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "show all results",
+  "sql": "SELECT 1 AS a\\; SELECT 2 AS b;\n\\set SHOW_ALL_RESULTS off\nSELECT 1 AS a\\; SELECT 2 AS b;\n",
+  "out": " a \n---\n 1\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n b \n---\n 2\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\h",
+  "sql": "\\h savepoint\n\\h nope\n\\h drop ta\n\\h create view from\n",
+  "out": "Command:     SAVEPOINT\nDescription: define a new savepoint within the current transaction\nSyntax:\nSAVEPOINT savepoint_name\n\nURL: https://www.postgresql.org/docs/16/sql-savepoint.html\n\nNo help available for \"nope\".\nTry \\h with no arguments to see available help.\nCommand:     DROP TABLE\nDescription: remove a table\nSyntax:\nDROP TABLE [ IF EXISTS ] name [, ...] [ CASCADE | RESTRICT ]\n\nURL: https://www.postgresql.org/docs/16/sql-droptable.html\n\nCommand:     DROP TABLESPACE\nDescription: remove a tablespace\nSyntax:\nDROP TABLESPACE [ IF EXISTS ] name\n\nURL: https://www.postgresql.org/docs/16/sql-droptablespace.html\n\nCommand:     CREATE VIEW\nDescription: define a new view\nSyntax:\nCREATE [ OR REPLACE ] [ TEMP | TEMPORARY ] [ RECURSIVE ] VIEW name [ ( column_name [, ...] ) ]\n    [ WITH ( view_option_name [= view_option_value] [, ... ] ) ]\n    AS query\n    [ WITH [ CASCADED | LOCAL ] CHECK OPTION ]\n\nURL: https://www.postgresql.org/docs/16/sql-createview.html\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\? parts",
+  "sql": "\\copyright\n",
+  "out": "PostgreSQL Database Management System\n(also known as Postgres, formerly known as Postgres95)\n\nPortions Copyright (c) 1996-2023, PostgreSQL Global Development Group\n\nPortions Copyright (c) 1994, The Regents of the University of California\n\nPermission to use, copy, modify, and distribute this software and its\ndocumentation for any purpose, without fee, and without a written agreement\nis hereby granted, provided that the above copyright notice and this\nparagraph and the following two paragraphs appear in all copies.\n\nIN NO EVENT SHALL THE UNIVERSITY OF CALIFORNIA BE LIABLE TO ANY PARTY FOR\nDIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, INCLUDING\nLOST PROFITS, ARISING OUT OF THE USE OF THIS SOFTWARE AND ITS\nDOCUMENTATION, EVEN IF THE UNIVERSITY OF CALIFORNIA HAS BEEN ADVISED OF THE\nPOSSIBILITY OF SUCH DAMAGE.\n\nTHE UNIVERSITY OF CALIFORNIA SPECIFICALLY DISCLAIMS ANY WARRANTIES,\nINCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY\nAND FITNESS FOR A PARTICULAR PURPOSE.  THE SOFTWARE PROVIDED HEREUNDER IS\nON AN \"AS IS\" BASIS, AND THE UNIVERSITY OF CALIFORNIA HAS NO OBLIGATIONS TO\nPROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\cd \\setenv \\getenv",
+  "sql": "\\cd /tmp\n\\! pwd\n\\cd /nowhere\n\\setenv FOO bar\n\\! echo $FOO\n\\getenv foo FOO\n\\echo :foo\n\\setenv A=B c\n\\setenv FOO\n\\getenv\n",
+  "out": "/tmp\npsql:t.sql:3: error: \\cd: could not change directory to \"/nowhere\": No such file or directory\nbar\nbar\npsql:t.sql:8: error: \\setenv: environment variable name must not contain \"=\"\npsql:t.sql:10: error: \\getenv: missing required argument\n",
+  "code": 0
+ },
+ {
+  "name": "\\watch",
+  "sql": "SELECT 1 AS a \\watch c=0\nSELECT 1 AS a \\watch x\n",
+  "out": "psql:t.sql:1: error: \\watch: incorrect iteration count \"0\"\npsql:t.sql:2: error: \\watch: incorrect interval value \"x\"\n",
+  "code": 0
+ },
+ {
+  "name": "unfinished input",
+  "sql": "SELECT 1 AS a\n",
+  "out": " a \n---\n 1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "unfinished quote",
+  "sql": "SELECT 'open;\n",
+  "out": "psql:t.sql:1: ERROR:  unterminated quoted string at or near \"'open;\"\nLINE 1: SELECT 'open;\n               ^\n",
+  "code": 0
+ },
+ {
+  "name": "unterminated argument",
+  "sql": "\\echo 'open\nSELECT 1 AS a;\n",
+  "out": "psql:t.sql:1: error: unterminated quoted string\n\n a \n---\n 1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "\\q in a script",
+  "sql": "SELECT 1 AS a;\n\\q\nSELECT 2 AS b;\n",
+  "out": " a \n---\n 1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "begin atomic",
+  "sql": "CREATE FUNCTION two() RETURNS int BEGIN ATOMIC SELECT 1; SELECT CASE WHEN true THEN 2 END; END;\nSELECT two();\nCREATE TABLE begin1 (a int); SELECT 1 AS b;\n",
+  "out": "CREATE FUNCTION\n two \n-----\n   2\n(1 row)\n\nCREATE TABLE\n b \n---\n 1\n(1 row)\n\n",
+  "code": 0
+ },
+ {
+  "name": "notifications",
+  "sql": "LISTEN ch;\nNOTIFY ch, 'hello';\nUNLISTEN ch;\n",
+  "out": "LISTEN\nNOTIFY\nAsynchronous notification \"ch\" with payload \"hello\" received from server process with PID N.\nUNLISTEN\n",
+  "code": 0
+ },
+ {
+  "name": "\\sv and \\sf errors",
+  "sql": "\\sv products\n\\sv nothing\n\\sf nothing\n\\sf\n\\sv\n",
+  "out": "psql:t.sql:1: error: \"public.products\" is not a view\npsql:t.sql:2: error: ERROR:  relation \"nothing\" does not exist\npsql:t.sql:3: error: ERROR:  function \"nothing\" does not exist\npsql:t.sql:4: error: function name is required\npsql:t.sql:5: error: view name is required\n",
+  "code": 0
+ },
+ {
+  "name": "\\dt+ sizes",
+  "sql": "CREATE TABLE empty (a int);\n\\dt+ empty\n\\di+ customers_pkey\n",
+  "out": "CREATE TABLE\n                                    List of relations\n Schema | Name  | Type  |  Owner   | Persistence | Access method |  Size   | Description \n--------+-------+-------+----------+-------------+---------------+---------+-------------\n public | empty | table | postgres | permanent   | heap          | 0 bytes | \n(1 row)\n\n                                             List of relations\n Schema |      Name      | Type  |  Owner   |   Table   | Persistence | Access method | Size  | Description \n--------+----------------+-------+----------+-----------+-------------+---------------+-------+-------------\n public | customers_pkey | index | postgres | customers | permanent   | btree         | 16 kB | \n(1 row)\n\n",
+  "code": 0
+ }
+]

@@ -21,7 +21,9 @@ describe("help, man and which", () => {
 
   it("every manual page is about a command that exists", () => {
     run("sudo apt-get install -y cowsay figlet fortune-mod lolcat sl | cat");
-    for (const name of Object.keys(manual)) expect(run(`man ${name} | cat`), name).toContain("EXAMPLES");
+    // On the computer of the SQL tab: src/commands/sql/programs.test.ts asks there.
+    const elsewhere = ["psql", "createdb", "dropdb", "pg_dump"];
+    for (const name of Object.keys(manual).filter((n) => !elsewhere.includes(n))) expect(run(`man ${name} | cat`), name).toContain("EXAMPLES");
   });
 
   it("everything help lists has a page, and so has every command", () => {
