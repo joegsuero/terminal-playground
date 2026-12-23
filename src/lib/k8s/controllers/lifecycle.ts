@@ -1,11 +1,12 @@
 /** What keeps the cluster in order: namespaces that begin and end, things whose owner is gone, and the pods the node starts by itself. */
+import { usedBy } from "../admission";
 import { create, remove } from "../api";
 import type { Cluster } from "../Cluster";
 import { ROOT_CA } from "../kubelet/volumes";
 import { RESOURCES } from "../resources";
 import { staticPods } from "../system";
 import type { Pod } from "../types";
-import { stamp } from "../util";
+import { quantity, stamp } from "../util";
 
 const NAMESPACED = RESOURCES.filter((r) => r.namespaced).map((r) => r.kind);
 
@@ -58,5 +59,14 @@ export const mirrors = (cluster: Cluster): void => {
       pod.status = { phase: "Pending", qosClass: "Burstable", conditions: [{ type: "PodScheduled", status: "True", lastTransitionTime: stamp(cluster.now()) }] };
       cluster.add(pod);
     }
+  }
+};
+
+/** How much of each quota is in use. */
+export const quotas = (cluster: Cluster): void => {
+  for (const q of cluster.list("ResourceQuota")) {
+    const { hard = {} } = q.spec;
+    const used = usedBy(cluster, q.metadata.namespace!, Object.keys(hard));
+    cluster.change(q, (o) => void (o.status = { hard, used: Object.fromEntries(Object.entries(used).map(([k, v]) => [k, quantity(v, k)])) }));
   }
 };

@@ -5,7 +5,7 @@ import { applyDefaults } from "./defaults";
 import { ApiError, invalid, notFound } from "./errors";
 import { fullName, resourceOf } from "./resources";
 import type { KObject, Loose, Pod } from "./types";
-import { copy, stamp } from "./util";
+import { copy, stamp, suffix } from "./util";
 import { validate, validateUpdate } from "./validate";
 
 export interface WriteOptions {
@@ -30,10 +30,11 @@ const prepare = (cluster: Cluster, given: KObject): KObject => {
   const old = o.metadata.name ? cluster.find(o.kind, o.metadata.namespace, o.metadata.name) : undefined;
   if (old) throw new ApiError("AlreadyExists", `${old.metadata.deletionTimestamp ? "object is being deleted: " : ""}${fullName(r)} "${o.metadata.name}" already exists`);
   if (!["Pod", "Job"].includes(o.kind) || !o.status) delete o.status;
+  o.metadata.name ||= `${o.metadata.generateName}${suffix()}`;
   applyDefaults(o);
   admit(cluster, o);
-  const errors = validate(o.metadata.name ? o : { ...o, metadata: { ...o.metadata, name: "x" } });
-  if (errors.length > 0) throw invalid(o.kind, o.metadata.name ?? "", errors);
+  const errors = validate(o);
+  if (errors.length > 0) throw invalid(o.kind, o.metadata.name, errors);
   return o;
 };
 

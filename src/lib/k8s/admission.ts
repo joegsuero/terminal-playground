@@ -171,10 +171,7 @@ const admitJob = (job: KObject) => {
 export const admit = (cluster: Cluster, o: KObject): void => {
   if (o.kind === "Pod") admitPod(cluster, o as Pod);
   if (o.kind === "Service") admitService(cluster, o as Service);
-  if (o.kind === "Job") {
-    if (!o.metadata.name) o.metadata.name = `${o.metadata.generateName}${suffix()}`;
-    admitJob(o);
-  }
+  if (o.kind === "Job") admitJob(o);
   if (o.kind === "PersistentVolumeClaim" && o.spec) {
     o.spec.storageClassName ??= defaultClass(cluster);
     o.metadata.finalizers = [...new Set([...(o.metadata.finalizers ?? []), "kubernetes.io/pvc-protection"])];

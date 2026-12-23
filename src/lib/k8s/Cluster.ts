@@ -15,7 +15,7 @@ import { NodeEngine, POD_UID } from "./NodeEngine";
 import { fullName, resourceOf } from "./resources";
 import type { PodRun } from "./run";
 import type { Condition, EventObject, KObject, LabelSelector } from "./types";
-import { copy, hex, matches, newUid, same, stamp, suffix } from "./util";
+import { copy, hex, matches, newUid, same, stamp } from "./util";
 
 export interface Change {
   version: number;
@@ -136,8 +136,7 @@ export class Cluster {
   /** Put a new object. It is complete already: see api.ts for what people create. */
   add<T extends KObject>(object: T): T {
     const { kind, metadata } = object;
-    const name = metadata.name || `${metadata.generateName}${suffix()}`;
-    const { generateName, ...rest } = metadata;
+    const { name, generateName, ...rest } = metadata;
     const made = {
       ...object,
       metadata: { ...(generateName ? { generateName } : {}), ...rest, name, uid: metadata.uid ?? newUid(), resourceVersion: String(++this.version), ...(object.spec !== undefined && GENERATIONS.has(kind) ? { generation: 1 } : {}), creationTimestamp: stamp(this.now()) },
