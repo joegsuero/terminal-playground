@@ -8,6 +8,7 @@ import * as change from "./change";
 import { Context, KubectlError } from "./context";
 import { describe } from "./describe";
 import * as files from "./files";
+import { drain } from "./drain";
 import { Flags, GLOBAL } from "./flags";
 import { autoscale, createKind, expose, run, unknownCreate } from "./generate";
 import { events, get } from "./get";
@@ -21,7 +22,7 @@ const HANDLERS: Record<string, Handler> = {
   get, describe, events, run, expose, autoscale,
   apply: files.apply, replace: files.replace, diff: files.diff, delete: files.del,
   logs: live.logs, exec: live.exec, attach: live.attach, "port-forward": live.portForward, cp: live.cp,
-  scale: change.scale, edit: change.edit, patch: change.patch, label: change.label, annotate: change.annotate, cordon: change.cordon, uncordon: change.uncordon, taint: change.taint,
+  scale: change.scale, edit: change.edit, patch: change.patch, label: change.label, annotate: change.annotate, cordon: change.cordon, drain, uncordon: change.uncordon, taint: change.taint,
   "set image": change.setImage, "set env": change.setEnv, "set resources": change.setResources,
   "rollout status": change.rolloutStatus, "rollout history": change.rolloutHistory, "rollout undo": change.rolloutUndo, "rollout restart": change.rolloutRestart, "rollout pause": change.rolloutPause, "rollout resume": change.rolloutResume,
   explain: info.explain, "api-resources": info.apiResources, "api-versions": info.apiVersions, version: info.version, "cluster-info": info.clusterInfo, "top pod": info.topPod, "top node": info.topNode, wait: info.wait, "auth can-i": info.canI, "auth whoami": info.whoami,
@@ -29,9 +30,14 @@ const HANDLERS: Record<string, Handler> = {
 };
 
 /** Commands of the real one that are not here. */
-const NOT_HERE = new Set(["alpha", "certificate", "debug", "drain", "kustomize", "plugin", "proxy"]);
+const NOT_HERE = new Set(["alpha", "certificate", "kustomize", "plugin"]);
+/** And what to do in their place. */
+const INSTEAD: Record<string, string> = {
+  debug: "To look around from inside the cluster, start a pod of your own: kubectl run -it --rm look --image=busybox -- sh",
+  proxy: "To reach a program of the cluster from here: kubectl port-forward service/NAME 8080:80",
+};
 /** The short names of commands, and the ones with an s that people write. */
-const ALIASES: Record<string, string> = { ns: "namespace", cm: "configmap", sa: "serviceaccount", svc: "service", deploy: "deployment", cj: "cronjob", pods: "pod", po: "pod", nodes: "node", no: "node", log: "logs", "create-context": "set-context" };
+const ALIASES: Record<string, string> = { ns: "namespace", cm: "configmap", sa: "serviceaccount", svc: "service", deploy: "deployment", cj: "cronjob", ing: "ingress", pdb: "poddisruptionbudget", pc: "priorityclass", resourcequota: "quota", pods: "pod", po: "pod", nodes: "node", no: "node", log: "logs", "create-context": "set-context" };
 /** Whether the word after an option is its value: `kubectl -n dev get pods`. */
 const takesValue = (command: string, option: string) => [...(usageOf(command)?.flags ?? []), ...GLOBAL].some((f) => f.value === true && (option === `--${f.name}` || (f.short && option === `-${f.short}`)));
 
@@ -72,14 +78,14 @@ const split = (args: string[]): { command: string; rest: string[] } => {
       continue;
     }
     if (!command) {
+      if (Object.hasOwn(INSTEAD, word)) throw new KubectlError("", `(kubectl ${word} is not simulated in this playground: nothing was done. ${INSTEAD[word]})`, true);
       if (NOT_HERE.has(word)) throw new KubectlError("", `(kubectl ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
       unknown(word, "kubectl", topCommands());
     }
     if (command === "create") {
-      if (["clusterrole", "clusterrolebinding", "role", "rolebinding", "ingress", "poddisruptionbudget", "pdb", "priorityclass", "quota", "token"].includes(word)) throw new KubectlError("", `(kubectl create ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
+      if (word === "token") throw new KubectlError("", `(kubectl create ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
       unknownCreate(rest.filter((w) => !w.startsWith("-")));
     }
-    if (command === "create secret" && ["tls", "docker-registry"].includes(word)) throw new KubectlError("", `(kubectl create secret ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
     rest.unshift(...before.splice(mark));
     if (["set", "rollout", "top", "config", "auth"].includes(command)) unknown(word, `kubectl ${command}`, all);
     break;

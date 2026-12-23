@@ -8,13 +8,17 @@ import { Cluster, ClusterData } from "./Cluster";
 import { CONTROLLERS } from "./controllers";
 import { applyDefaults } from "./defaults";
 import { holdContainers, wakeContainers } from "./kubelet";
+import { INGRESS_IMAGE, INGRESS_OBJECTS, ingressServers } from "./ingress";
 import { NodeEngine } from "./NodeEngine";
+import { RBAC_OBJECTS } from "./rbac";
 import type { Condition, KObject, Node, Pod } from "./types";
 import { stamp } from "./util";
 
 export const VERSION = "v1.31.0";
 export const NODE = "kind-control-plane";
 export const NODE_IP = "172.18.0.2";
+/** Where the programs of the cluster are, and not those of whoever uses it. */
+export const SYSTEM_NAMESPACES = ["kube-system", "local-path-storage", "ingress-nginx"];
 /** How long ago the cluster was made. */
 const AGE = 26 * 3_600_000;
 
@@ -24,6 +28,8 @@ interface SystemImage {
   port?: number;
   /** What it says when it starts. */
   log(pod: Pod): string[];
+  /** What it does besides being there, port by port. */
+  serves?: typeof ingressServers;
 }
 
 const klog = (at: string, text: string, level = "I") => {
@@ -42,6 +48,10 @@ export const SYSTEM_IMAGES: Record<string, SystemImage> = {
   "registry.k8s.io/coredns/coredns:v1.11.1": { size: "59.8MB", command: ["/coredns"], port: 53, log: () => [".:53", "[INFO] plugin/reload: Running configuration SHA512 = 591cf328cccc12bc490481273e738df59329c62c0b729d94e8b61db9961c2fa5f046dd37f1cf888b953814040d180f52594972691cd6ff41be96639138a43908", "CoreDNS-1.11.1", "linux/amd64, go1.20.7, ae2bbc2"] },
   "docker.io/kindest/kindnetd:v20240813-c6f155d6": { size: "68.4MB", command: ["/bin/kindnetd"], log: () => [klog("main.go:109", "connected to apiserver: https://kind-control-plane:6443"), klog("main.go:139", `hostIP = ${NODE_IP}\npodIP = ${NODE_IP}`), klog("main.go:299", `Handling node with IPs: map[${NODE_IP}:{}]`), klog("main.go:301", "handling current node")] },
   "docker.io/kindest/local-path-provisioner:v20240813-c6f155d6": { size: "45.1MB", command: ["/local-path-provisioner"], log: () => [klog("controller.go:824", "Starting provisioner controller rancher.io/local-path_local-path-provisioner!"), klog("controller.go:873", "Started provisioner controller rancher.io/local-path_local-path-provisioner!")] },
+  [INGRESS_IMAGE]: {
+    size: "287MB", command: ["/nginx-ingress-controller"], port: 10254, serves: ingressServers,
+    log: (pod) => ["-------------------------------------------------------------------------------\nNGINX Ingress controller\n  Release:       v1.11.1\n  Build:         7c44f992012555ff7f4e47c08d7c542ca9b4b1f7\n  Repository:    https://github.com/kubernetes/ingress-nginx\n  nginx version: nginx/1.25.5\n\n-------------------------------------------------------------------------------\n", klog("main.go:205", '"Creating API client" host="https://10.96.0.1:443"'), klog("main.go:248", `"Running in Kubernetes cluster" major="1" minor="31" git="${VERSION}" state="clean"`), klog("nginx.go:271", '"Starting NGINX Ingress controller"'), klog("controller.go:193", '"Configuration changes detected, backend reload required"'), klog("event.go:377", `Event(v1.ObjectReference{Kind:"Pod", Namespace:"ingress-nginx", Name:"${pod.metadata.name}"}): type: 'Normal' reason: 'RELOAD' NGINX reload triggered due to a change in configuration`)],
+  },
   "registry.k8s.io/metrics-server/metrics-server:v0.7.2": { size: "67.1MB", command: ["/metrics-server"], port: 10250, log: () => [klog("serving.go:374", "Generated self-signed cert (/tmp/apiserver.crt, /tmp/apiserver.key)"), klog("secure_serving.go:213", "Serving securely on [::]:10250")] },
 };
 
@@ -50,7 +60,7 @@ apiVersion: v1
 kind: Node
 metadata:
   name: ${NODE}
-  labels: { beta.kubernetes.io/arch: amd64, beta.kubernetes.io/os: linux, kubernetes.io/arch: amd64, kubernetes.io/hostname: ${NODE}, kubernetes.io/os: linux, node-role.kubernetes.io/control-plane: "" }
+  labels: { beta.kubernetes.io/arch: amd64, beta.kubernetes.io/os: linux, kubernetes.io/arch: amd64, kubernetes.io/hostname: ${NODE}, kubernetes.io/os: linux, ingress-ready: "true", node-role.kubernetes.io/control-plane: "" }
   annotations:
     kubeadm.alpha.kubernetes.io/cri-socket: unix:///run/containerd/containerd.sock
     node.alpha.kubernetes.io/ttl: "0"
@@ -275,7 +285,7 @@ export const newCluster = (docker = new DockerEngine({ host: createKubernetesHos
     const [node] = parseManifest(START) as unknown as Node[];
     node.status!.conditions = nodeConditions(stamp(cluster.now()));
     cluster.add(node);
-    for (const o of parseManifest(OBJECTS) as unknown as KObject[]) {
+    for (const o of parseManifest(`${OBJECTS}---${INGRESS_OBJECTS}${RBAC_OBJECTS}`) as unknown as KObject[]) {
       if (o.kind === "Endpoints") cluster.add({ ...o, metadata: { ...o.metadata, namespace: "default" } });
       else create(cluster, o);
     }

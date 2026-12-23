@@ -114,7 +114,7 @@ export const curl: Command = {
       const said: string[] = [];
       let failure = "";
       for (;;) {
-        const ip = /^(localhost|127\.)/.test(u.host) ? "127.0.0.1" : fs.lookup(u.host)?.ip ?? addressOf(u.host);
+        const ip = /^(localhost$|127\.)/.test(u.host) ? "127.0.0.1" : fs.lookup(u.host)?.ip ?? addressOf(u.host);
         const version = u.scheme === "https" ? "HTTP/2" : "HTTP/1.1";
         const authority = [80, 443].includes(u.port) ? u.host : `${u.host}:${u.port}`;
         res = fs.request({ ...u, headers }, method === "HEAD" ? "GET" : method, content);
@@ -124,13 +124,18 @@ export const curl: Command = {
           else said.push(`*   Trying ${ip}:${u.port}...`, ...(res.error === "refused" || res.error === "timeout" ? [`* connect to ${ip} port ${u.port} failed: Connection ${res.error === "timeout" ? "timed out" : "refused"}`, `* ${failure.replace(/^curl: \(\d+\) /, "")}`] : [`* Connected to ${u.host} (${ip}) port ${u.port} (#0)`]), "* Closing connection 0");
           break;
         }
+        if (res.untrusted && !o.has("k")) {
+          failure = "curl: (60) SSL certificate problem: self-signed certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the web page mentioned above.";
+          said.push(`*   Trying ${ip}:${u.port}...`, `* Connected to ${u.host} (${ip}) port ${u.port} (#0)`, "* ALPN: offers h2,http/1.1", "* TLSv1.3 (OUT), TLS alert, unknown CA (560):", "* SSL certificate problem: self-signed certificate", "* Closing connection 0");
+          break;
+        }
         const size = contentSize(res.body);
         const answer: [string, string][] = [["Date", strftime("%a, %d %b %Y %H:%M:%S GMT", new Date(), true)], ["Content-Type", res.type], ["Content-Length", String(size)], ...Object.entries(res.headers ?? {})];
         const low = version === "HTTP/2";
         const answerLines = [`${version} ${res.status}${low ? " " : ` ${res.reason}`}`, ...answer.map(([k, v]) => `${low ? k.toLowerCase() : k}: ${v}`), ""];
         said.push(
           `*   Trying ${ip}:${u.port}...`, `* Connected to ${u.host} (${ip}) port ${u.port} (#0)`,
-          ...(low ? ["* ALPN: offers h2,http/1.1", "* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384", "* ALPN: server accepted h2", "* Server certificate:", `*  subject: CN=${u.host}`, "*  SSL certificate verify ok.", "* using HTTP/2"] : []),
+          ...(low ? ["* ALPN: offers h2,http/1.1", "* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384", "* ALPN: server accepted h2", "* Server certificate:", `*  subject: ${res.untrusted ?? `CN=${u.host}`}`, `*  SSL certificate verify ${res.untrusted ? "result: self-signed certificate (18), continuing anyway" : "ok"}.`, "* using HTTP/2"] : []),
           `> ${method} ${u.path} ${version}`, `> Host: ${headers.Host ?? authority}`, ...Object.entries(headers).filter(([k]) => k !== "Host").map(([k, v]) => `> ${low ? k.toLowerCase() : k}: ${v}`), "> ", ...answerLines.map((l) => `< ${l}`)
         );
         if (head || o.has("i")) shown += answerLines.join("\n") + "\n";
@@ -157,7 +162,7 @@ export const curl: Command = {
       }
       if (!failure && o.has("f", "fail-with-body") && "status" in res && res.status >= 400) failure = `curl: (22) The requested URL returned error: ${res.status}`;
       if (o.has("v")) result.push(info([...said, ...(failure ? [] : [`* Connection #0 to host ${u.host} left intact`])].join("\n")));
-      if (!("error" in res) && (!failure || o.has("fail-with-body"))) {
+      if (!("error" in res) && (!failure || (o.has("fail-with-body") && !failure.includes("(60)")))) {
         const content = head ? shown : shown + res.body;
         const name = outputs[i] ?? (o.has("O") ? baseName(u.path.split("?")[0]) : undefined);
         const file = name === undefined || name === "-" ? undefined : o.get("output-dir") ? `${o.get("output-dir")}/${name}` : name;
@@ -183,7 +188,7 @@ export const curl: Command = {
       }
       const template = o.get("w");
       if (template !== undefined) {
-        const answered = "error" in res ? null : res;
+        const answered = "error" in res || failure.includes("(60)") ? null : res;
         const url = `${u.scheme}://${u.host}${[80, 443].includes(u.port) ? "" : `:${u.port}`}${u.path}`;
         const values: Record<string, string> = {
           http_code: String(answered?.status ?? 0).padStart(3, "0"), content_type: answered?.type ?? "", size_download: String(answered && !head ? contentSize(answered.body) : 0), size_upload: String(contentSize(data ?? "")), size_header: String(contentSize(shown)),

@@ -11,6 +11,7 @@ import { configPath, Context, fail, KubectlError, writeConfig } from "./context"
 import { tableOf } from "./format";
 import { valuesAt } from "./jsonpath";
 import { isTable, jsonOf, nameOf, printObjects, yamlOf } from "./output";
+import { groupsOf, may, Rule, rulesFor } from "@/lib/k8s/rbac";
 import { filterOf, findObjects, readFiles, readTargets, resourceText } from "./select";
 import { ageOf } from "./tables";
 
@@ -278,24 +279,32 @@ export function* wait(ctx: Context): Running<number | void> {
 
 const VERBS = ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection", "*", "use", "bind", "impersonate", "escalate", "approve"];
 
+/** [get list], [] : a list as Go prints it. */
+const words = (list: string[] | undefined) => `[${(list ?? []).join(" ")}]`;
+/** One row for each resource of each rule. */
+export const ruleRows = (rules: Rule[]): string[][] =>
+  rules.flatMap((r) => [...(r.apiGroups ?? []).flatMap((g) => (r.resources ?? []).map((name) => [g ? `${name}.${g}` : name, "[]", words(r.resourceNames), words(r.verbs)])), ...(r.nonResourceURLs?.length ? r.nonResourceURLs.map((u) => ["", `[${u}]`, "[]", words(r.verbs)]) : [])]);
+export const RULE_HEADER = ["Resources", "Non-Resource URLs", "Resource Names", "Verbs"];
+
 export function* canI(ctx: Context): Running<number | void> {
   const { flags } = ctx;
-  if (flags.has("list")) {
-    return ctx.out(tableOf(["Resources", "Non-Resource URLs", "Resource Names", "Verbs"], [["*.*", "[]", "[]", "[*]"], ["", "[*]", "[]", "[*]"], ["selfsubjectreviews.authentication.k8s.io", "[]", "[]", "[create]"], ["selfsubjectaccessreviews.authorization.k8s.io", "[]", "[]", "[create]"]]));
-  }
-  const [verb, what] = flags.args;
+  if (flags.has("list")) return ctx.out(tableOf(flags.has("no-headers") ? null : RULE_HEADER, ruleRows(rulesFor(ctx.cluster, ctx.user, ctx.namespace)).sort((a, b) => Number(!a[0]) - Number(!b[0]))));
+  const [verb, what, named] = flags.args;
   if (!verb || !what || flags.args.length > 3) return void fail("you must specify two arguments: verb resource or verb resource/resourceName.\nSee 'kubectl auth can-i -h' for help and examples.");
   if (!VERBS.includes(verb)) ctx.warn(`Warning: verb '${verb}' is not a known verb`);
+  const [type, name = named] = what.split("/");
+  const r = what.startsWith("/") || what === "*" ? undefined : findResource(type);
   if (!what.startsWith("/") && what !== "*") {
-    const r = findResource(what.split("/")[0]);
-    if (!r) ctx.warn(`Warning: the server doesn't have a resource type '${what.split("/")[0]}'`);
+    if (!r) ctx.warn(`Warning: the server doesn't have a resource type '${type}'`);
     else if (!r.namespaced && !flags.has("all-namespaces")) ctx.warn(`Warning: resource '${r.plural}' is not namespace scoped${r.group ? ` in group '${r.group}'` : ""}\n`);
   }
-  // The user of ~/.kube/config is the administrator of the cluster.
-  if (!flags.has("quiet")) ctx.out("yes");
+  const under = flags.get("subresource");
+  const yes = may(ctx.cluster, ctx.user, what.startsWith("/") ? { verb, path: what } : { verb, group: r?.group ?? (what === "*" ? "*" : ""), resource: `${r?.plural ?? type}${under ? `/${under}` : ""}`, name, namespace: flags.has("all-namespaces") ? undefined : ctx.namespace });
+  if (!flags.has("quiet")) ctx.out(yes ? "yes" : "no");
+  return yes ? 0 : 1;
 }
 
 export function* whoami(ctx: Context): Running<number | void> {
-  ctx.out(tableOf(["ATTRIBUTE", "VALUE"], [["Username", "kubernetes-admin"], ["Groups", "[kubeadm:cluster-admins system:authenticated]"]]));
+  ctx.out(tableOf(["ATTRIBUTE", "VALUE"], [["Username", ctx.user], ["Groups", words(groupsOf(ctx.user))]]));
 }
 

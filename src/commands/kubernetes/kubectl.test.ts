@@ -25,7 +25,7 @@ const pod = (app: string) => run(`kubectl get pods -l app=${app} -o jsonpath='{.
 
 describe("the session", () => {
   it("is a shell with kubectl, k, manifests and an access to the cluster", () => {
-    expect(run("pwd; ls -A; ls manifests; alias k").out).toBe("/home/user\n.bash_history\n.bashrc\n.kube\napp\nmanifests\nconfig.yaml\ndeployment.yaml\npod.yaml\nservice.yaml\nalias k='kubectl'");
+    expect(run("pwd; ls -A; ls manifests; alias k").out).toBe("/home/user\n.bash_history\n.bashrc\n.kube\napp\nkind.yaml\nmanifests\nconfig.yaml\ndeployment.yaml\npod.yaml\nservice.yaml\nalias k='kubectl'");
     expect(run("k get nodes --no-headers | awk '{print $1, $2}'").out).toBe("kind-control-plane Ready");
     expect(run("which kubectl").out).toBe("/usr/bin/kubectl");
     expect(sh.s.getStatus()).toBe("0/0 pods running");
@@ -66,7 +66,7 @@ describe("the session", () => {
   it("says when there is no cluster to talk to", () => {
     run("mv .kube/config .kube/other");
     expect(run("kubectl get pods")).toMatchObject({ code: 1, err: expect.stringContaining("The connection to the server localhost:8080 was refused - did you specify the right host or port?") });
-    expect(run("KUBECONFIG=.kube/other kubectl get ns --no-headers | wc -l").out).toBe("5");
+    expect(run("KUBECONFIG=.kube/other kubectl get ns --no-headers | wc -l").out).toBe("6");
     expect(run("kubectl version --client").out).toBe("Client Version: v1.31.0\nKustomize Version: v5.4.2");
   });
 });
@@ -103,8 +103,8 @@ describe("kubectl get", () => {
     expect(run("kubectl get pods --color").err).toBe("error: unknown flag: --color\nSee 'kubectl get --help' for usage.");
     expect(run("kubectl get pod/a svc").err).toContain("error: there is no need to specify a resource type as a separate argument");
     expect(run("kubectl gett pods").err).toBe('error: unknown command "gett" for "kubectl"\n\nDid you mean this?\n\tget\n\tset');
-    expect(run("kubectl get pods --as=ana").note).toContain("does not simulate it");
-    expect(run("kubectl debug x").note).toContain("does not simulate it");
+    expect(run("kubectl get pods --token=x").note).toContain("does not simulate it");
+    expect(run("kubectl plugin list").note).toContain("does not simulate it");
     expect(run("kubectl get").err).toContain("You must specify the type of resource to get.");
   });
 });

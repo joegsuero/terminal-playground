@@ -53,7 +53,7 @@ export const completeKubectl = (sh: KubernetesSession, words: string[], word: st
   if (command === "create") return under;
   if (command === "explain") return RESOURCES.map((r) => r.plural);
   if (command === "config use-context") return (config.contexts ?? []).map((c) => c.name);
-  if (command === "cordon" || command === "uncordon" || command === "top node") return names("Node");
+  if (command === "cordon" || command === "uncordon" || command === "drain" || command === "top node") return names("Node");
   if (OF_PODS.has(command)) {
     if (command === "cp" && (args.length > 1 || /^[./~]/.test(word))) return "files";
     if (args.length && command !== "cp") return [];

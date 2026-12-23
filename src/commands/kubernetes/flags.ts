@@ -36,7 +36,7 @@ s/server= The address and port of the Kubernetes API server
 v/v=0 number for the log level verbosity
 `);
 /** Global options that are read, but would do nothing here. */
-const IGNORED = new Set(["as", "cluster", "insecure-skip-tls-verify", "server", "token", "user"]);
+const IGNORED = new Set(["cluster", "insecure-skip-tls-verify", "server", "token", "user"]);
 
 export class Flags {
   private readonly given: [string, string | true][] = [];
@@ -55,7 +55,7 @@ export class Flags {
     const all = [...known, ...GLOBAL];
     const see = `\nSee 'kubectl${command ? ` ${command}` : ""} --help' for usage.`;
     const put = (flag: Flag, value: string | true) => {
-      if (IGNORED.has(flag.name)) throw new KubectlError("", `(--${flag.name} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
+      if (GLOBAL.includes(flag) && IGNORED.has(flag.name)) throw new KubectlError("", `(--${flag.name} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
       this.given.push([flag.name, value]);
     };
     for (let i = 0; i < args.length; i++) {

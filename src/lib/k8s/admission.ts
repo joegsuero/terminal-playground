@@ -1,6 +1,7 @@
 /** The last word before an object is kept: accounts, addresses, limits and quotas. */
 import type { Cluster } from "./Cluster";
 import { ApiError } from "./errors";
+import { ingressClash } from "./ingress";
 import { fullName, resourceOf } from "./resources";
 import type { Container, KObject, Loose, Pod, PodSpec, Service, Toleration } from "./types";
 import { amount, newUid, quantity, requestsOf, same, suffix } from "./util";
@@ -148,7 +149,8 @@ const admitService = (cluster: Cluster, s: Service, old?: Service) => {
       if (taken.has(p.nodePort)) throw bad("provided port is already allocated");
     } else {
       p.nodePort = old?.spec?.ports?.find((o) => o.port === p.port && (o.name ?? "") === (p.name ?? ""))?.nodePort;
-      while (!p.nodePort || taken.has(p.nodePort)) p.nodePort = 30000 + Math.floor(Math.random() * 2768);
+      // The first 86 are left for those who choose one.
+      while (!p.nodePort || taken.has(p.nodePort)) p.nodePort = 30086 + Math.floor(Math.random() * 2682);
     }
     taken.add(p.nodePort);
   });
@@ -168,6 +170,11 @@ const admitJob = (job: KObject) => {
   metadata.labels = { ...spec.template.metadata.labels, ...metadata.labels };
 };
 
+const checkIngress = (cluster: Cluster, o: KObject) => {
+  const clash = o.spec && ingressClash(cluster, o);
+  if (clash) throw new ApiError("BadRequest", clash);
+};
+
 export const admit = (cluster: Cluster, o: KObject): void => {
   if (o.kind === "Pod") admitPod(cluster, o as Pod);
   if (o.kind === "Service") admitService(cluster, o as Service);
@@ -177,7 +184,10 @@ export const admit = (cluster: Cluster, o: KObject): void => {
     o.metadata.finalizers = [...new Set([...(o.metadata.finalizers ?? []), "kubernetes.io/pvc-protection"])];
     o.status = { phase: "Pending" };
   }
-  if (o.kind === "Ingress") o.status = { loadBalancer: {} };
+  if (o.kind === "Ingress") {
+    o.status = { loadBalancer: {} };
+    checkIngress(cluster, o);
+  }
   if (o.kind === "Service") (o as KObject).status = { loadBalancer: {} };
   if (o.kind === "Namespace") o.status = { phase: "Active" };
   if (o.kind === "PersistentVolume") o.status = { phase: "Pending" };
@@ -185,6 +195,7 @@ export const admit = (cluster: Cluster, o: KObject): void => {
 };
 
 export const admitUpdate = (cluster: Cluster, old: KObject, next: KObject): void => {
+  if (old.kind === "Ingress") checkIngress(cluster, next);
   if (old.kind === "Service") admitService(cluster, next as Service, old as Service);
   // What the server wrote in a job stays there when the manifest is applied again.
   if (old.kind === "Job" && same({ ...old.spec.template, metadata: 0 }, { ...next.spec?.template, metadata: 0 })) {

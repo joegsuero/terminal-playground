@@ -56,7 +56,11 @@ export const createObject = (ctx: Context, o: KObject, source?: string): KObject
   const dry = dryRun(ctx);
   try {
     decode(o, strict(ctx));
-    if (dry !== "client") checkNew(o, source);
+    const r = resourceOf(o.kind);
+    if (dry !== "client") {
+      ctx.checkAccess("create", r, r.namespaced ? o.metadata.namespace ?? ctx.namespace : undefined);
+      checkNew(o, source);
+    }
     const made = ctx.flags.has("save-config") ? annotated(o) : o;
     const result = dry === "client" ? made : create(ctx.cluster, made, { dryRun: dry === "server" });
     report(ctx, result, "created", dry);

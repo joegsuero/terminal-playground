@@ -3,6 +3,9 @@ import { rawText } from "@/lib/process";
 import type { ProcessIO } from "@/lib/process";
 import type { KubernetesSession } from "@/lib/KubernetesSession";
 import type { Cluster } from "@/lib/k8s/Cluster";
+import { ApiError } from "@/lib/k8s/errors";
+import { ADMIN, may, refusal } from "@/lib/k8s/rbac";
+import type { Resource } from "@/lib/k8s/resources";
 import type { Loose } from "@/lib/k8s/types";
 import { parseManifest, toYaml, YamlError } from "@/lib/yaml";
 import type { ShellSession } from "@/lib/ShellSession";
@@ -64,6 +67,8 @@ export class Context {
   readonly namespace: string;
   /** Someone said which one: a manifest cannot say another. */
   readonly named: boolean;
+  /** Who asks: the administrator, or the one of --as. */
+  readonly user: string;
   /** An error was printed: the command fails, but goes on. */
   failed = false;
 
@@ -77,6 +82,8 @@ export class Context {
     const context = flags.get("context") ?? this.config["current-context"];
     const found = this.config.contexts?.find((c) => c.name === context);
     if (flags.get("context") !== undefined && !found) throw new KubectlError(`context "${context}" does not exist`);
+    this.user = flags.get("as") ?? ADMIN;
+    if (flags.has("as") && !/^(get|describe|delete|run|create.*|auth.*)$/.test(flags.command)) throw new KubectlError("", `(--as works here with get, describe, create, run, delete and auth can-i: nothing was done)`, true);
     this.named = flags.has("namespace");
     this.namespace = flags.get("namespace") || found?.context.namespace || "default";
   }
@@ -92,6 +99,11 @@ export class Context {
     }
     if (server !== "https://127.0.0.1:36443") throw new KubectlError(`The connection to the server ${server.replace(/^https?:\/\//, "")} was refused - did you specify the right host or port?`, "(the cluster of this playground is at https://127.0.0.1:36443)", true);
     return this;
+  }
+
+  /** Stop when the one who asks may not do it. */
+  checkAccess(verb: string, r: Resource, namespace?: string, name?: string): void {
+    if (!may(this.cluster, this.user, { verb, group: r.group, resource: r.plural, namespace, name })) throw new ApiError("Forbidden", refusal(this.user, verb, r, namespace, name));
   }
 
   /** Print to standard output, with a line break at the end if there was none. */

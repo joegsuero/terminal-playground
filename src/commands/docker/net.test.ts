@@ -16,6 +16,15 @@ beforeEach(() => {
 });
 
 describe("from the host", () => {
+  it("knows itself by localhost, by anything.localhost and by the names of /etc/hosts, and tells the server which one", () => {
+    run("docker run -d --name web -p 80:80 nginx");
+    run(`docker exec web sh -c "printf 'server { listen 80; server_name shop.local; return 200 shop; }\\nserver { listen 80 default_server; return 200 other; }' > /etc/nginx/conf.d/default.conf && nginx -s reload"`);
+    expect(run("curl -s web.localhost").out).toBe("other");
+    expect(run("curl shop.local").err + run("curl -s shop.local").out).not.toContain("shop\n");
+    run("echo '127.0.0.1 shop.local # mine' | sudo tee -a /etc/hosts");
+    expect(run("curl -s shop.local; curl -s -H 'Host: shop.local' localhost; wget -qO- shop.local").out).toBe("shopshopshop");
+  });
+
   it("curl reaches a published port, and what nginx serves", () => {
     run("docker run -d --name web -p 8080:80 nginx");
     expect(run("curl -s localhost:8080").out).toContain("Welcome to nginx!");

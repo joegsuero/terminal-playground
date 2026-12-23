@@ -409,6 +409,13 @@ const writeManaged = (cluster: Cluster, engine: NodeEngine, pod: Pod, id: string
   file("/etc/resolv.conf", pod.spec!.dnsPolicy === "Default" || pod.spec!.hostNetwork ? "nameserver 172.18.0.1\noptions ndots:0\n" : `search ${namespace}.svc.cluster.local svc.cluster.local cluster.local\nnameserver ${cluster.dns}\noptions ndots:5\n`);
 };
 
+/** Another line in the log of a program of the cluster. */
+const note = (record: DockerContainer, text: string) => {
+  const logs = (record.logs ??= []);
+  logs.push({ at: Date.now(), text });
+  if (logs.length > 500) logs.shift();
+};
+
 /** Make the main process of a container, ready for its first step. Returns why it cannot be. */
 const launch = (cluster: Cluster, engine: NodeEngine, pod: Pod, id: string, muted = false): string | null => {
   const record = recordOf(engine, id)!;
@@ -421,6 +428,7 @@ const launch = (cluster: Cluster, engine: NodeEngine, pod: Pod, id: string, mute
     engine.update(id, { status: "stopped", exitCode: 128 });
     return process.reason;
   }
+  for (const [port, server] of about?.serves?.(cluster, (text) => note(record, text)) ?? []) machine.servers.set(port, server);
   writeManaged(cluster, engine, pod, id);
   engine.update(id, { status: "running", startedAt: record.startedAt ?? new Date().toISOString() });
   return null;

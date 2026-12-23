@@ -10,7 +10,7 @@ import { valuesAt } from "./jsonpath";
 export const resourceNamed = (word: string): Resource => findResource(word) ?? fail(`the server doesn't have a resource type "${word}"`);
 
 /** A kind the playground lists but does nothing with. */
-const IDLE = new Set(["NetworkPolicy", "Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding", "CustomResourceDefinition", "PodDisruptionBudget", "ReplicationController", "PodTemplate", "IngressClass", "RuntimeClass", "CertificateSigningRequest", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "APIService", "FlowSchema", "PriorityLevelConfiguration", "CSIDriver", "CSINode", "CSIStorageCapacity", "VolumeAttachment", "Lease", "Ingress"]);
+const IDLE = new Set(["NetworkPolicy", "CustomResourceDefinition", "ReplicationController", "PodTemplate", "RuntimeClass", "CertificateSigningRequest", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "APIService", "FlowSchema", "PriorityLevelConfiguration", "CSIDriver", "CSINode", "CSIStorageCapacity", "VolumeAttachment", "Lease"]);
 export const checkSimulated = (kind: string): void => void (IDLE.has(kind) && notSimulated(`The kind ${kind}`));
 
 export interface Wanted {
@@ -77,6 +77,7 @@ export const findObjects = (ctx: Context, args: string[], options: { missing?: (
   const objects: KObject[] = [];
   for (const { resource, name } of wanted) {
     const namespace = resource.namespaced ? ctx.namespace : undefined;
+    ctx.checkAccess(ctx.flags.command === "delete" ? "delete" : name ? "get" : "list", resource, everywhere ? undefined : namespace, name);
     if (!name) {
       objects.push(...ctx.cluster.list(resource.kind, everywhere ? undefined : namespace).filter(fits).sort(byName));
       continue;
@@ -114,14 +115,22 @@ const filesAt = (ctx: Context, path: string, deep: boolean, top = true): string[
   return found;
 };
 
+const isJson = (text: string): boolean => {
+  try {
+    return /^\s*[{[]/.test(text) && Boolean(JSON.parse(text));
+  } catch {
+    // YAML has braces too: {apiVersion: v1}
+    return false;
+  }
+};
+
 /** The documents of a text, as objects. */
 export const parseObjects = (text: string, source: string): Loose[] => {
   try {
-    const all = /^\s*[{[]/.test(text) ? [JSON.parse(text)] : (parseManifest(text) as Loose[]);
+    const all = isJson(text) ? [JSON.parse(text)] : (parseManifest(text) as Loose[]);
     return all.flatMap((o) => (o?.kind === "List" || (Array.isArray(o?.items) && /List$/.test(o.kind ?? "")) ? o.items : [o]));
   } catch (e) {
     if (e instanceof YamlError) return fail(`error parsing ${source}: error converting YAML to JSON: ${e.message}`);
-    if (e instanceof SyntaxError) return fail(`error parsing ${source}: error converting YAML to JSON: yaml: line 1: did not find expected node content`);
     throw e;
   }
 };

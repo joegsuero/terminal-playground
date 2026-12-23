@@ -99,7 +99,7 @@ export const hostNetwork = (engine: DockerEngine) => {
       return found ? { ip: found.ip, name: "" } : null;
     },
     request: (url: ParsedUrl, method: string, data?: string): WebResult => {
-      if (LOCAL.test(url.host) || url.host === "docker-playground") {
+      if (LOCAL.test(url.host)) {
         for (const c of running(engine)) {
           const mapping = c.ports.find((p) => Number(p.split(":")[0]) === url.port);
           if (!mapping) continue;

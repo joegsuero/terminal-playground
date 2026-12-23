@@ -60,11 +60,11 @@ export class DockerSession extends ShellSession {
   // ---- Network ----------------------------------------------------------------
 
   lookup(host: string): Host | null {
-    return hostNetwork(this.engine).lookup(host);
+    return hostNetwork(this.engine).lookup(host) ?? super.lookup(host);
   }
 
   request(url: ParsedUrl, method = "GET", data?: string): WebResult {
-    const result = hostNetwork(this.engine).request(url, method, data);
+    const result = hostNetwork(this.engine).request(this.atHome(url), method, data);
     return "error" in result && result.error === "refused" ? super.request(url, method, data) : result;
   }
 
