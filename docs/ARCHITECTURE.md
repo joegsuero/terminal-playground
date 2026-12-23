@@ -69,6 +69,14 @@ system, so `wc -l`, `>>` and `diff` need no special cases.
 `__fixtures__/bash-cases.json` holds scripts with the output and status a real
 bash gave them, and `interpreter.test.ts` holds the sandbox to them.
 
+## Users and permissions
+
+`access.ts` decides from a file's owner, group and mode whether the session's
+`user` may read, write or enter it. The facade methods that change files return
+`false` when they may not, with the system's message in `session.problem`;
+`whyMissing(path)` explains why `getFile` found nothing. Users and groups live in
+`/etc/passwd` and `/etc/group` in the virtual file system.
+
 ## Commands
 
 A Linux command is a module exporting a `Command` (`src/types/types.ts`):

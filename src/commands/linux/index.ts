@@ -3,11 +3,6 @@ import { clear } from "./clear";
 import { pwd } from "./pwd";
 import { ls } from "./ls";
 import { cd } from "./cd";
-import { mkdir } from "./mkdir";
-import { touch } from "./touch";
-import { rm } from "./rm";
-import { cp } from "./cp";
-import { mv } from "./mv";
 import { diff } from "./diff";
 import { du, find } from "./find";
 import { grep } from "./grep";
@@ -17,10 +12,8 @@ import { top } from "./top";
 import { df } from "./df";
 import { free } from "./free";
 import { uname } from "./uname";
-import { whoami } from "./whoami";
 import { date } from "./date";
 import { uptime } from "./uptime";
-import { chmod } from "./chmod";
 import { wget } from "./wget";
 import { curl } from "./curl";
 import { file } from "./file";
@@ -32,6 +25,8 @@ import { nano, vim } from "./editors";
 import { echo, printf, seq } from "./print";
 import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
 import { env, printenv } from "./env";
+import { chgrp, chmod, chown, cp, mkdir, mv, rm, rmdir, touch, umask } from "./manage";
+import { groupadd, groups, id, su, sudo, useradd, userdel, usermod, whoami } from "./users";
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
@@ -72,6 +67,18 @@ export const commands: Record<string, Command> = {
   echo: echo,
   printf: printf,
   chmod: chmod,
+  chown: chown,
+  chgrp: chgrp,
+  umask: umask,
+  sudo: sudo,
+  su: su,
+  id: id,
+  groups: groups,
+  useradd: useradd,
+  userdel: userdel,
+  usermod: usermod,
+  groupadd: groupadd,
+  rmdir: rmdir,
   wget: wget,
   curl: curl,
   history: history,

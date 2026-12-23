@@ -109,6 +109,11 @@ export interface CommandFs {
   createFile(path: string, content?: string): boolean;
   removeItem(path: string, recursive?: boolean): boolean;
   setPermissions(path: string, permissions: string): boolean;
+  /** Why getFile found nothing. */
+  whyMissing(path: string): string;
+  can(path: string, what: "r" | "w" | "x"): boolean;
+  /** Why the last change to a file was refused. */
+  problem: string;
   /** The content of a file, or why it cannot be read. */
   readForRedirect(path: string): { content: string } | { error: string };
   /** Get a file ready to be written: null, or why it cannot be. */

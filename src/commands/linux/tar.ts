@@ -1,18 +1,22 @@
 import { Command, TerminalLine } from "@/types/types";
 import { ArchiveEntry, archiveKind, contentSize, gunzip, gzip, packTar, unpackTar } from "@/lib/archive";
 import { formatDateForLs } from "@/lib/terminalUtils";
-import { CommandFs, err, info, joinPath, out, parseFlags } from "./util";
+import { CommandFs, err, info, joinPath, out, parseFlags, text } from "./util";
 
 /** Every file under `path`, directories first, as archive entries. */
-export const collectEntries = (fs: CommandFs, path: string): ArchiveEntry[] | null => {
+export const collectEntries = (fs: CommandFs, path: string, unreadable: (path: string) => void = () => {}): ArchiveEntry[] | null => {
   const item = fs.getFile(path);
   if (!item) return null;
   const clean = path.replace(/\/+$/, "").replace(/^\/+/, "") || ".";
   const meta = { permissions: item.permissions, owner: item.owner, group: item.group, modified: item.modified.toISOString() };
+  if (!fs.can(path, "r")) {
+    unreadable(path);
+    return [];
+  }
   if (item.type === "file") return [{ path: clean, content: item.content ?? "", ...meta }];
   return [
     { path: `${clean}/`, ...meta },
-    ...fs.getDirectory(path).flatMap((child) => collectEntries(fs, joinPath(path, child.name)) ?? []),
+    ...fs.getDirectory(path).flatMap((child) => collectEntries(fs, joinPath(path, child.name), unreadable) ?? []),
   ];
 };
 
@@ -62,9 +66,12 @@ export const tar: Command = {
       const entries: ArchiveEntry[] = [];
       let failed = false;
       for (const path of o.operands) {
-        const found = collectEntries(fs, dir === "." ? path : joinPath(dir, path));
+        const found = collectEntries(fs, dir === "." ? path : joinPath(dir, path), (denied) => {
+          lines.push(err(`tar: ${denied}: Cannot open: Permission denied`));
+          failed = true;
+        });
         if (!found) {
-          lines.push(err(`tar: ${path}: Cannot stat: No such file or directory`));
+          lines.push(err(`tar: ${path}: Cannot stat: ${fs.whyMissing(path)}`));
           failed = true;
           continue;
         }
@@ -80,9 +87,9 @@ export const tar: Command = {
 
       const packed = packTar(entries);
       const content = o.has("z", "gzip") ? gzip(packed) : packed;
-      if (!file || file === "-") lines.push(out(content));
+      if (!file || file === "-") lines.push(...text(content));
       else if (!fs.createFile(file, content)) {
-        return [...lines, err(`tar: ${file}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
+        return [...lines, err(`tar: ${file}: Cannot open: ${fs.problem}\ntar: Error is not recoverable: exiting now`)];
       }
       if (failed) lines.push(err(FAILED));
       return lines;
@@ -91,10 +98,9 @@ export const tar: Command = {
     let content: string;
     if (!file || file === "-") content = stdin ?? "";
     else {
-      const item = fs.getFile(file);
-      if (!item) return [err(`tar: ${file}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
-      if (item.type === "directory") return [err(`tar: ${file}: Cannot read: Is a directory\ntar: Error is not recoverable: exiting now`)];
-      content = item.content ?? "";
+      const archive = fs.readForRedirect(file);
+      if ("error" in archive) return [err(`tar: ${file}: Cannot ${archive.error === "Is a directory" ? "read" : "open"}: ${archive.error}\ntar: Error is not recoverable: exiting now`)];
+      content = archive.content;
     }
     // Real tar works out the compression by itself when reading, with or without -z.
     const plain = archiveKind(content) === "gzip" ? gunzip(content) : content;
@@ -115,7 +121,7 @@ export const tar: Command = {
     } else {
       if (!fs.isDirectory(dir)) return [err(`tar: ${dir}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
       if (verbose) chosen.forEach((e) => lines.push(out(e.path)));
-      extractEntries(fs, chosen, dir).forEach((p) => lines.push(err(`tar: ${p}: Cannot open: Is a directory`)));
+      extractEntries(fs, chosen, dir).forEach((p) => lines.push(err(`tar: ${p}: Cannot open: ${fs.problem}`)));
     }
     missing.forEach((m) => lines.push(err(`tar: ${m}: Not found in archive`)));
     if (missing.length) lines.push(err(FAILED));

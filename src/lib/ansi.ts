@@ -62,17 +62,17 @@ export const lineToAnsi = (line: TerminalLine): string => {
 };
 
 /** Collapse $HOME to ~ for display in the prompt. */
-export const prettyCwd = (cwd: string): string => {
-  if (cwd === HOME) return "~";
-  if (cwd.startsWith(HOME + "/")) return "~" + cwd.slice(HOME.length);
+export const prettyCwd = (cwd: string, home = HOME): string => {
+  if (cwd === home) return "~";
+  if (cwd.startsWith(home + "/")) return "~" + cwd.slice(home.length);
   return cwd;
 };
 
 /** Build the colored shell prompt for a session. */
 export const buildPrompt = (session: ShellSession): string => {
-  const user = session.envVars.USER || "user";
+  const user = session.user.name;
   const host = session.envVars.HOSTNAME || "linux-playground";
-  const cwd = prettyCwd(session.currentPath);
+  const cwd = prettyCwd(session.currentPath, session.user.home);
   return (
     ANSI.bold +
     ANSI.brightGreen +
@@ -83,14 +83,6 @@ export const buildPrompt = (session: ShellSession): string => {
     ANSI.brightBlue +
     cwd +
     ANSI.reset +
-    "$ "
+    (session.user.uid === 0 ? "# " : "$ ")
   );
-};
-
-/** Visible length of the prompt, ignoring escape sequences. */
-export const promptVisibleLength = (session: ShellSession): string => {
-  const user = session.envVars.USER || "user";
-  const host = session.envVars.HOSTNAME || "linux-playground";
-  const cwd = prettyCwd(session.currentPath);
-  return `${user}@${host}:${cwd}$ `;
 };
