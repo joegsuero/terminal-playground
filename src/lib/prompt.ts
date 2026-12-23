@@ -7,6 +7,9 @@ import { makeWord, SyntaxFailure } from "./syntax";
 
 export const DEFAULT_PS1 = "\\[\\e[01;92m\\]\\u@\\h\\[\\e[0m\\]:\\[\\e[01;94m\\]\\w\\[\\e[0m\\]\\$ ";
 
+/** The prompt of the Git terminal: the usual one, with the branch in yellow. */
+export const GIT_PS1 = "\\[\\e[01;92m\\]\\u@\\h\\[\\e[0m\\]:\\[\\e[01;94m\\]\\w\\[\\e[0;33m\\]$(__git_ps1)\\[\\e[0m\\]\\$ ";
+
 const two = (n: number) => String(n).padStart(2, "0");
 
 /** The value of one escape, or undefined for one bash does not know. */

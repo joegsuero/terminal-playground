@@ -4,6 +4,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { STYLE } from "@/lib/screen/frame";
 import { page as showText } from "@/lib/screen/pager";
+import { gitManual } from "../git/pages";
 import { manual } from "./manual";
 import { err, lines } from "./util";
 
@@ -147,12 +148,18 @@ export const man: Command = {
       return 1;
     }
     let status = 0;
-    for (const name of names) {
+    const prompt = (name: string) => (line: number, atEnd: boolean) => ` Manual page ${name}(1) ${atEnd ? "(END)" : `line ${line}`} (press h for help or q to quit)`;
+    // `man git rebase` is the page of git-rebase.
+    const pages = names[0] === "git" && names.length === 2 && gitManual(`git-${names[1]}`, false) ? [`git-${names[1]}`] : names;
+    for (const name of pages) {
       const description = describe(session, name);
-      if (!description) {
+      const own = session.findCommand("git") ? gitManual(name, true) : null;
+      if (own) {
+        if (!(yield* showText(own, session, io, { prompt: prompt(name) }))) io.write(lines(gitManual(name, false)!.trimEnd().split("\n")));
+      } else if (!description) {
         io.write([err(`No manual entry for ${name}`)]);
         status = 16;
-      } else if (!(yield* showText(styled(name, description), session, io, { prompt: (line, atEnd) => ` Manual page ${name}(1) ${atEnd ? "(END)" : `line ${line}`} (press h for help or q to quit)` }))) io.write(lines(page(name, description)));
+      } else if (!(yield* showText(styled(name, description), session, io, { prompt: prompt(name) }))) io.write(lines(page(name, description)));
     }
     return status;
   },

@@ -145,6 +145,7 @@ type Spec = string | { content: string; mode?: string; group?: string; owner?: s
 const etc = (hostname: string): Record<string, Spec> => ({
   "/etc/hostname": `${hostname}\n`,
   "/etc/hosts": `127.0.0.1 localhost\n127.0.1.1 ${hostname}\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\nfe00::0 ip6-localnet\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n`,
+  "/etc/gitconfig": "[init]\n\tdefaultBranch = main\n",
   "/etc/os-release": 'PRETTY_NAME="Playground Linux 1.0"\nNAME="Playground Linux"\nVERSION_ID="1.0"\nVERSION="1.0"\nID=playground\nID_LIKE="ubuntu debian"\nHOME_URL="https://github.com/joegsuero/terminal-playground"\n',
   "/etc/issue": "Playground Linux 1.0 \\n \\l\n\n",
   "/etc/debian_version": "trixie/sid\n",

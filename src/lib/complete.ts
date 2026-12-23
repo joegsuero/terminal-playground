@@ -1,4 +1,6 @@
 /** What Tab offers: commands, options, files, variables, and what each command takes. */
+import { completeGit } from "@/commands/git/complete";
+import { pageNames } from "@/commands/git/pages";
 import { manual } from "@/commands/linux/manual";
 import { listGroups, listUsers } from "./access";
 import type { CompletionResult } from "./repl";
@@ -45,6 +47,7 @@ const COMMANDS: Record<string, Completer> = {
     return group === undefined ? userNames(sh) : listGroups(sh.vfs).map((g) => `${user}:${g.name}`);
   },
   chgrp: ({ words }, sh) => (words.length > 1 ? "files" : groupNames(sh)),
+  git: completeGit,
   export: (_, sh) => variables(sh),
   unset: (_, sh) => variables(sh),
   unalias: (_, sh) => Object.keys(sh.aliases),
@@ -120,10 +123,12 @@ export const completeLine = (sh: ShellSession, before: string, extra: Record<str
   // NAME=value before a command is not the command.
   while (/^\w+=/.test(words[0] ?? "")) words.shift();
   if (words[words.length - 1] === "<" || words[words.length - 1] === ">") return paths();
+  const [runner] = words;
   while (RUNNERS.has(words[0]) && words.slice(1).every((w) => w.startsWith("-")) && !word.startsWith("-")) words.length = 0;
   while (RUNNERS.has(words[0]) && words.length > 1 && !words[1].startsWith("-")) words.shift();
 
   const [name, ...args] = words;
+  if (runner === "man" && word.startsWith("git-")) return offer(pageNames());
   if (name === undefined) return word.includes("/") || quote ? paths() : offer(sh.commandNames);
   const command = { words: args, word };
   const own = Object.hasOwn(extra, name) ? extra[name] : Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
