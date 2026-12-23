@@ -18,12 +18,14 @@ const filesOf = (session: ShellSession): VimFile => ({
 /**
  * Open a file in the pane until the user leaves the editor. Returns its exit
  * status. Other commands use it too: `git commit`, `kubectl edit`.
+ * @param plain without the page where vim says who it is.
  */
-export function* openEditor(session: ShellSession, name: "vim" | "nano", path: string, line?: number): Running {
+export function* openEditor(session: ShellSession, name: "vim" | "nano", path: string, line?: number, plain = false): Running {
   const files = filesOf(session);
   const content = path ? files.read(path) : null;
   const readonly = content !== null && !session.can(path, "w");
   const editor = new (name === "nano" ? Nano : Vim)(path, content, files, readonly, line);
+  if (plain) editor.key("\x1b");
   while (editor.closed === undefined) {
     const { rows, columns } = sizeOf(session);
     const key = yield* show(editor.frame(rows, columns));
@@ -38,7 +40,7 @@ export const chosenEditor = (session: ShellSession, ...names: (string | undefine
   return /\bn?vim?\b/.test(wanted) ? "vim" : "nano";
 };
 
-const editor = (name: "vim" | "nano", description: string): Command => ({
+const editor = (name: "vim" | "nano", description: string, plain = false): Command => ({
   name,
   description,
   execute: () => [err(`${name}: the output is not a terminal`)],
@@ -58,9 +60,11 @@ const editor = (name: "vim" | "nano", description: string): Command => ({
       io.write([err(name === "nano" && file.error === "Is a directory" ? `nano: "${path}" is a directory` : `${name}: ${path}: ${file.error}`)]);
       return 1;
     }
-    return yield* openEditor(session, name, path, line && Number(line.slice(1)));
+    return yield* openEditor(session, name, path, line && Number(line.slice(1)), plain);
   },
 });
 
 export const vim = editor("vim", "Edit a file with vim");
+/** Another vi, which does not say that it is vim. */
+export const plainVi = editor("vim", "Edit a file with vi", true);
 export const nano = editor("nano", "Edit a file with nano");

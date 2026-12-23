@@ -66,6 +66,34 @@ describe("the programs of an image", () => {
     expect(run("docker run --rm alpine busybox echo hi; docker run --rm alpine busybox gcc")).toMatchObject({ out: "hi", err: "gcc: applet not found", code: 127 });
   });
 
+  it.each([
+    ["ubuntu:20.04", "Ubuntu 20.04.6 LTS bullseye/sid"],
+    ["ubuntu:noble", "Ubuntu 24.04.1 LTS trixie/sid"],
+    ["debian:11", "Debian GNU/Linux 11 (bullseye) 11.8"],
+    ["node:18-bullseye-slim", "Debian GNU/Linux 11 (bullseye) 11.8"],
+    ["alpine:3.18", "Alpine Linux v3.18 3.18.6"],
+    ["node:18-alpine3.17", "Alpine Linux v3.17 3.17.7"],
+    ["alpine", "Alpine Linux v3.19 3.19.0"],
+    ["centos", "CentOS Linux 8"],
+  ])("%s is the system its tag says", (image, system) => {
+    expect(run(`docker run --rm ${image} sh -c '. /etc/os-release; echo $PRETTY_NAME $(cat /etc/debian_version /etc/alpine-release 2>/dev/null)'`).out).toBe(system);
+  });
+
+  it.each([
+    ["golang:1.22", "go version", "go version go1.22.0 linux/amd64"],
+    ["rust", "cargo --version", "cargo 1.75.0"],
+    ["ruby:3.2-slim", "ruby -v", "ruby 3.2.2 [x86_64-linux]"],
+    ["php:8.2-cli", "php -v | head -1", "PHP 8.2.14 (cli) (built: Jan 11 2024 10:26:30) (NTS)"],
+    ["openjdk:17", "java -version 2>&1 | head -1", 'openjdk version "17.0.2" 2023-10-17'],
+  ])("%s says its version", (image, command, answer) => {
+    expect(run(`docker run --rm ${image} sh -c '${command}'`)).toMatchObject({ out: answer, code: 0 });
+  });
+
+  it("a language that is not simulated fails, and says so", () => {
+    expect(run("docker run --rm golang go run main.go")).toMatchObject({ out: "", err: expect.stringContaining("go: Go is not simulated here"), code: 1 });
+    expect(run("docker run --rm alpine vi --version").err).toContain("vi: unrecognized option: version");
+  });
+
   it("Alpine has BusyBox's ps and adduser", () => {
     run("docker run -d --name one alpine sleep 100");
     expect(run("docker exec one ps").out).toBe("PID   USER     TIME  COMMAND\n    1 root      0:00 sleep 100\n    7 root      0:00 ps");

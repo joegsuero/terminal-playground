@@ -2,6 +2,7 @@
 import type { ShellSession } from "@/lib/ShellSession";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { Command } from "@/types/types";
+import { plainVi } from "@/commands/linux/editors";
 import { nslookup as plainNslookup } from "@/commands/linux/net";
 import { ps as procps, table } from "@/commands/linux/ps";
 import { cat as plainCat } from "@/commands/linux/text";
@@ -48,6 +49,18 @@ const cat: Command = {
   execute: (args, session: ShellSession, history, stdin) => {
     const all = plainCat.execute(args, session, history, stdin);
     return all.map((l) => (l.type === "error" ? { ...l, content: l.content.replace(/^cat: (.+): (No such file or directory|Permission denied)$/gm, "cat: can't open '$1': $2") } : l));
+  },
+};
+
+const vi: Command = {
+  ...plainVi,
+  name: "vi",
+  ownHelp: true,
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    const [option] = args.filter((a) => a.startsWith("--"));
+    if (!option) return yield* plainVi.run!(args, session, io);
+    io.write([err(`vi: unrecognized option: ${option.slice(2)}`), info(`${BANNER}\n\nUsage: vi [-c CMD] [-R] [-H] [FILE]...\n\nEdit FILE\n\n\t-c CMD\tInitial command to run ($EXINIT and ~/.exrc also available)\n\t-R\tRead-only\n\t-H\tList available features`)]);
+    return 1;
   },
 };
 
@@ -119,4 +132,4 @@ const wget = program("wget", "Download files", function* (args, session, io) {
   return fail("too many redirections");
 });
 
-export const busybox: Record<string, Command> = { ...busyboxAccounts, ps, cat, nslookup, wget, busybox: multi };
+export const busybox: Record<string, Command> = { ...busyboxAccounts, ps, cat, nslookup, vi, wget, busybox: multi };

@@ -2,7 +2,7 @@
 import { BINARY, FileSystemItem, newDirectory, newFile, newLink, VirtualFileSystem } from "@/lib/vfs";
 import { HTTPD_CONF } from "./apache";
 import { CADDY_INDEX, CADDYFILE } from "./caddy";
-import { ImageSpec, Os, OS_RELEASE } from "./catalog";
+import { ImageSpec, Os, osRelease, OTHER_SYSTEMS } from "./catalog";
 import { executable, systemPrograms } from "./packages";
 import { WP_CONFIG } from "./webApps";
 
@@ -147,11 +147,16 @@ export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFile
   // In Debian these are the ones in /usr.
   if (!alpine) for (const d of ["bin", "sbin", "lib"]) put(`/${d}`, newLink("", `usr/${d}`, "root"));
   const own = OWN_USER[spec.name];
-  file("/etc/os-release", OS_RELEASE[spec.os]);
+  // BusyBox is not a distribution.
+  const other = OTHER_SYSTEMS[spec.name];
+  if (other) file("/etc/os-release", other);
+  else if (spec.name !== "busybox") {
+    file("/etc/os-release", osRelease(spec.os, spec.release));
+    if (alpine) file("/etc/alpine-release", `${spec.release.full}\n`);
+    else file("/etc/debian_version", `${spec.os === "ubuntu" ? `${spec.release.debian ?? "bookworm"}/sid` : spec.release.full}\n`);
+  }
   file("/etc/passwd", users(spec.os, own && [`${own[0]}:x:${own[1]}:${own[1]}::${own[2]}:/bin/sh`]));
   file("/etc/group", groups(own && [`${own[0]}:x:${own[1]}:`]));
-  if (alpine) file("/etc/alpine-release", "3.19.0\n");
-  else file("/etc/debian_version", spec.os === "ubuntu" ? "bookworm/sid\n" : "12.4\n");
 
   // The image of BusyBox alone has nothing to install more with.
   for (const [path, target] of systemPrograms(spec.os)) if (spec.name !== "busybox" || path !== "/sbin/apk") put(path, target ? newLink("", target, "root") : executable());

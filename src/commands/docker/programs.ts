@@ -10,6 +10,7 @@ import { apps } from "./apps";
 import { caddyPrograms } from "./caddy";
 import { HELLO } from "./catalog";
 import { program } from "./databases";
+import { languagePrograms } from "./languages";
 import { mongoPrograms, prepareMongo } from "./mongo";
 import { mysqlPrograms, prepareMysql } from "./mysql";
 import { nginx, NGINX_SETUP } from "./nginx";
@@ -137,6 +138,7 @@ export const programs: Record<string, Command> = {
   ...caddyPrograms,
   ...webAppPrograms,
   ...samplePrograms,
+  ...languagePrograms,
   "docker-entrypoint.sh": entrypoint,
   "entrypoint.sh": registryScript,
   hello,

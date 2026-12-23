@@ -34,6 +34,7 @@ export interface ImageSpec {
   /** "nginx": the key in the catalog. */
   name: string;
   os: Os;
+  release: Release;
   size: string;
   /** Version of the main program: "16.20.2" for node:16-alpine. */
   version: string;
@@ -123,6 +124,17 @@ const CATALOG: Record<string, Entry> = {
     size: "1.02GB", small: "130MB", version: "3.12.1", versions: { 3.9: "3.9.18", "3.10": "3.10.13", 3.11: "3.11.7", 3.12: "3.12.1", 3: "3.12.1" },
     cmd: ["python3"], env: (v) => ["LANG=C.UTF-8", `PYTHON_VERSION=${v}`], programs: ["python3", "python", "pip", "pip3"],
   },
+  golang: { size: "823MB", small: "219MB", version: "1.21.6", versions: { 1: "1.21.6", "1.20": "1.20.13", 1.21: "1.21.6", 1.22: "1.22.0", 1.23: "1.23.4" }, cmd: ["bash"], workdir: "/go", env: (v) => [`GOLANG_VERSION=${v}`, "GOPATH=/go"], programs: ["go", "gofmt"] },
+  rust: { size: "1.47GB", small: "788MB", version: "1.75.0", versions: { 1: "1.75.0" }, cmd: ["bash"], env: (v) => ["RUSTUP_HOME=/usr/local/rustup", "CARGO_HOME=/usr/local/cargo", `RUST_VERSION=${v}`], programs: ["cargo", "rustc"] },
+  ruby: { size: "989MB", small: "95.8MB", version: "3.3.0", versions: { 2.7: "2.7.8", 3: "3.3.0", "3.0": "3.0.6", 3.1: "3.1.4", 3.2: "3.2.2", 3.3: "3.3.0" }, cmd: ["irb"], env: (v) => ["LANG=C.UTF-8", `RUBY_VERSION=${v}`], programs: ["ruby", "irb", "gem", "bundle"] },
+  php: {
+    size: "527MB", small: "101MB", version: "8.3.1", versions: { 7: "7.4.33", 7.4: "7.4.33", 8: "8.3.1", "8.0": "8.0.30", 8.1: "8.1.27", 8.2: "8.2.14", 8.3: "8.3.1" }, cmd: ["php", "-a"], env: (v) => [`PHP_VERSION=${v}`, "PHP_INI_DIR=/usr/local/etc/php"], programs: ["php"],
+    variant: (_, tag) => (tag.includes("apache") ? { cmd: ["apache2-foreground"], ports: [80], programs: ["php", "apache2-foreground"] } : {}),
+  },
+  openjdk: { size: "470MB", small: "327MB", version: "21.0.1", versions: { 8: "8.0.342", 11: "11.0.16", 17: "17.0.2", 21: "21.0.1" }, cmd: ["jshell"], env: (v) => [`JAVA_HOME=/usr/local/openjdk-${v.split(".")[0]}`, "LANG=C.UTF-8", `JAVA_VERSION=${v}`], programs: ["java", "javac", "jshell"] },
+  "eclipse-temurin": { os: "ubuntu", size: "456MB", small: "353MB", version: "21.0.1", versions: { 8: "8.0.392", 11: "11.0.21", 17: "17.0.9", 21: "21.0.1" }, cmd: ["jshell"], env: (v) => ["JAVA_HOME=/opt/java/openjdk", `JAVA_VERSION=${v}`], programs: ["java", "javac", "jshell"] },
+  gcc: { size: "1.38GB", version: "13.2.0", versions: { 12: "12.3.0", 13: "13.2.0" }, cmd: ["bash"], env: (v) => [`GCC_VERSION=${v}`], programs: ["gcc", "g++"] },
+  perl: { size: "890MB", small: "122MB", version: "5.38.2", versions: { 5: "5.38.2" }, cmd: ["perl", "-de0"], workdir: "/usr/src/app", env: (v) => [`PERL_VERSION=${v}`], programs: ["perl"] },
   ubuntu: { os: "ubuntu", size: "77.9MB", version: "22.04", cmd: ["/bin/bash"], programs: ["ps", "top", "free", "uptime", "pgrep", "pkill"] },
   debian: { size: "117MB", small: "74.8MB", version: "12", cmd: ["bash"] },
   alpine: { os: "alpine", size: "7.8MB", version: "3.19.0", cmd: ["/bin/sh"] },
@@ -131,7 +143,7 @@ const CATALOG: Record<string, Entry> = {
 };
 
 /** Other official images: the ones that open a shell, and the servers. */
-const WITH_SHELL = ["golang", "rust", "gcc", "centos", "fedora", "amazonlinux", "rockylinux", "bash", "openjdk", "eclipse-temurin", "php", "ruby", "perl"];
+const WITH_SHELL = ["centos", "fedora", "amazonlinux", "rockylinux", "bash"];
 const SERVERS: Record<string, [command: string, port: number]> = {
   memcached: ["memcached", 11211], traefik: ["traefik", 80],
   haproxy: ["haproxy", 80], ghost: ["ghost", 2368], nextcloud: ["apache2-foreground", 80],
@@ -216,8 +228,8 @@ export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undef
   const name = officialName(repository);
   const base = entryFor(name);
   if (!base) return undefined;
-  const os = base.os ?? (tag.includes("alpine") ? "alpine" : "debian");
-  const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|jammy|management).*$/, "");
+  const os = tag.includes("alpine") ? "alpine" : base.os ?? "debian";
+  const wanted = tag.replace(/-?(alpine|slim|bookworm|bullseye|buster|jammy|focal|management|cli|apache|fpm|jdk|jre).*$/, "");
   // "2.4" is the newest 2.4.x there is.
   const known = Object.entries(base.versions ?? {}).find(([major]) => wanted === major)?.[1] ?? [base.version, ...Object.values(base.versions ?? {})].find((v) => v.startsWith(`${wanted}.`));
   const version = known ?? (/^\d+(\.\d+)+$/.test(wanted) ? wanted : base.version);
@@ -225,6 +237,7 @@ export const imageSpec = (repository: string, tag = "latest"): ImageSpec | undef
   return {
     name,
     os,
+    release: releaseOf(os, name, tag),
     size: /alpine|slim/.test(tag) && entry.small ? entry.small : entry.size,
     version,
     config: {
@@ -265,24 +278,50 @@ For more examples and ideas, visit:
  https://docs.docker.com/get-started/
 `;
 
-export const OS_RELEASE: Record<Os, string> = {
-  debian: `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
-NAME="Debian GNU/Linux"
-VERSION_ID="12"
-VERSION="12 (bookworm)"
-VERSION_CODENAME=bookworm
-ID=debian
-`,
-  ubuntu: `PRETTY_NAME="Ubuntu 22.04.3 LTS"
-NAME="Ubuntu"
-VERSION_ID="22.04"
-VERSION="22.04.3 LTS (Jammy Jellyfish)"
-ID=ubuntu
-ID_LIKE=debian
-`,
-  alpine: `NAME="Alpine Linux"
-ID=alpine
-VERSION_ID=3.19.0
-PRETTY_NAME="Alpine Linux v3.19"
-`,
+/** A release of a system: what its files say it is. */
+export interface Release {
+  /** "22.04", "12", "3.19" */
+  version: string;
+  /** With its last update: "22.04.3", "12.4", "3.19.0". */
+  full: string;
+  /** "jammy", "bookworm" */
+  codename?: string;
+  /** "Jammy Jellyfish" */
+  title?: string;
+  /** What Ubuntu writes in /etc/debian_version. */
+  debian?: string;
+}
+
+/** The first of each is what a tag that says nothing gets. */
+const RELEASES: Record<Os, Release[]> = {
+  debian: [["12", "12.4", "bookworm"], ["9", "9.13", "stretch"], ["10", "10.13", "buster"], ["11", "11.8", "bullseye"], ["13", "13.0", "trixie"]].map(([version, full, codename]) => ({ version, full, codename })),
+  ubuntu: [["22.04", "22.04.3", "Jammy Jellyfish", "bookworm"], ["16.04", "16.04.7", "Xenial Xerus", "stretch"], ["18.04", "18.04.6", "Bionic Beaver", "buster"], ["20.04", "20.04.6", "Focal Fossa", "bullseye"], ["24.04", "24.04.1", "Noble Numbat", "trixie"]].map(
+    ([version, full, title, debian]) => ({ version, full, title, codename: title.split(" ")[0].toLowerCase(), debian })
+  ),
+  alpine: ["3.19.0", "3.14.10", "3.15.11", "3.16.9", "3.17.7", "3.18.6", "3.20.3", "3.21.0"].map((full) => ({ version: full.replace(/\.\d+$/, ""), full })),
+};
+
+/** The release an image is built on, from its tag: ubuntu:20.04, debian:bullseye, node:18-alpine3.18. */
+const releaseOf = (os: Os, name: string, tag: string): Release => {
+  const all = RELEASES[os];
+  const number = (name === os ? tag : tag.match(/alpine(.*)/)?.[1] ?? "").match(/^\d+(\.\d+)*/)?.[0];
+  if (number === undefined) return all.find((r) => r.codename && tag.includes(r.codename)) ?? all[0];
+  const found = all.find((r) => r.full === number || r.version === number) ?? all.find((r) => r.version.startsWith(`${number}.`));
+  if (found) return found;
+  const version = os === "debian" ? number.split(".")[0] : number.split(".").slice(0, 2).join(".");
+  return { ...all.find((r) => r.version === version), version, full: number.includes(".") ? number : `${number}.0` };
+};
+
+/** Systems the playground knows by name. They have the programs of Debian, but say who they are. */
+export const OTHER_SYSTEMS: Record<string, string> = Object.fromEntries(
+  [["centos", "CentOS Linux", "8"], ["fedora", "Fedora Linux", "39"], ["rockylinux", "Rocky Linux", "9.3"], ["amazonlinux", "Amazon Linux", "2023"]].map(([name, title, version]) => [name, `NAME="${title}"\nVERSION="${version}"\nID="${name.replace("linux", "")}"\nVERSION_ID="${version}"\nPRETTY_NAME="${title} ${version}"\n`])
+);
+
+/** /etc/os-release */
+export const osRelease = (os: Os, { version, full, codename, title }: Release): string => {
+  if (os === "alpine") return `NAME="Alpine Linux"\nID=alpine\nVERSION_ID=${full}\nPRETTY_NAME="Alpine Linux v${version}"\nHOME_URL="https://alpinelinux.org/"\nBUG_REPORT_URL="https://gitlab.alpinelinux.org/alpine/aports/-/issues"\n`;
+  const named = codename ? `VERSION_CODENAME=${codename}\n` : "";
+  if (os === "ubuntu") return `PRETTY_NAME="Ubuntu ${full} LTS"\nNAME="Ubuntu"\nVERSION_ID="${version}"\nVERSION="${full} LTS${title ? ` (${title})` : ""}"\n${named}ID=ubuntu\nID_LIKE=debian\nHOME_URL="https://www.ubuntu.com/"\n${named && `UBUNTU_CODENAME=${codename}\n`}`;
+  const words = `${version}${codename ? ` (${codename})` : ""}`;
+  return `PRETTY_NAME="Debian GNU/Linux ${words}"\nNAME="Debian GNU/Linux"\nVERSION_ID="${version}"\nVERSION="${words}"\n${named}ID=debian\nHOME_URL="https://www.debian.org/"\n`;
 };
