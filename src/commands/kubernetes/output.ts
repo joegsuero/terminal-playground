@@ -36,10 +36,10 @@ const columns = (spec: string, items: KObject[], header: boolean): string => {
 /** A map or a list as Go prints it: map[a:1 b:2]. */
 export const goText = (v: Loose): string => (Array.isArray(v) ? `[${v.map(goText).join(" ")}]` : v && typeof v === "object" ? `map[${Object.keys(v).sort().map((k) => `${k}:${goText(v[k])}`).join(" ")}]` : v === null || v === undefined ? "<nil>" : String(v));
 
-/** {{"\n"}} is the usual way to end a line here. The rest is what `docker --format` reads too. */
+/** The same templates `docker inspect --format` reads. */
 const goTemplate = (template: string, o: Loose): string => {
   try {
-    return applyFormat(template.replace(/\{\{\s*("(?:\\.|[^"\\])*")\s*\}\}/g, (_, text: string) => JSON.parse(text)), o);
+    return applyFormat(template, o);
   } catch (e) {
     if (!(e instanceof DockerError)) throw e;
     return fail(`error executing template "${template}": ${e.message}`, e.note);
