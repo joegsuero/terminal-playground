@@ -6,6 +6,7 @@ import { amount, labelText, ownerOf, quantity, requestsOf, selectorText } from "
 import type { Running } from "@/lib/process";
 import { Context, fail } from "./context";
 import { align, DESCRIBE } from "./format";
+import { RULE_HEADER, ruleRows } from "./info";
 import { yamlOf } from "./output";
 import { findObjects, readFiles } from "./select";
 import { ageOf, endpointText, externalIp, jobTime, lastSeen, modesText, rolesOf, targetsOf } from "./tables";
@@ -253,6 +254,15 @@ const TEXTS: Record<string, (o: Loose, ctx: Context) => string> = {
   },
   HorizontalPodAutoscaler: (o, ctx) => `${meta(o)}CreationTimestamp:\t${date(o.metadata.creationTimestamp)}\nReference:\t${o.spec.scaleTargetRef.kind}/${o.spec.scaleTargetRef.name}\nMetrics:\t( current / target )\n  ${targetsOf(o).replace(": ", "\t").replace("cpu", "resource cpu on pods  (as a percentage of request):")}\nMin replicas:\t${o.spec.minReplicas}\nMax replicas:\t${o.spec.maxReplicas}\nDeployment pods:\t${o.status?.currentReplicas ?? 0} current / ${o.status?.desiredReplicas ?? 0} desired\n${o.status?.conditions?.length ? `Conditions:\n  Type\tStatus\tReason\tMessage\n  ----\t------\t------\t-------\n${o.status.conditions.map((c: Loose) => `  ${c.type}\t${c.status}\t${c.reason}\t${c.message}\n`).join("")}` : ""}${eventsOf(ctx, o)}`,
 };
+
+/** These do not say in which namespace they are. */
+const plainMeta = (o: KObject) => `Name:\t${o.metadata.name}\n${labels("Labels", o.metadata.labels)}${annotations(o.metadata.annotations)}`;
+const roleText = (o: KObject) => `${plainMeta(o)}PolicyRule:\n  ${RULE_HEADER.join("\t")}\n  ${RULE_HEADER.map((h) => "-".repeat(h.length)).join("\t")}\n${ruleRows(o.rules ?? []).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((r) => `  ${r.join("\t")}\n`).join("")}`;
+const bindingText = (o: KObject) => `${plainMeta(o)}Role:\n  Kind:\t${o.roleRef.kind}\n  Name:\t${o.roleRef.name}\nSubjects:\n  Kind\tName\tNamespace\n  ----\t----\t---------\n${((o.subjects ?? []) as Loose[]).map((s) => `  ${s.kind}\t${s.name}\t${s.namespace ?? ""}\n`).join("")}`;
+Object.assign(TEXTS, {
+  Role: roleText, ClusterRole: roleText, RoleBinding: bindingText, ClusterRoleBinding: bindingText,
+  PodDisruptionBudget: (o: KObject, ctx: Context) => `${head(o)}${o.spec.minAvailable !== undefined ? `Min available:\t${o.spec.minAvailable}` : `Max unavailable:\t${o.spec.maxUnavailable}`}\nSelector:\t${selectorText(o.spec.selector)}\nStatus:\n    Allowed disruptions:\t${o.status?.disruptionsAllowed ?? 0}\n    Current:\t${o.status?.currentHealthy ?? 0}\n    Desired:\t${o.status?.desiredHealthy ?? 0}\n    Total:\t${o.status?.expectedPods ?? 0}\n${eventsOf(ctx, o)}`,
+});
 
 /** Any other kind: its fields, with their names in words. */
 const plainText = (o: KObject, ctx: Context) => {

@@ -10,7 +10,7 @@ import { valuesAt } from "./jsonpath";
 export const resourceNamed = (word: string): Resource => findResource(word) ?? fail(`the server doesn't have a resource type "${word}"`);
 
 /** A kind the playground lists but does nothing with. */
-const IDLE = new Set(["NetworkPolicy", "Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding", "CustomResourceDefinition", "PodDisruptionBudget", "ReplicationController", "PodTemplate", "RuntimeClass", "CertificateSigningRequest", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "APIService", "FlowSchema", "PriorityLevelConfiguration", "CSIDriver", "CSINode", "CSIStorageCapacity", "VolumeAttachment", "Lease"]);
+const IDLE = new Set(["NetworkPolicy", "CustomResourceDefinition", "ReplicationController", "PodTemplate", "RuntimeClass", "CertificateSigningRequest", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "APIService", "FlowSchema", "PriorityLevelConfiguration", "CSIDriver", "CSINode", "CSIStorageCapacity", "VolumeAttachment", "Lease"]);
 export const checkSimulated = (kind: string): void => void (IDLE.has(kind) && notSimulated(`The kind ${kind}`));
 
 export interface Wanted {
@@ -77,6 +77,7 @@ export const findObjects = (ctx: Context, args: string[], options: { missing?: (
   const objects: KObject[] = [];
   for (const { resource, name } of wanted) {
     const namespace = resource.namespaced ? ctx.namespace : undefined;
+    ctx.checkAccess(ctx.flags.command === "delete" ? "delete" : name ? "get" : "list", resource, everywhere ? undefined : namespace, name);
     if (!name) {
       objects.push(...ctx.cluster.list(resource.kind, everywhere ? undefined : namespace).filter(fits).sort(byName));
       continue;

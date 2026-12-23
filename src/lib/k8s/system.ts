@@ -10,6 +10,7 @@ import { applyDefaults } from "./defaults";
 import { holdContainers, wakeContainers } from "./kubelet";
 import { INGRESS_IMAGE, INGRESS_OBJECTS, ingressServers } from "./ingress";
 import { NodeEngine } from "./NodeEngine";
+import { RBAC_OBJECTS } from "./rbac";
 import type { Condition, KObject, Node, Pod } from "./types";
 import { stamp } from "./util";
 
@@ -284,7 +285,7 @@ export const newCluster = (docker = new DockerEngine({ host: createKubernetesHos
     const [node] = parseManifest(START) as unknown as Node[];
     node.status!.conditions = nodeConditions(stamp(cluster.now()));
     cluster.add(node);
-    for (const o of parseManifest(`${OBJECTS}---${INGRESS_OBJECTS}`) as unknown as KObject[]) {
+    for (const o of parseManifest(`${OBJECTS}---${INGRESS_OBJECTS}${RBAC_OBJECTS}`) as unknown as KObject[]) {
       if (o.kind === "Endpoints") cluster.add({ ...o, metadata: { ...o.metadata, namespace: "default" } });
       else create(cluster, o);
     }

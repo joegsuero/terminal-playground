@@ -3,7 +3,7 @@ import { create } from "@/lib/k8s/api";
 import { jobFrom } from "@/lib/k8s/controllers/job";
 import { encode64 } from "@/lib/k8s/defaults";
 import { mergePatch } from "@/lib/k8s/merge";
-import { fullName, resourceOf } from "@/lib/k8s/resources";
+import { findResource, fullName, resourceOf } from "@/lib/k8s/resources";
 import type { Container, KObject, Labels, Loose, Pod } from "@/lib/k8s/types";
 import { parseSelector } from "@/lib/k8s/util";
 import type { Running } from "@/lib/process";
@@ -149,8 +149,88 @@ const ingress = (ctx: Context): Loose => {
   };
 };
 
+const RBAC = "rbac.authorization.k8s.io";
+/** --verb=get,list --resource=pods,deployments.apps : one rule for each API group. */
+const role = (kind: "Role" | "ClusterRole") => (ctx: Context): Loose => {
+  const { flags } = ctx;
+  const name = oneName(ctx);
+  const verbs = [...new Set(flags.list("verb"))];
+  const urls = kind === "ClusterRole" ? flags.list("non-resource-url") : [];
+  if (!verbs.length) fail("at least one verb must be specified");
+  const asked = flags.list("resource");
+  if (!asked.length && !urls.length) fail("at least one resource must be specified");
+  const groups = new Map<string, string[]>();
+  for (const word of asked) {
+    const [type, under] = word.split("/");
+    const r = findResource(type) ?? fail(`the server doesn't have a resource type "${type}"`);
+    groups.set(r.group, [...(groups.get(r.group) ?? []), under ? `${r.plural}/${under}` : r.plural]);
+  }
+  const names = flags.list("resource-name");
+  return { ...typeMeta(kind), metadata: { ...NEVER, name }, rules: [...[...groups].map(([group, resources]) => ({ apiGroups: [group], ...(names.length ? { resourceNames: names } : {}), resources, verbs })), ...(urls.length ? [{ nonResourceURLs: urls, verbs }] : [])] };
+};
+
+const roleBinding = (kind: "RoleBinding" | "ClusterRoleBinding") => (ctx: Context): Loose => {
+  const { flags } = ctx;
+  const name = oneName(ctx);
+  const [cluster, own] = [flags.get("clusterrole"), kind === "RoleBinding" ? flags.get("role") : undefined];
+  if (!cluster === !own) fail(kind === "RoleBinding" ? "exactly one of clusterrole or role must be specified" : 'required flag(s) "clusterrole" not set');
+  return {
+    ...typeMeta(kind), metadata: { ...NEVER, name }, roleRef: { apiGroup: RBAC, kind: own ? "Role" : "ClusterRole", name: own ?? cluster },
+    subjects: [
+      ...flags.list("user").map((n) => ({ apiGroup: RBAC, kind: "User", name: n })), ...flags.list("group").map((n) => ({ apiGroup: RBAC, kind: "Group", name: n })),
+      ...flags.list("serviceaccount").map((s) => {
+        const [namespace, n, ...more] = s.split(":");
+        return n && namespace && !more.length ? { kind: "ServiceAccount", name: n, namespace } : fail(`serviceaccount must be <namespace>:<name>`);
+      }),
+    ],
+  };
+};
+
+const secret = (ctx: Context, type: string, data: Labels): Loose => ({ ...typeMeta("Secret"), data: sorted(Object.fromEntries(Object.entries(data).map(([k, v]) => [k, encode64(v)]))), metadata: { ...NEVER, name: oneName(ctx) }, type });
+
+/** A certificate and its key, in files that look like what they should be. */
+const tlsSecret = (ctx: Context): Loose => {
+  const read = (flag: "cert" | "key") => {
+    const path = ctx.flags.get(flag);
+    if (!path) return fail("key and cert must be specified");
+    const got = ctx.session.readForRedirect(path);
+    return "error" in got ? fail(`open ${path}: ${got.error.toLowerCase()}`) : got.content;
+  };
+  const [crt, key] = [read("cert"), read("key")];
+  if (!/-----BEGIN CERTIFICATE-----[^]+-----END CERTIFICATE-----/.test(crt)) fail("tls: failed to find any PEM data in certificate input");
+  if (!/-----BEGIN (\w+ )*PRIVATE KEY-----[^]+-----END (\w+ )*PRIVATE KEY-----/.test(key)) fail("tls: failed to find any PEM data in key input");
+  return secret(ctx, "kubernetes.io/tls", { "tls.crt": crt, "tls.key": key });
+};
+
+const registrySecret = (ctx: Context): Loose => {
+  const { flags } = ctx;
+  if (flags.isSet("from-file")) return secret(ctx, "kubernetes.io/dockerconfigjson", dataOf(ctx));
+  const [username, password] = [required(ctx, "docker-username"), required(ctx, "docker-password")];
+  const email = flags.get("docker-email");
+  return secret(ctx, "kubernetes.io/dockerconfigjson", { ".dockerconfigjson": JSON.stringify({ auths: { [flags.get("docker-server") ?? "https://index.docker.io/v1/"]: { username, password, ...(email ? { email } : {}), auth: encode64(`${username}:${password}`) } } }) });
+};
+
+const quota = (ctx: Context): Loose => {
+  const pairs = ctx.flags.list("hard").map((p) => p.match(/^([^=]+)=(.+)$/)?.slice(1) ?? fail(`Invalid argument syntax ${p}, expected <resource>=<value>`));
+  return { ...typeMeta("ResourceQuota"), metadata: { ...NEVER, name: oneName(ctx) }, spec: pairs.length ? { hard: sorted(Object.fromEntries(pairs)) } : {}, status: {} };
+};
+
+const budget = (ctx: Context): Loose => {
+  const { flags } = ctx;
+  const name = oneName(ctx);
+  const [min, max] = [flags.get("min-available"), flags.get("max-unavailable")];
+  if (!flags.get("selector")) fail("a selector must be specified");
+  if (!min === !max) fail(min ? "min-available and max-unavailable cannot be both specified" : "one of min-available or max-unavailable must be specified");
+  const value = (text: string) => (/^\d+$/.test(text) ? Number(text) : text);
+  return { ...typeMeta("PodDisruptionBudget"), metadata: { ...NEVER, name }, spec: { ...(min ? { minAvailable: value(min) } : { maxUnavailable: value(max!) }), selector: { matchLabels: readLabels(flags.get("selector")!) } }, status: { currentHealthy: 0, desiredHealthy: 0, disruptionsAllowed: 0, expectedPods: 0 } };
+};
+
+const priorityClass = (ctx: Context): Loose => ({ ...typeMeta("PriorityClass"), ...(ctx.flags.get("description") ? { description: ctx.flags.get("description") } : {}), globalDefault: ctx.flags.has("global-default"), metadata: { ...NEVER, name: oneName(ctx) }, preemptionPolicy: "PreemptLowerPriority", value: ctx.flags.number("value") ?? 0 });
+
 const GENERATORS: Record<string, (ctx: Context) => Loose> = {
-  deployment, job, cronjob: cronJob, ingress,
+  deployment, job, cronjob: cronJob, ingress, quota, priorityclass: priorityClass, poddisruptionbudget: budget,
+  role: role("Role"), clusterrole: role("ClusterRole"), rolebinding: roleBinding("RoleBinding"), clusterrolebinding: roleBinding("ClusterRoleBinding"),
+  "secret tls": tlsSecret, "secret docker-registry": registrySecret,
   namespace: (ctx) => ({ ...typeMeta("Namespace"), metadata: { ...NEVER, name: oneName(ctx) }, spec: {}, status: {} }),
   serviceaccount: (ctx) => ({ ...typeMeta("ServiceAccount"), metadata: { ...NEVER, name: oneName(ctx) } }),
   configmap: (ctx) => {

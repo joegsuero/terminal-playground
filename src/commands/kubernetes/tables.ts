@@ -112,6 +112,9 @@ export const targetsOf = (o: KObject): string =>
 export const jobTime = (o: KObject, now: number) => (!o.status?.startTime ? "" : duration((o.status.completionTime ? Date.parse(o.status.completionTime) : now) - Date.parse(o.status.startTime)));
 export const jobStatus = (o: KObject) => (conditionOf(o, "Complete")?.status === "True" ? "Complete" : conditionOf(o, "Failed")?.status === "True" ? "Failed" : o.metadata.deletionTimestamp ? "Terminating" : conditionOf(o, "Suspended")?.status === "True" ? "Suspended" : conditionOf(o, "SuccessCriteriaMet")?.status === "True" ? "SuccessCriteriaMet" : conditionOf(o, "FailureTarget")?.status === "True" ? "FailureTarget" : "Running");
 
+const subjects = (o: KObject, kind: string) => ((o.subjects ?? []) as Loose[]).filter((s) => s.kind === kind).map((s) => (kind === "ServiceAccount" ? `${s.namespace}/${s.name}` : s.name)).join(", ");
+const BINDING: Table = { header: "NAME,ROLE,AGE", wide: "USERS,GROUPS,SERVICEACCOUNTS", row: (o, now) => [o.metadata.name, `${o.roleRef.kind}/${o.roleRef.name}`, age(o, now), subjects(o, "User"), subjects(o, "Group"), subjects(o, "ServiceAccount")] };
+
 const TABLES: Record<string, Table> = {
   Pod: {
     header: "NAME,READY,STATUS,RESTARTS,AGE", wide: "IP,NODE,NOMINATED NODE,READINESS GATES",
@@ -169,6 +172,9 @@ const TABLES: Record<string, Table> = {
     header: "NAME,CLASS,HOSTS,ADDRESS,PORTS,AGE", wide: "",
     row: (o, now) => [o.metadata.name, o.spec.ingressClassName ?? "<none>", [...new Set((o.spec.rules ?? []).map((r: Loose) => r.host ?? "*"))].join(",") || "*", (o.status?.loadBalancer?.ingress ?? []).map((i: Loose) => i.ip ?? i.hostname).join(","), o.spec.tls?.length ? "80, 443" : "80", age(o, now)],
   },
+  RoleBinding: BINDING,
+  ClusterRoleBinding: BINDING,
+  PodDisruptionBudget: { header: "NAME,MIN AVAILABLE,MAX UNAVAILABLE,ALLOWED DISRUPTIONS,AGE", wide: "", row: (o, now) => [o.metadata.name, o.spec.minAvailable ?? "N/A", o.spec.maxUnavailable ?? "N/A", o.status?.disruptionsAllowed ?? 0, age(o, now)] },
   IngressClass: { header: "NAME,CONTROLLER,PARAMETERS,AGE", wide: "", row: (o, now) => [o.metadata.name, o.spec?.controller ?? "", o.spec?.parameters ? `${o.spec.parameters.kind}/${o.spec.parameters.name}` : "<none>", age(o, now)] },
   PersistentVolumeClaim: {
     header: "NAME,STATUS,VOLUME,CAPACITY,ACCESS MODES,STORAGECLASS,VOLUMEATTRIBUTESCLASS,AGE", wide: "VOLUMEMODE",

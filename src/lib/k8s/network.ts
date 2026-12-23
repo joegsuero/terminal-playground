@@ -159,6 +159,9 @@ export const requestTo = (cluster: Cluster, ip: string, url: ParsedUrl, method: 
   return typeof found === "string" ? { error: found } : askServer(found.server, url, method, data, from);
 };
 
+/** Names are told by the pods of CoreDNS: without them nobody finds anything. */
+const hasDns = (cluster: Cluster) => ((cluster.find("Endpoints", "kube-system", "kube-dns")?.subsets ?? []) as Loose[]).some((s) => s.addresses?.length);
+
 /** What a container of a pod can reach. */
 export const containerNetwork = (cluster: Cluster, uid: string): ContainerNetwork => {
   const me = () => cluster.byUid("Pod", uid) as Pod | undefined;
@@ -168,6 +171,7 @@ export const containerNetwork = (cluster: Cluster, uid: string): ContainerNetwor
     if (host === (pod.spec!.hostname ?? pod.metadata.name)) return { ips: [pod.status?.podIP ?? ""], full: host };
     const alias = (pod.spec!.hostAliases as Loose[] | undefined)?.find((a) => a.hostnames?.includes(host));
     if (alias) return { ips: [alias.ip], full: host };
+    if (!isIp(host) && !hasDns(cluster)) return null;
     if (!isIp(host)) return resolveName(cluster, host, pod.metadata.namespace);
     const owner = cluster.list<Service>("Service").find((s) => s.spec!.clusterIP === host);
     if (owner) return { ips: [host], full: `${owner.metadata.name}.${owner.metadata.namespace}.svc.${DOMAIN}` };
@@ -183,7 +187,7 @@ export const containerNetwork = (cluster: Cluster, uid: string): ContainerNetwor
       const found = find(host);
       return found && found.ips.length > 0 ? { ip: found.ips[0], name: isIp(host) ? found.full : "", full: found.full, all: found.ips } : null;
     },
-    isOffline: () => false,
+    isOffline: () => !hasDns(cluster),
     reach: (host, port) => {
       if (LOCAL.test(host)) return here(port)?.session ?? null;
       const found = find(host);
@@ -196,7 +200,7 @@ export const containerNetwork = (cluster: Cluster, uid: string): ContainerNetwor
       const found = find(url.host);
       if (found?.alias) return request({ ...url, host: found.alias, headers: { Host: url.host, ...url.headers } }, method, data);
       if (found) return found.ips[0] ? requestTo(cluster, found.ips[0], url, method, data, me()?.status?.podIP ?? "") : { error: "dns" };
-      return request(url, method, data);
+      return isIp(url.host) || hasDns(cluster) ? request(url, method, data) : { error: "dns" };
     },
   };
 };

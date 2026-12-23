@@ -103,8 +103,8 @@ describe("kubectl get", () => {
     expect(run("kubectl get pods --color").err).toBe("error: unknown flag: --color\nSee 'kubectl get --help' for usage.");
     expect(run("kubectl get pod/a svc").err).toContain("error: there is no need to specify a resource type as a separate argument");
     expect(run("kubectl gett pods").err).toBe('error: unknown command "gett" for "kubectl"\n\nDid you mean this?\n\tget\n\tset');
-    expect(run("kubectl get pods --as=ana").note).toContain("does not simulate it");
-    expect(run("kubectl debug x").note).toContain("does not simulate it");
+    expect(run("kubectl get pods --token=x").note).toContain("does not simulate it");
+    expect(run("kubectl plugin list").note).toContain("does not simulate it");
     expect(run("kubectl get").err).toContain("You must specify the type of resource to get.");
   });
 });
