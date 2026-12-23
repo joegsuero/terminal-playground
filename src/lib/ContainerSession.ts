@@ -6,7 +6,6 @@ import { generic, programs } from "@/commands/docker/programs";
 import { installHint, OPTIONAL } from "@/commands/docker/packages";
 import type { Os } from "@/commands/docker/catalog";
 import type { Command } from "@/types/types";
-import { ANSI } from "./ansi";
 import type { Machine } from "./machine";
 import type { User } from "./access";
 import { ShellSession } from "./ShellSession";
@@ -46,6 +45,9 @@ export class ContainerSession extends ShellSession {
     this.ports = o.ports;
     this.network = o.network;
     this.shellName = /(^|\/)bash$/.test(o.argv[0]) ? "bash" : "sh";
+    // An image may bring its own prompt, as an environment variable.
+    const plain = this.shellName === "bash" ? "\\u@\\h:\\w\\$ " : o.os === "alpine" ? "\\w \\$ " : "\\$ ";
+    this.shellVars = { PS2: "> ", ...(o.env.PS1 === undefined && { PS1: `\\[\\e[1m\\]${plain}\\[\\e[0m\\]` }) };
     if (!/(^|\/)(ba|a)?sh$/.test(o.argv[0])) {
       // Only a shell sets these: `docker run alpine env` does not list them.
       delete this.envVars.PWD;
@@ -94,15 +96,5 @@ export class ContainerSession extends ShellSession {
 
   request(url: ParsedUrl, method = "GET", data?: string): WebResult {
     return this.network.request(url, method, data);
-  }
-
-  prompt(): string {
-    const text = super.prompt();
-    if (text === "> ") return text;
-    const mark = this.user.uid === 0 ? "#" : "$";
-    const home = this.user.home;
-    const at = this.cwd === home ? "~" : this.cwd.startsWith(`${home}/`) ? `~${this.cwd.slice(home.length)}` : this.cwd;
-    const plain = this.shellName === "bash" ? `${this.user.name}@${this.envVars.HOSTNAME}:${at}${mark} ` : this.os === "alpine" ? `${at} ${mark} ` : `${mark} `;
-    return ANSI.bold + plain + ANSI.reset;
   }
 }

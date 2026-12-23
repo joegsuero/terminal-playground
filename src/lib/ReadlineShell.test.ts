@@ -23,7 +23,7 @@ class Screen {
   type(keys: string) {
     // One key per event, as a keyboard sends them.
     // eslint-disable-next-line no-control-regex
-    for (const key of keys.match(/\x1b\[[0-9;]*[A-Za-z~]|[^]/g) ?? []) this.listener(key);
+    for (const key of keys.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1b[^[]|[^]/g) ?? []) this.listener(key);
   }
 
   write(data: string) {
@@ -73,6 +73,8 @@ const open = (cols: number) => {
 };
 
 const LEFT = "\x1b[D";
+/** The row with the cursor, and where in it. */
+const line = ({ screen }: { screen: Screen }) => screen.text[screen.row];
 
 describe("the input line", () => {
   it("wraps without repeating the prompt", () => {
@@ -123,5 +125,126 @@ describe("the input line", () => {
     screen.type("日本" + LEFT + "x");
     // The fake screen gives them one cell each; the cursor math is what counts.
     expect(screen.col).toBe(7);
+  });
+});
+
+describe("editing keys", () => {
+  const typed = (keys: string) => {
+    const { screen } = open(80);
+    screen.type(keys);
+    return screen.text[screen.row].slice(4);
+  };
+
+  it("move and cut by words", () => {
+    expect(typed("one two-three\x1bb\x1bbX")).toBe("one Xtwo-three");
+    expect(typed("one two three\x01\x1bf\x1bd")).toBe("one three");
+    expect(typed("one two three\x17\x17\x19!")).toBe("one two !");
+    expect(typed("one two\x01\x1bu\x1bc")).toBe("ONE Two");
+  });
+
+  it("Ctrl+Y brings back what Ctrl+U cut, and Ctrl+_ undoes", () => {
+    expect(typed("rm -rf x\x15ls \x19")).toBe("ls rm -rf x");
+    expect(typed("abc\x15\x1f")).toBe("abc");
+  });
+
+  it("Ctrl+D deletes forward, Ctrl+T swaps", () => {
+    expect(typed("abc\x01\x04")).toBe("bc");
+    expect(typed("sl\x14")).toBe("ls");
+  });
+
+  it("an emoji is one character", () => {
+    expect(typed("a👍b" + LEFT + "\x7fc")).toBe("acb");
+  });
+
+  it("Alt+. brings the last word of earlier commands", () => {
+    const { screen } = open(80);
+    screen.type("echo one\recho 'two words'\rls \x1b.");
+    expect(line({ screen })).toBe("me$ ls 'two words'");
+    screen.type("\x1b.");
+    expect(line({ screen })).toBe("me$ ls one");
+  });
+});
+
+describe("suggestions", () => {
+  const withHistory = () => {
+    const o = open(80);
+    o.screen.type("echo hello there\r");
+    return o;
+  };
+
+  it("show how the last similar command went on, and are not typed", () => {
+    const { screen, session } = withHistory();
+    screen.type("ec");
+    expect(line({ screen })).toBe("me$ echo hello there");
+    expect(screen.col).toBe(6);
+    screen.type("\r");
+    expect(session.commandHistory).toContain("ec");
+  });
+
+  it("leave the screen when the line is run or dropped", () => {
+    const { screen } = withHistory();
+    screen.type("echo\r");
+    expect(screen.text).toContain("me$ echo");
+    screen.type("ech\x03");
+    expect(screen.text).toContain("me$ ech^C");
+  });
+
+  it("are taken whole with the right arrow, or word by word with Alt+F", () => {
+    const { screen } = withHistory();
+    screen.type("ec\x1bf\x1bf");
+    expect(screen.col).toBe("me$ echo hello".length);
+    screen.type("\x1b[C");
+    expect(screen.col).toBe("me$ echo hello there".length);
+  });
+});
+
+describe("history", () => {
+  it("is there for the next pane, without repeats or lines that start with a space", () => {
+    const { screen, session } = open(80);
+    screen.type("pwd\rpwd\r whoami\recho a\r");
+    expect(session.commandHistory).toEqual(["pwd", "echo a"]);
+    expect(new ShellSession(session.vfs).commandHistory).toEqual(["pwd", "echo a"]);
+  });
+
+  it("Ctrl+R again goes further back, and says when there is nothing", () => {
+    const { screen } = open(80);
+    screen.type("echo 1\rls\recho 2\r\x12echo");
+    expect(line({ screen })).toBe("(reverse-i-search)`echo': echo 2");
+    screen.type("\x12");
+    expect(line({ screen })).toBe("(reverse-i-search)`echo': echo 1");
+    screen.type("zz");
+    expect(line({ screen })).toMatch(/^\(failed reverse-i-search\)`echozz': /);
+  });
+
+  it("a key that is not for the search ends it with what it found", () => {
+    const { screen } = open(80);
+    screen.type("echo 1\r\x12ec\x01X");
+    expect(line({ screen })).toBe("me$ Xecho 1");
+  });
+});
+
+describe("paste", () => {
+  it("of several lines waits for Enter", () => {
+    const { screen, session } = open(80);
+    screen.type("\x1b[200~echo a\necho b\n\x1b[201~");
+    expect(session.commandHistory).toEqual([]);
+    screen.type("\r");
+    expect(screen.text.slice(-3)).toEqual(["a", "b", "me$"]);
+  });
+});
+
+describe("completion", () => {
+  it("lists in columns and keeps the line", () => {
+    const { screen } = open(80);
+    screen.type("touch aa ab ac; clear\rcat a\t");
+    expect(screen.text).toEqual(["me$ cat a", "aa  ab  ac", "me$ cat a"]);
+  });
+
+  it("asks before a long list", () => {
+    const { screen } = open(80);
+    screen.type("touch f{1..120}; clear\rcat f\t");
+    expect(line({ screen })).toBe("Display all 120 possibilities? (y or n)");
+    screen.type("n");
+    expect(line({ screen })).toBe("me$ cat f");
   });
 });

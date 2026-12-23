@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ENVIRONMENTS, ENVIRONMENTS_BY_ID, ReadyEnvironmentId } from "@/lib/environments";
 import { useTerminalStore } from "@/store/terminalStore";
 import { AboutDialog } from "./AboutDialog";
+import { TerminalSettings } from "./TerminalSettings";
 import { ResetDialog } from "./ResetDialog";
 import { cn } from "@/lib/utils";
 import { lessons as linuxLessons } from "@/data/linuxLessons";
@@ -186,6 +187,8 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
         >
           {mode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
+
+        <TerminalSettings triggerClassName={iconBtn} />
 
         <ResetDialog name={ENVIRONMENTS_BY_ID[env].name} onReset={onReset} triggerClassName={iconBtn} />
 

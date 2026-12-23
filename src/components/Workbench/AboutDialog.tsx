@@ -8,17 +8,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { EDITING_KEYS, PANE_KEYS } from "@/components/Terminal/keys";
 import { HEADLINE, POINTS, TAGLINE } from "./intro";
 
 const SHORTCUTS = [
   ["Alt G", "Show or hide the guide"],
-  ["Tab", "Complete a command or path"],
-  ["↑ ↓", "Command history"],
-  ["Ctrl R", "Search history"],
-  ["Ctrl B  %", "Split the pane side by side"],
-  ['Ctrl B  "', "Split the pane top and bottom"],
-  ["Ctrl B  c / n", "New window / next window"],
-] as const;
+  ...EDITING_KEYS,
+  ...PANE_KEYS.map(([keys, what]) => [`Ctrl B  ${keys}`, what]),
+];
 
 export const AboutDialog: React.FC<{ triggerClassName: string }> = ({ triggerClassName }) => (
   <Dialog>
@@ -44,7 +41,7 @@ export const AboutDialog: React.FC<{ triggerClassName: string }> = ({ triggerCla
         <h3 className="font-mono text-[11px] uppercase tracking-wider text-faint mb-2">
           Keyboard
         </h3>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        <dl className="max-h-[38dvh] overflow-y-auto scroll-quiet grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           {SHORTCUTS.map(([keys, what]) => (
             <React.Fragment key={keys}>
               <dt>

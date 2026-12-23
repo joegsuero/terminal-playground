@@ -83,13 +83,18 @@ but every file, process and container is simulated in your browser.
 | Keys | Action |
 |:---|:---|
 | `Alt` `G` | Show or hide the guide |
-| `Tab` | Complete a command or path |
+| `Tab` | Complete a command, an option, a file or a container |
+| `→` | Take the suggestion in grey, from your history |
 | `↑` `↓` · `Ctrl` `R` | Walk or search the history |
-| `Ctrl` `C` | Stop a running command (`ping`, `tail -f`) |
+| `Alt` `.` | Last word of the command before |
+| `Ctrl` `A` / `E` / `U` / `K` / `W` / `Y` / `_` | Edit the line as in bash |
+| `Ctrl` `C` | Stop a running command, or copy the selected text |
+| `Ctrl` `V` | Paste |
 | `Ctrl` `D` | Leave a container shell |
 | `Ctrl` `B` then `%` / `"` | Split the pane side by side / top and bottom |
-| `Ctrl` `B` then `o` | Move to the next pane |
+| `Ctrl` `B` then arrows / `z` / `x` | Move between panes / zoom / close |
 | `Ctrl` `B` then `c` / `n` | New window / next window |
+| `Ctrl` `B` then `?` | Every shortcut |
 
 ## Running it locally
 

@@ -52,6 +52,8 @@ export interface ExecResult {
   stream?: LiveRun;
   /** The line stopped to ask before doing anything else. */
   ask?: Question;
+  /** The command as it is kept in the history, when it took several lines. */
+  source?: string;
   /** The input is incomplete (an open quote, a loop without `done`): ask for more. */
   more?: boolean;
   /** Exit status, when the line finished. */
@@ -63,6 +65,8 @@ export interface CompletionResult {
   word: string;
   /** Full replacements for `word` (may end in "/" to denote a directory). */
   options: string[];
+  /** What to add after the only option, instead of a space. */
+  suffix?: string;
 }
 
 export interface ReplSession {

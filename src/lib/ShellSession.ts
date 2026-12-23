@@ -13,6 +13,7 @@ import type { Command } from "@/types/types";
 import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
 import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
+import { completeLine, Completer } from "./complete";
 import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
 import { Job, Jobs } from "./jobs";
@@ -24,7 +25,8 @@ import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
 import { Host, ParsedUrl, request, WebResult } from "./web";
-import { buildPrompt, prettyCwd, ANSI } from "./ansi";
+import { prettyCwd, ANSI } from "./ansi";
+import { DEFAULT_PS1, expandPrompt } from "./prompt";
 
 const defaultEnv = (): Record<string, string> => ({
   PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -71,6 +73,9 @@ export interface ShellOptions {
 /** The file that is always empty, and forgets what it is given. */
 const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-") } };
 
+/** Commands ~/.bash_history keeps, as HISTSIZE says. */
+const HISTORY_SIZE = 1000;
+
 interface Guest {
   shell: ShellSession;
   /** The command that opened it. */
@@ -91,7 +96,7 @@ export class ShellSession implements ReplSession {
   /** Exported variables: what commands and scripts inherit. */
   envVars: Record<string, string> = defaultEnv();
   /** Variables of this shell only (NAME=value without export), and arrays. */
-  shellVars: Record<string, Value> = {};
+  shellVars: Record<string, Value> = { PS1: DEFAULT_PS1, PS2: "> " };
   readonly: Set<string> = new Set();
   aliases: Record<string, string> = {};
   functions: Record<string, Node> = {};
@@ -105,6 +110,8 @@ export class ShellSession implements ReplSession {
   script?: string;
   lineNumber = 1;
   private history: string[] = [];
+  /** Where the history is kept for the next visit. Containers do not keep it. */
+  private historyFile?: string;
   lastExit = 0;
   /** Set by a command that ends with a status other than 0 or 1. */
   status?: number;
@@ -148,6 +155,10 @@ export class ShellSession implements ReplSession {
         if (lines.length > 0) this.onOutput?.(lines);
       }
     );
+    if (!options.machine) {
+      this.historyFile = `${this.user.home}/.bash_history`;
+      this.history = (vfs.getItem(this.historyFile)?.content ?? "").split("\n").filter(Boolean);
+    }
     const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
   }
@@ -617,12 +628,28 @@ export class ShellSession implements ReplSession {
       }
       if (!(e instanceof SyntaxFailure)) throw e;
       this.pending = "";
-      this.commandHistory.push(source);
-      return { ...this.failure(e.message, 2), echo };
+      this.remember(source, input);
+      return { ...this.failure(e.message, 2), echo, source };
     }
     this.pending = "";
-    this.commandHistory.push(source);
-    return { ...this.launch(program), echo };
+    this.remember(source, input);
+    return { ...this.launch(program), echo, source };
+  }
+
+  /** Keep a line in the history. A space before it, or repeating the last one, leaves it out. */
+  private remember(line: string, typed: string): void {
+    if (typed.startsWith(" ") || line === this.history[this.history.length - 1]) return;
+    this.history.push(line);
+    this.saveHistory();
+  }
+
+  /** Every line goes to the file at once: a pane can close without warning. */
+  saveHistory(): void {
+    if (!this.historyFile) return;
+    const existed = this.vfs.exists(this.historyFile);
+    if (!this.vfs.writeFile(this.historyFile, this.history.slice(-HISTORY_SIZE).map((l) => l.replace(/\n/g, "; ") + "\n").join("")) || existed) return;
+    this.vfs.chown(this.historyFile, "user", "user");
+    this.vfs.chmod(this.historyFile, "-rw-------");
   }
 
   /**
@@ -742,7 +769,8 @@ export class ShellSession implements ReplSession {
 
   prompt(): string {
     if (this.guest) return this.guest.shell.prompt();
-    return this.pending ? "> " : buildPrompt(this);
+    const ps = this.pending ? "PS2" : "PS1";
+    return expandPrompt(this, String(this.shellVars[ps] ?? this.envVars[ps] ?? ""));
   }
 
   welcome(): string {
@@ -767,21 +795,9 @@ export class ShellSession implements ReplSession {
 
   complete(before: string): CompletionResult {
     if (this.guest) return this.guest.shell.complete(before);
-    // Only the command being typed matters: what follows the last | && ; or (.
-    const current = before.slice(before.search(/[^|&;(]*$/)).trimStart();
-    const word = current.match(/(\S*)$/)?.[1] ?? "";
-
-    if (!/\s/.test(current) && !word.includes("/")) {
-      return { word, options: this.commandNames.filter((n) => n.startsWith(word)).sort() };
-    }
-
-    const slash = word.lastIndexOf("/");
-    const dirPrefix = slash >= 0 ? word.slice(0, slash + 1) : "";
-    const base = word.slice(slash + 1);
-    const options = this.getDirectory(this.resolvePath(dirPrefix || "."))
-      .filter((it) => it.name.startsWith(base) && (base.startsWith(".") || !it.name.startsWith(".")))
-      .map((it) => dirPrefix + it.name + (it.type === "directory" ? "/" : ""))
-      .sort();
-    return { word, options };
+    return completeLine(this, before, this.completers);
   }
+
+  /** What Tab offers for the commands only this environment has. */
+  protected readonly completers: Record<string, Completer> = {};
 }

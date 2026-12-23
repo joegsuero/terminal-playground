@@ -27,11 +27,14 @@ const SHELL_HELP = `The shell:
   if for while case      loops and conditions, here or in a script
 
 Keys:
-  Tab completes · Up and Down recall · Ctrl+R searches · Ctrl+C stops
-  Ctrl+A / Ctrl+E start and end · Ctrl+U / Ctrl+K / Ctrl+W cut · Ctrl+L clears
+  Tab completes commands, options and files · → takes the suggestion in grey
+  Up and Down recall · Ctrl+R searches the history · Alt+. last word of the command before
+  Ctrl+A / Ctrl+E start and end · Alt+B / Alt+F a word back and forward
+  Ctrl+U / Ctrl+K / Ctrl+W cut · Ctrl+Y pastes it · Ctrl+_ undoes
+  Ctrl+C stops · Ctrl+D ends the input · Ctrl+L clears
 
 Panes (press Ctrl+B, then):
-  %  "  split · arrows move · x close · c new window · n p 0-9 switch`;
+  %  "  split · arrows move · z zoom · x close · c new window · n p 0-9 switch · ? all keys`;
 
 /** The page `man` and `--help` print, or null for a command without one. */
 export const page = (name: string, description: string): string[] => {
@@ -112,6 +115,7 @@ export const history: Command = {
     const all = session.commandHistory;
     if (args[0] === "-c") {
       all.length = 0;
+      session.current.saveHistory();
       return;
     }
     if (args[0] !== undefined && !/^\d+$/.test(args[0])) {
