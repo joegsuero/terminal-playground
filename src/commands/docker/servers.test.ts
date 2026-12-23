@@ -36,6 +36,10 @@ describe("httpd", () => {
     expect(curl("-L localhost:8080/docs")).toContain('<h1>Index of /docs</h1>\n<ul><li><a href="../"> Parent Directory</a></li>\n<li><a href="a.txt"> a.txt</a></li>');
   });
 
+  it("has the newest version of the series a tag names", () => {
+    expect(run("docker run --rm httpd:2.4-alpine httpd -v").out).toContain("Server version: Apache/2.4.58 (Unix)");
+  });
+
   it("does not start with a configuration it cannot read", () => {
     run("docker run --rm httpd cat /usr/local/apache2/conf/httpd.conf > my.conf");
     run("sed -i 's/^Listen 80/Listen 8000/' my.conf");
@@ -122,6 +126,7 @@ describe("mongo", () => {
     start("-v ./init:/docker-entrypoint-initdb.d");
     expect(eval_("db.getCollectionNames()", "app").out).toBe("[ 'logs', 'users' ]");
     expect(logs("db")).toContain("running /docker-entrypoint-initdb.d/a.js");
+    expect(run("docker exec db ls -l /data/db").out).not.toMatch(/ user /);
     run("docker restart db");
     expect(eval_("db.users.countDocuments()", "app").out).toBe("1");
   });

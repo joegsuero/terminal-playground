@@ -3,7 +3,7 @@ import type { ContainerSession } from "@/lib/ContainerSession";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { Command } from "@/types/types";
 import { err, lines, note, out, parseFlags } from "@/commands/linux/util";
-import { isTerminal, keepJson, program, readJson, runInitScripts, statementPrompt } from "./databases";
+import { giveTo, isTerminal, keepJson, program, readJson, runInitScripts, statementPrompt } from "./databases";
 import { say, serve, stamp, takes } from "./serve";
 import { Column, Database, execute, Result, splitStatements, SqlError, Table, Value, written } from "./sql";
 
@@ -118,6 +118,7 @@ export function* preparePostgres(session: ContainerSession, io: ProcessIO): Runn
   file("PG_VERSION", `${cluster.version.split(".")[0]}\n`);
   file("postgresql.conf", "listen_addresses = '*'\nmax_connections = 100\nshared_buffers = 128MB\n");
   file("pg_hba.conf", `local all all trust\nhost all all 127.0.0.1/32 trust\nhost all all all ${trust ? "trust" : "scram-sha-256"}\n`);
+  giveTo(session, dir, "postgres");
   cluster.users = { [user]: { password: env.POSTGRES_PASSWORD, superuser: true } };
   for (const name of new Set(["postgres", "template0", "template1", database])) cluster.write(name, {});
   say(io.out, `The files belonging to this database system will be owned by user "postgres".

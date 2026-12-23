@@ -5,7 +5,7 @@ import { redirect, reply, WebRequest, WebResponse } from "@/lib/web";
 import type { Command } from "@/types/types";
 import { err, note, out } from "@/commands/linux/util";
 import { errorLine, notFound, runApache } from "./apache";
-import { program } from "./databases";
+import { giveTo, program } from "./databases";
 import { MysqlServer } from "./mysql";
 import { registryAnswer } from "./registry";
 import { say, serve, stamp, takes, typeOf } from "./serve";
@@ -29,6 +29,7 @@ export const prepareWordpress = (session: ContainerSession, io: ProcessIO) => {
     vfs.writeFile(`${SITE}/index.php`, "<?php\ndefine( 'WP_USE_THEMES', true );\nrequire __DIR__ . '/wp-blog-header.php';\n");
     for (const f of OURS) vfs.writeFile(`${SITE}/${f}`, f.endsWith(".php") ? "<?php\n// WordPress\n" : "WordPress - Web publishing software\n");
     for (const d of ["wp-admin", "wp-includes", "wp-content/themes/twentytwentyfour", "wp-content/plugins", "wp-content/uploads"]) vfs.mkdir(`${SITE}/${d}`, true);
+    giveTo(session, SITE, "www-data");
     say(io.err, `Complete! WordPress has been successfully copied to ${SITE}`);
   }
   const given = Object.keys(envVars).filter((n) => n.startsWith("WORDPRESS_"));

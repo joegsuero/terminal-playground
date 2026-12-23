@@ -4,7 +4,7 @@ import type { ProcessIO } from "@/lib/process";
 import { reply, Server, WebRequest } from "@/lib/web";
 import type { Command } from "@/types/types";
 import { err, note, out, parseFlags } from "@/commands/linux/util";
-import { keepJson, program, readJson } from "./databases";
+import { giveTo, keepJson, program, readJson } from "./databases";
 import { say, serve, takes } from "./serve";
 
 const PORT = 5672;
@@ -78,6 +78,7 @@ const server = program("rabbitmq-server", "RabbitMQ message broker", function* (
   const vhost = env.RABBITMQ_DEFAULT_VHOST ?? "/";
   const fresh = !load(session);
   if (fresh) save(session, { users: { [user]: { password: env.RABBITMQ_DEFAULT_PASS ?? "guest", tags: ["administrator"] } }, vhosts: [vhost], permissions: [{ user, vhost, configure: ".*", write: ".*", read: ".*" }] });
+  giveTo(session, "/var/lib/rabbitmq", "rabbitmq");
   log(`Starting RabbitMQ ${version} on Erlang 25.3.2.7 [jit]`);
   log("Copyright (c) 2007-2023 VMware, Inc. or its affiliates.");
   log("Licensed under the MPL 2.0. Website: https://rabbitmq.com");
@@ -157,7 +158,7 @@ const rabbitmqctl = program("rabbitmqctl", "Manage a RabbitMQ node", function* (
   switch (command) {
     case "status":
     case "cluster_status":
-      io.write([out(`Status of node ${nodeOf(session)} ...\nRuntime\n\nOS PID: ${session.pid}\nOS: Linux\nUptime (seconds): ${Math.floor((Date.now() - session.startedAt) / 1000)}\nIs under maintenance?: false\nRabbitMQ version: ${session.envVars.RABBITMQ_VERSION}\nNode name: ${nodeOf(session)}\n\nListeners\n\nInterface: [::], port: ${PORT}, protocol: amqp, purpose: AMQP 0-9-1 and AMQP 1.0`)]);
+      io.write([out(`Status of node ${nodeOf(session)} ...\nRuntime\n\nOS PID: 1\nOS: Linux\nUptime (seconds): ${Math.floor((Date.now() - session.startedAt) / 1000)}\nIs under maintenance?: false\nRabbitMQ version: ${session.envVars.RABBITMQ_VERSION}\nNode name: ${nodeOf(session)}\n\nListeners\n\nInterface: [::], port: ${PORT}, protocol: amqp, purpose: AMQP 0-9-1 and AMQP 1.0`)]);
       return 0;
     case "await_startup":
       return 0;

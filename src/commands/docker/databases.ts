@@ -30,6 +30,12 @@ export const readJson = <T>(session: ContainerSession, path: string, mark: strin
   return text.startsWith(mark) ? (JSON.parse(text.slice(mark.length)) as T) : null;
 };
 
+/** chown -R, as the scripts of the images do with what they made. */
+export const giveTo = (session: ContainerSession, path: string, owner: string) => {
+  session.vfs.chown(path, owner, owner);
+  if (session.vfs.isDir(path)) for (const { name } of session.vfs.list(path)) giveTo(session, `${path}/${name}`, owner);
+};
+
 /** The scripts of /docker-entrypoint-initdb.d, in order. `sql` runs the text of one, and says whether it went well. */
 export function* runInitScripts(session: ContainerSession, io: ProcessIO, announce: (text: string) => void, sql: (text: string, path: string) => boolean): Running<boolean> {
   const dir = "/docker-entrypoint-initdb.d";

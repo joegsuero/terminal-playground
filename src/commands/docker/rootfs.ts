@@ -126,14 +126,13 @@ const FILES: Record<string, (spec: ImageSpec) => Record<string, string>> = {
 export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFileSystem => {
   const put = (path: string, item: FileSystemItem) => fs.put(path, { ...item, modified: BUILT });
   const file = (path: string, content: string) => {
-    if (path.endsWith("/")) return void put(path.slice(0, -1), newDirectory("", "drwxr-xr-x", "root"));
     // put makes the directories that are missing; they belong to root as well.
     const parts = path.split("/").slice(1, -1);
     parts.forEach((_, i) => {
       const dir = `/${parts.slice(0, i + 1).join("/")}`;
       if (!fs.isDir(dir)) put(dir, newDirectory("", "drwxr-xr-x", "root"));
     });
-    put(path, newFile("", content, "root"));
+    if (!path.endsWith("/")) put(path, newFile("", content, "root"));
   };
 
   if (spec.name === "hello-world") {

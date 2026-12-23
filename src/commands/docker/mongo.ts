@@ -3,7 +3,7 @@ import type { ContainerSession } from "@/lib/ContainerSession";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { Command } from "@/types/types";
 import { err, lines, note, out, parseFlags } from "@/commands/linux/util";
-import { isTerminal, keepJson, program, readJson } from "./databases";
+import { giveTo, isTerminal, keepJson, program, readJson } from "./databases";
 import { Answer, Collections, Doc, isOpen, Json, MongoError, NotHere, onCollection, onCursor, pack, readScript, show, Step, unpack } from "./mongoShell";
 import { say, serve, takes } from "./serve";
 
@@ -69,6 +69,7 @@ export const prepareMongo = (session: ContainerSession, io: ProcessIO, command: 
   if (!session.vfs.exists(`${DATA}/collection-0.wt`)) {
     save(session, { databases: {}, users: user ? { [user]: password } : {} });
     for (const f of ["WiredTiger", "mongod.lock"]) session.vfs.writeFile(`${DATA}/${f}`, "");
+    giveTo(session, DATA, "mongodb");
     if (user) say(io.out, "about to fork child process, waiting until server is ready for connections.\nchild process started successfully, parent exiting\nadmin> " + show({ ok: 1 }) + "\n\nMongoDB init process complete; ready for start up.\n");
     const scripts = session.vfs.list("/docker-entrypoint-initdb.d").filter((f) => /\.js$/.test(f.name));
     for (const { name, content = "" } of scripts) {
@@ -264,13 +265,14 @@ const mongosh = (name: "mongosh" | "mongo") =>
     const version = "2.1.1";
     const f = parseFlags(args, { bool: "", value: "up", long: ["quiet", "norc", "version", "help", "nodb"], longValue: ["username", "password", "host", "port", "eval", "authenticationDatabase", "file", "json"] });
     if (f.has("version")) {
-      io.write([out(version)]);
+      io.write([out(name === "mongo" ? `MongoDB shell version v${session.envVars.MONGO_VERSION}` : version)]);
       return 0;
     }
     if (f.unknown) {
       io.write([err(`Error parsing command line: unrecognized option: ${f.unknown}`)]);
       return 1;
     }
+    if (name === "mongo") io.write([note("(the old shell of MongoDB: here it answers as mongosh does)")]);
     const [target = "", ...files] = f.operands;
     const uri = target.match(/^mongodb:\/\/(?:([^:@/]+):([^@]*)@)?([^:/?]+)(?::(\d+))?(?:\/([^?]*))?/);
     const plain = !uri && target && !target.endsWith(".js") ? target.match(/^(?:([^:/]+)(?::(\d+))?\/)?([\w-]+)$/) : null;
