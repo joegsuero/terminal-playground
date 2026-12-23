@@ -1,15 +1,21 @@
 /** The list of git's commands: those that run here, and the names of the rest. */
 import type { Sub } from "./context";
+import { branch, forEachRef, showRef, tag } from "./branch";
+import { checkout, clean, reset, restore, switchTo } from "./checkout";
 import { commit } from "./commit";
 import { diff } from "./diff";
 import { log, reflog, revList, shortlog, show } from "./log";
+import { merge } from "./merge";
+import { blame, describe, grep } from "./inspect";
 import { config, init } from "./setup";
 import { add, checkIgnore, mv, rm, status } from "./work";
 
 const all: Sub[] = [
   { ...add, name: "stage", hidden: true },
   init, config, status, add, rm, mv, checkIgnore, commit, log, show, diff, reflog, shortlog,
-  revList,
+  branch, switchTo, checkout, tag, restore, reset, clean, merge,
+  blame, describe, grep,
+  forEachRef, revList, showRef,
 ];
 
 export const subs: Record<string, Sub> = Object.fromEntries(all.map((s) => [s.name, s]));
