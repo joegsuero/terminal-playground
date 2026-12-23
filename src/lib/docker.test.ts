@@ -54,9 +54,11 @@ describe("Docker lessons", () => {
     expect(outputs.get("6.5")).toBe("50x.html\nindex.html");
     expect(outputs.get("9.4")).toContain('"Subnet": "172.18.0.0/16"');
     expect(outputs.get("9.4")).toContain('"Name": "web"');
-    expect(outputs.get("10.3")).toMatch(/redis.*Up[^]*postgres.*Up/);
+    expect(outputs.get("3.4")).toContain("Welcome to nginx!");
+    expect(outputs.get("7.5")).toBe("Hello from my-app!");
+    expect(outputs.get("10.3")).toContain("PING db (172.19.0.2)");
     expect(outputs.get("10.4")).toContain("database system is ready to accept connections");
-    expect(outputs.get("11.4")).toContain("Deleted Networks:\nmy-network");
+    expect(outputs.get("11.4")).toContain("Deleted Networks:\nmy-network\nshop");
     expect(outputs.get("12.5")).toBe("Untagged: my-custom-nginx:latest");
     expect(outputs.get("12.6")).toBe("Loaded image: my-custom-nginx:latest");
   });

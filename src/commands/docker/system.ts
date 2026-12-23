@@ -13,6 +13,7 @@ import {
   findImage,
   formatSize,
   group,
+  isOn,
   parseOptions,
   parseSize,
   refString,
@@ -255,7 +256,7 @@ const prune: DockerCommandFunction = (args, engine) => {
 
   const containers = engine.containers.filter((c) => c.status !== "running");
   containers.forEach((c) => forget(engine, c.id));
-  const inUse = (name: string) => engine.containers.some((c) => (c.network ?? "bridge") === name);
+  const inUse = (name: string) => engine.containers.some((c) => isOn(c, name));
   const networks = engine.networks.filter((n) => !n.builtin && !inUse(n.name));
   engine.networks = engine.networks.filter((n) => !networks.includes(n));
   const usedImages = new Set(engine.containers.map((c) => c.imageId));

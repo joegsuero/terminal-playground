@@ -10,17 +10,19 @@ import type { ShellSession } from "@/lib/ShellSession";
 import { err, info, note, out } from "@/commands/linux/util";
 import { createVolumeFiles, detailsOf, filesOf, layerOf, parseMount, volumePath } from "./files";
 import { ensureImage } from "./images";
+import { macOf } from "./objects";
 import { argvOf, cannotStart, ContainerProcess, createProcess, forget, openSession, opensShell } from "./runtime";
 import {
   Client,
   DockerCommandFunction,
   DockerOutput,
   ago,
+  assignAddresses,
+  attachments,
   confirm,
   containerIp,
   fail,
   findContainer,
-  freeIp,
   humanSince,
   newId,
   noise,
@@ -72,7 +74,7 @@ const startContainer = (engine: DockerEngine, c: DockerContainer, options: { std
       };
     }
   }
-  engine.update(c.id, { ip: freeIp(engine, c.network ?? "bridge") });
+  engine.update(c.id, { networks: assignAddresses(engine, c) });
   const process = createProcess(engine, engine.containers.find((o) => o.id === c.id)!, options);
   if ("reason" in process) {
     return {
@@ -102,7 +104,7 @@ const RUN_SPEC = {
   value: [
     "--name", "-p", "--publish", "-e", "--env", "-v", "--volume", "--network", "--net", "--link",
     "-w", "--workdir", "--restart", "-h", "--hostname", "--entrypoint", "-m", "--memory", "--cpus",
-    "-u", "--user", "--env-file", "--platform", "-l", "--label", "--mount", "--pull", "--network-alias",
+    "-u", "--user", "--env-file", "--platform", "-l", "--label", "--mount", "--pull", "--network-alias", "--ip",
   ],
   stopAtPositional: true,
 };
@@ -193,7 +195,7 @@ const createFrom = (cmd: "run" | "create", args: string[], engine: DockerEngine,
     argv,
     env: readEnv(o.all("-e", "--env"), o.all("--env-file"), session),
     mounts: readMounts([...config.volumes, ...o.all("-v", "--volume")], o.all("--mount"), engine, session),
-    network,
+    networks: [{ name: network, ip: o.get("--ip"), aliases: o.all("--network-alias") }],
     links,
     workdir: o.get("-w", "--workdir"),
     user: o.get("-u", "--user"),
@@ -468,9 +470,8 @@ export const containerJson = (engine: DockerEngine, c: DockerContainer) => {
   const { config } = detailsOf(engine, c.imageId, c.image);
   const argv = argvOf(engine, c);
   const [path, ...cmdArgs] = argv;
-  const ip = containerIp(engine, c);
-  const net = c.network ?? "bridge";
-  const subnet = subnetOf(engine, net);
+  const nets = attachments(c);
+  const onBridge = nets.some((n) => n.name === "bridge");
   const ports = Object.fromEntries(
     c.ports.map((p) => [`${p.split(":")[1]}/tcp`, c.status === "running" ? [{ HostIp: "0.0.0.0", HostPort: p.split(":")[0] }] : null])
   );
@@ -492,7 +493,7 @@ export const containerJson = (engine: DockerEngine, c: DockerContainer) => {
     Name: `/${c.name}`,
     HostConfig: {
       Binds: c.mounts?.length ? c.mounts : null,
-      NetworkMode: net === "bridge" ? "default" : net,
+      NetworkMode: nets[0].name === "bridge" ? "default" : nets[0].name,
       PortBindings: Object.fromEntries(c.ports.map((p) => [`${p.split(":")[1]}/tcp`, [{ HostIp: "", HostPort: p.split(":")[0] }]])),
       AutoRemove: !!c.autoRemove,
       Links: c.links?.length ? c.links.map((l) => `/${l.split(":")[0]}:/${c.name}/${l.split(":")[1] ?? l.split(":")[0]}`) : null,
@@ -515,17 +516,23 @@ export const containerJson = (engine: DockerEngine, c: DockerContainer) => {
     },
     NetworkSettings: {
       Ports: ports,
-      IPAddress: net === "bridge" ? ip : "",
-      Gateway: net === "bridge" && ip ? `${subnet}.0.1` : "",
-      Networks: {
-        [net]: {
-          NetworkID: engine.networks.find((n) => n.name === net)?.id ?? "",
-          Gateway: ip && subnet ? `${subnet}.0.1` : "",
-          IPAddress: ip,
-          MacAddress: ip ? `02:42:ac:${ip.split(".").slice(1).map((n) => Number(n).toString(16).padStart(2, "0")).join(":")}` : "",
-          Aliases: net === "bridge" ? null : [c.name, shortId(c.id)],
-        },
-      },
+      IPAddress: onBridge ? containerIp(c, "bridge") : "",
+      Gateway: onBridge && c.status === "running" ? `${subnetOf(engine, "bridge")}.0.1` : "",
+      Networks: Object.fromEntries(
+        nets.map(({ name, aliases }) => {
+          const ip = containerIp(c, name);
+          return [
+            name,
+            {
+              NetworkID: engine.networks.find((n) => n.name === name)?.id ?? "",
+              Gateway: ip ? `${subnetOf(engine, name)}.0.1` : "",
+              IPAddress: ip,
+              MacAddress: macOf(ip),
+              Aliases: name === "bridge" ? null : [...(aliases ?? []), c.name, shortId(c.id)],
+            },
+          ];
+        })
+      ),
     },
   };
 };

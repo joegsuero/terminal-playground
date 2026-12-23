@@ -83,7 +83,14 @@ const httpbin = (u: ParsedUrl, method: string, data?: string): WebResponse => {
   return reply(404, "text/html", "<title>404 Not Found</title>\n<h1>Not Found</h1>\n");
 };
 
-export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" };
+/** A computer found on a private network. */
+export interface Host {
+  ip: string;
+  /** What a reverse lookup of the address says. "" when nothing. */
+  name: string;
+}
+
+export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" | "reset" };
 
 /** Request a URL from the simulated internet. */
 export const request = (u: ParsedUrl, method = "GET", data?: string): WebResult => {

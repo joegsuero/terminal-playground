@@ -12,7 +12,7 @@ const TOPICS: [title: string, names: string][] = [
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zip unzip"],
   ["Processes", "ps top kill pgrep pkill jobs fg wait sleep free uptime uname"],
-  ["Network", "ping traceroute curl wget ssh scp"],
+  ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq date man help clear exit"],
 ];
 

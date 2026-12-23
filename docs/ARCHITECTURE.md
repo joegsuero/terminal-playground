@@ -133,6 +133,10 @@ like a new install, with the `bridge`, `host` and `none` networks.
   its mounts (`lib/mounts.ts`). A volume is a directory of the host, under
   `/var/lib/docker/volumes`. Only what a container changed is saved
   (`lib/fsChanges.ts`).
+- `net.ts` decides who reaches whom. A server program registers a function on
+  its port (`Machine.servers`); `curl`, `wget`, `ping` and `proxy_pass` ask the
+  session they run in, and it looks among the published ports, the containers on
+  the same networks and, last, the small internet of `lib/web.ts`.
 - `cli.ts` is the `docker` command itself. Handlers take `(args, engine, client)`,
   where `client` is the shell it was typed in, and return `{ out, err, note }`, or
   are generators when they take their time. Daemon

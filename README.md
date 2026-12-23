@@ -52,6 +52,9 @@ but every file, process and container is simulated in your browser.
   removed, unless you gave it a volume.
 - **Images built from your Dockerfile.** `docker build` runs its steps, with the
   cache, stages and `.dockerignore`, and points at the line that fails.
+- **Networks that connect.** `curl localhost:8080` gets the page the container
+  serves, containers find each other by name on their own network, and nginx can
+  stand in front of your app.
 - **Break it, then start over.** Your work is saved in your browser, and one
   button puts an environment back to how it was.
 - **Lessons that check your work.** 22 guided lessons (10 Linux, 12 Docker).

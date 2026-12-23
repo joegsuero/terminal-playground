@@ -1,4 +1,5 @@
 import { Command, CommandStream, TerminalLine } from "@/types/types";
+import type { CommandFs } from "./util";
 
 /**
  * A simulated ping in the iputils format.
@@ -53,11 +54,14 @@ interface Target {
   local: boolean;
 }
 
-const resolve = (host: string): Target | null => {
+const resolve = (host: string, session?: CommandFs): Target | null => {
+  const near = session?.lookup(host);
+  if (near && near.ip !== "127.0.0.1") return { host, label: near.name ? `${near.name} (${near.ip})` : near.ip, ip: near.ip, local: true };
   if (host === "localhost" || host === "ip6-localhost") {
     return { host, label: "localhost (127.0.0.1)", ip: "127.0.0.1", local: true };
   }
   if (isIPv4(host)) return { host, label: host, ip: host, local: host.startsWith("127.") };
+  if (session?.offline) return null;
   const known = KNOWN_HOSTS[host];
   if (known) return { host, label: known, ip: known, local: false };
   // Bare words that are not hostnames fail like a real lookup would.
@@ -87,7 +91,7 @@ interface Options {
 }
 
 /** Parse the arguments, or return the error lines a real ping prints. */
-const parse = (args: string[]): Options | TerminalLine[] => {
+const parse = (args: string[], session?: CommandFs): Options | TerminalLine[] => {
   let count: number | null = null;
   let interval = 1;
   let quiet = false;
@@ -124,7 +128,7 @@ const parse = (args: string[]): Options | TerminalLine[] => {
   }
 
   if (!host) return [line("error", "ping: usage error: Destination address required")];
-  const target = resolve(host);
+  const target = resolve(host, session);
   if (!target) return [line("error", `ping: ${host}: Name or service not known`)];
   return { target, count, interval, quiet };
 };
@@ -167,8 +171,8 @@ export const ping: Command = {
   name: "ping",
   description: "Send ICMP echo requests to a host (simulated)",
 
-  execute: (args) => {
-    const o = parse(args);
+  execute: (args, session?: CommandFs) => {
+    const o = parse(args, session);
     if (Array.isArray(o)) return o;
 
     const sent = Math.min(o.count ?? DEFAULT_COUNT, MAX_COUNT);
@@ -183,8 +187,8 @@ export const ping: Command = {
     return lines;
   },
 
-  follow: (args) => {
-    const o = parse(args);
+  follow: (args, session?: CommandFs) => {
+    const o = parse(args, session);
     if (Array.isArray(o)) return null;
 
     let sent = 0;
