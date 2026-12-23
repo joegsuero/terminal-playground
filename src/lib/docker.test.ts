@@ -374,7 +374,7 @@ describe("volumes and folders of the host", () => {
     expect(run(s, "docker exec r1 redis-cli set color green").out).toBe("OK");
     run(s, "docker rm -f r1");
     run(s, "docker run -d --name r2 -v cache:/data redis");
-    expect(run(s, "docker exec r2 redis-cli get color").out).toBe('"green"');
+    expect(run(s, "docker exec r2 redis-cli get color").out).toBe("green");
   });
 });
 

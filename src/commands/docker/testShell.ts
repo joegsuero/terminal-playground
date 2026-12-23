@@ -34,6 +34,7 @@ export const dockerShell = (engine = new DockerEngine()) => {
     run: (line: string): Answer => answerOf(s.execute(line)),
     /** Run it as someone at the keyboard, who types these answers. */
     type: (line: string, ...answers: (string | null)[]): Answer => {
+      s.size = { columns: 100, rows: 30 };
       const first = s.execute(line);
       const lines = [...first.lines];
       let code = first.code;
@@ -42,6 +43,7 @@ export const dockerShell = (engine = new DockerEngine()) => {
         lines.push(...next.lines);
         code = next.code ?? code;
       }
+      s.size = {};
       return answerOf({ lines, code });
     },
     /** What `docker inspect` says at a place of an object. */
