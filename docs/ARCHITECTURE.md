@@ -67,6 +67,11 @@ Everything that runs is a generator. When it has to wait (`sleep`), needs a line
 the session returns to `ReadlineShell`, which resumes it later. Ctrl+C throws
 `Interrupt` into the generator.
 
+A program that ends a pipe normally gets its input whole. The ones in `filters.ts`
+(`grep`, `sed`, `awk`, `tee`…) take it line by line, so `docker logs -f web | grep GET`
+shows each line as it comes. `su`, `sudo -i` and `bash` open a shell inside the one they
+were typed in (`ShellSession.openShell`), as `ssh` and `docker exec -it` do.
+
 Output is text, line breaks included: files end with a line break as on a real
 system, so `wc -l`, `>>` and `diff` need no special cases.
 

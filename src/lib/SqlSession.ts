@@ -48,7 +48,7 @@ export class SqlSession extends ShellSession {
       ANSI.dim + "Type " + ANSI.reset + ANSI.brightCyan + "\\d" + ANSI.reset +
       ANSI.dim + " to see the tables · " + ANSI.reset + ANSI.brightCyan + "\\?" + ANSI.reset +
       ANSI.dim + " for help · " + ANSI.reset + ANSI.brightCyan + "\\q" + ANSI.reset +
-      ANSI.dim + " leaves psql for the shell." + ANSI.reset +
+      ANSI.dim + " leaves psql for the shell. A long answer opens in a pager: leave it with " + ANSI.reset + ANSI.brightCyan + "q" + ANSI.reset + ANSI.dim + "." + ANSI.reset +
       "\r\n\r\n"
     );
   }
