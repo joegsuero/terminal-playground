@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { EDITING_KEYS, PANE_KEYS } from "./keys";
+import { useTouch } from "@/hooks/useMediaQuery";
 
 const Keys: React.FC<{ title: string; rows: [string, string][] }> = ({ title, rows }) => (
   <section>
@@ -18,6 +19,7 @@ const Keys: React.FC<{ title: string; rows: [string, string][] }> = ({ title, ro
 /** Ctrl+B ?: every key, over the panes. Any key closes it. */
 export const KeyHelp: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const box = useRef<HTMLDivElement>(null);
+  const touch = useTouch();
   useEffect(() => box.current?.focus(), []);
   return (
     <div
@@ -37,7 +39,7 @@ export const KeyHelp: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <Keys title="Typing" rows={EDITING_KEYS} />
         <Keys title="Panes and windows: Ctrl B, then" rows={PANE_KEYS} />
       </div>
-      <p className="mt-5 text-faint">Press any key to go back.</p>
+      <p className="mt-5 text-faint">{touch ? "Tap to go back." : "Press any key to go back."}</p>
     </div>
   );
 };

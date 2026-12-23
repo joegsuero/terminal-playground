@@ -16,3 +16,6 @@ export const useMediaQuery = (query: string): boolean => {
 
   return matches;
 };
+
+/** A finger is the pointer: a phone or a tablet, with no keyboard to count on. */
+export const useTouch = () => useMediaQuery("(pointer: coarse)");

@@ -41,14 +41,15 @@ export class SqlSession extends ShellSession {
     return this.programs && Object.hasOwn(this.programs, name) ? this.programs[name] : super.programCode(name);
   }
 
-  welcome(): string {
+  welcome(narrow = false): string {
     return (
       ANSI.bold + "SQL sandbox" + ANSI.reset +
       ANSI.dim + " — a real PostgreSQL in your browser, with a coffee shop to query." + ANSI.reset + "\r\n" +
       ANSI.dim + "Type " + ANSI.reset + ANSI.brightCyan + "\\d" + ANSI.reset +
       ANSI.dim + " to see the tables · " + ANSI.reset + ANSI.brightCyan + "\\?" + ANSI.reset +
       ANSI.dim + " for help · " + ANSI.reset + ANSI.brightCyan + "\\q" + ANSI.reset +
-      ANSI.dim + " leaves psql for the shell. A long answer opens in a pager: leave it with " + ANSI.reset + ANSI.brightCyan + "q" + ANSI.reset + ANSI.dim + "." + ANSI.reset +
+      ANSI.dim + (narrow ? " leaves psql. " : " leaves psql for the shell. ") +
+      (narrow ? "Leave a long answer with " : "A long answer opens in a pager: leave it with ") + ANSI.reset + ANSI.brightCyan + "q" + ANSI.reset + ANSI.dim + "." + ANSI.reset +
       "\r\n\r\n"
     );
   }

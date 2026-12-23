@@ -27,3 +27,13 @@ export const PANE_KEYS: [keys: string, what: string][] = [
   ["n  p  0-9", "Next, previous, or that window"],
   ["?", "This help"],
 ];
+
+/** The same on a phone, with the row of keys under the terminal. */
+export const TOUCH_KEYS: [keys: string, what: string][] = [
+  ["Tab", "Complete a command, an option or a file"],
+  ["↑ ↓", "Earlier and later commands"],
+  ["→", "Take the suggestion in grey"],
+  ["^C", "Stop the command"],
+  ["Ctrl", "Goes with the next letter: Ctrl, then R, searches the history"],
+  ["Esc", "Leave insert mode in vim"],
+];

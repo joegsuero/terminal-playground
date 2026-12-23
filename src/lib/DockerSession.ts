@@ -74,13 +74,15 @@ export class DockerSession extends ShellSession {
 
   // ---- ReplSession surface --------------------------------------------------
 
-  welcome(): string {
+  welcome(narrow = false): string {
     return (
       ANSI.bold + "Docker sandbox" + ANSI.reset +
       ANSI.dim + " — a simulated daemon. Pull, run and break containers freely." + ANSI.reset + "\r\n" +
       ANSI.dim + "Type " + ANSI.reset + ANSI.brightCyan + "docker --help" + ANSI.reset +
-      ANSI.dim + " for commands · " + ANSI.reset + ANSI.brightCyan + "Ctrl+B %" + ANSI.reset +
-      ANSI.dim + " splits the pane." + ANSI.reset +
+      ANSI.dim + " for commands" + ANSI.reset +
+      (narrow
+        ? ANSI.dim + "." + ANSI.reset
+        : ANSI.dim + " · " + ANSI.reset + ANSI.brightCyan + "Ctrl+B %" + ANSI.reset + ANSI.dim + " splits the pane." + ANSI.reset) +
       "\r\n\r\n"
     );
   }

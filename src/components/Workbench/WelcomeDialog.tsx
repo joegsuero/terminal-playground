@@ -46,14 +46,14 @@ export const WelcomeDialog: React.FC<WelcomeDialogProps> = ({ open, onChoose, on
             onClosed(choice.current);
           }}
           className={[
-            "fixed z-50 bg-card border-border-strong shadow-2xl outline-none",
+            "fixed z-50 bg-card border-border-strong shadow-2xl outline-none overflow-y-auto overscroll-contain max-h-[calc(100dvh-1.5rem)]",
             "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
             // Phones: a sheet docked to the bottom.
-            "inset-x-0 bottom-0 rounded-t-2xl border-t px-5 pt-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]",
+            "inset-x-0 bottom-0 rounded-t-2xl border-t px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]",
             "data-[state=open]:slide-in-from-bottom-8",
             // Larger screens: a compact card in the middle.
             "sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2",
-            "sm:w-[min(480px,calc(100vw-2rem))] sm:rounded-xl sm:border sm:p-7",
+            "sm:w-[min(480px,calc(100vw-2rem))] sm:rounded-xl sm:border sm:p-7 short:!p-5",
             "sm:data-[state=open]:slide-in-from-bottom-0 sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:zoom-out-95",
           ].join(" ")}
         >
@@ -76,7 +76,7 @@ export const WelcomeDialog: React.FC<WelcomeDialogProps> = ({ open, onChoose, on
             {TAGLINE}
           </DialogPrimitive.Description>
 
-          <ul className="mt-5 space-y-3.5">
+          <ul className="mt-5 short:mt-4 space-y-3.5 short:space-y-2.5">
             {WELCOME_POINTS.map(([title, text], i) => {
               const Icon = ICONS[i];
               return (
@@ -93,11 +93,11 @@ export const WelcomeDialog: React.FC<WelcomeDialogProps> = ({ open, onChoose, on
             })}
           </ul>
 
-          <div className="mt-6 flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-3">
+          <div className="mt-6 short:mt-4 flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => choose("lesson")}
-              className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg text-[13.5px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              className="inline-flex items-center justify-center gap-2 h-10 touch:h-11 px-3 rounded-lg text-[13.5px] text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
             >
               <BookOpen className="h-4 w-4" />
               Follow the first lesson
@@ -107,16 +107,16 @@ export const WelcomeDialog: React.FC<WelcomeDialogProps> = ({ open, onChoose, on
               ref={primaryRef}
               type="button"
               onClick={() => choose("type")}
-              className="inline-flex items-center justify-center gap-2.5 h-10 px-4 rounded-lg bg-primary text-primary-foreground text-[13.5px] font-semibold hover:brightness-110 transition"
+              className="inline-flex items-center justify-center gap-2.5 h-10 touch:h-12 sm:touch:h-11 px-4 rounded-lg bg-primary text-primary-foreground text-[13.5px] font-semibold hover:brightness-110 transition"
             >
               Start typing
-              <kbd className="font-mono text-[11px] font-medium rounded px-1.5 py-px bg-primary-foreground/15">
+              <kbd className="touch:hidden font-mono text-[11px] font-medium rounded px-1.5 py-px bg-primary-foreground/15">
                 ↵
               </kbd>
             </button>
           </div>
 
-          <p className="mt-4 text-center sm:text-left text-xs text-faint">
+          <p className="mt-4 short:mt-2 text-center sm:text-left text-xs text-faint">
             You can read this again from the <span className="font-mono">?</span> button.
           </p>
         </DialogPrimitive.Content>

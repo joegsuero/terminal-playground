@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import tailwindcssAnimate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 export default {
 	darkMode: ["class"],
@@ -103,5 +104,12 @@ export default {
 			}
 		}
 	},
-	plugins: [tailwindcssAnimate],
+	plugins: [
+		tailwindcssAnimate,
+		// touch: only where a finger is the pointer. short: a phone on its side.
+		plugin(({ addVariant }) => {
+			addVariant("touch", "@media (pointer: coarse)");
+			addVariant("short", "@media (max-height: 480px)");
+		}),
+	],
 } satisfies Config;

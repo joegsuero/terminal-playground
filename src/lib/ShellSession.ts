@@ -1263,14 +1263,17 @@ export class ShellSession implements ReplSession {
     return expandPrompt(this, String(this.shellVars[ps] ?? this.envVars[ps] ?? ""));
   }
 
-  welcome(): string {
+  welcome(narrow = false): string {
     const { name, about, start } = this.intro;
     return (
       ANSI.bold + `${name} sandbox` + ANSI.reset +
       ANSI.dim + ` — ${about}` + ANSI.reset + "\r\n" +
       ANSI.dim + "Type " + ANSI.reset + ANSI.brightGreen + start + ANSI.reset +
-      ANSI.dim + " for commands · " + ANSI.reset + ANSI.brightGreen + "Ctrl+B %" + ANSI.reset +
-      ANSI.dim + " splits the pane · your files are saved in this browser." + ANSI.reset +
+      ANSI.dim + " for commands" + ANSI.reset +
+      (narrow
+        ? ANSI.dim + "." + ANSI.reset
+        : ANSI.dim + " · " + ANSI.reset + ANSI.brightGreen + "Ctrl+B %" + ANSI.reset +
+          ANSI.dim + " splits the pane · your files are saved in this browser." + ANSI.reset) +
       "\r\n\r\n"
     );
   }

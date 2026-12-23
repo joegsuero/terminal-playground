@@ -20,7 +20,7 @@ const WHAT: Record<string, string> = {
   SQL: "files, and every database",
 };
 
-const button = "inline-flex items-center justify-center h-9 px-4 rounded-md text-sm font-medium transition-colors";
+const button = "inline-flex items-center justify-center h-9 touch:h-11 px-4 rounded-md text-sm font-medium transition-colors";
 
 /** Puts one environment back to how it was on the first visit, after asking. */
 export const ResetDialog: React.FC<{ name: string; onReset: () => void; triggerClassName: string }> = ({

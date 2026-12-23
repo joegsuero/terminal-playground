@@ -21,7 +21,8 @@ export const AchievementToaster = () => {
       setTimeout(() => {
         toast(`${achievement.icon}  Achievement unlocked`, {
           description: `${achievement.title} — ${achievement.description}`,
-          duration: 5000,
+          // Over the terminal on a phone, so not for long.
+          duration: window.matchMedia("(pointer: coarse)").matches ? 3000 : 5000,
         });
       }, i * 600);
     });
