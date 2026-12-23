@@ -98,7 +98,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const handlersRef = useRef<{
     onExit: (paneId: string) => void;
     onUpdate: () => void;
-    onCommand: (line: string, success: boolean, cwd?: string) => void;
+    onCommand: (line: string, success: boolean, cwd?: string, language?: "sql") => void;
     onPrefixKey: (paneId: string, e: KeyboardEvent) => boolean;
     onInput: () => void;
   }>({
@@ -176,8 +176,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     const shell = new ReadlineShell(term, session, {
       onExit: () => handlersRef.current.onExit(id),
       onUpdate: () => handlersRef.current.onUpdate(),
-      onCommand: (line, success, cwd) =>
-        handlersRef.current.onCommand(line, success, cwd),
+      onCommand: (...run) => handlersRef.current.onCommand(...run),
       translate: (data) => {
         if (!ctrlHeld.current || !/^[a-z[\]\\_ ]$/i.test(data)) return data;
         ctrlHeld.current = false;
@@ -405,8 +404,8 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     persist();
     setStatusTick((t) => t + 1);
   };
-  handlersRef.current.onCommand = (line, success, cwd) => {
-    recordCommand(line, success, cwd);
+  handlersRef.current.onCommand = (line, success, cwd, language) => {
+    recordCommand(line, success, cwd, language);
     noteRun(line, success, cwd);
   };
   handlersRef.current.onInput = () => onInput?.();

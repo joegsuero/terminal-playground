@@ -4,8 +4,8 @@
 
 **Learn the command line in your browser. Break things; nothing happens.**
 
-Simulated Linux, Docker, Git and Kubernetes terminals with guided lessons that check what you
-actually type. No install, no account, no server.
+Linux, Docker, Git and Kubernetes terminals, simulated, and a real PostgreSQL to practise SQL, with
+guided lessons that check what you actually type. No install, no account, no server.
 
 [**Try it live →**](https://joegsuero.github.io/terminal-playground/)
 
@@ -26,7 +26,8 @@ weekend, and tutorials that let you copy commands without understanding them.
 
 Terminal Playground removes all of that. Open a tab and you have a shell. It
 behaves like the real thing — pipes, redirects, globs, `tail -f`, `Ctrl+C` —
-but every file, process and container is simulated in your browser.
+but every file, process and container is simulated in your browser. Only the
+database is not simulated: it is PostgreSQL itself, compiled to WebAssembly.
 
 ## Features
 
@@ -72,10 +73,14 @@ but every file, process and container is simulated in your browser.
 - **A Kubernetes cluster.** `kubectl` with deployments, services, probes, config maps,
   jobs, volumes, autoscaling, Ingress and roles. Pods are scheduled, pulled, restarted
   and rolled out while you watch, with the events and errors of the real one.
+- **A real PostgreSQL.** The SQL tab runs PostgreSQL in your browser, by way of
+  [PGlite](https://pglite.dev), so every query, plan and error is the real one. You talk to it
+  with a `psql` held to 137 recorded scripts: `\d`, `\copy`, `\x`, variables, Tab completion. The database
+  is a small shop with 300 orders. It is a download of a few megabytes, only when you open that tab.
 - **Break it, then start over.** Your work is saved in your browser, and one
   button puts an environment back to how it was.
-- **Lessons that check your work.** 54 guided lessons (10 Linux, 13 Docker,
-  14 Git, 17 Kubernetes).
+- **Lessons that check your work.** 71 guided lessons (10 Linux, 13 Docker,
+  14 Git, 17 Kubernetes, 17 SQL).
   The guide never types for you: it watches the commands you run and moves on
   when you get the step right.
 - **tmux built in.** Split panes and open windows with `Ctrl+B`, like the real
@@ -141,7 +146,8 @@ Everything runs client-side. The shell is a small interpreter written in
 TypeScript: a parser for bash syntax, a virtual file system shared by every
 pane, and one module per command. The Docker CLI is a simulation backed by an
 in-memory daemon. The engine has no React in it, so the whole of it is covered
-by tests that run in Node, including every lesson, executed step by step.
+by tests that run in Node, including every lesson, executed step by step. The
+exception is the SQL tab, where PostgreSQL runs in a web worker.
 
 ```
 src/
@@ -165,6 +171,7 @@ Zustand, Tailwind CSS, Radix UI and Vitest.
 - [x] Lessons that validate the commands you run
 - [x] **Git** environment: commits, branches, merges and conflicts
 - [x] **Kubernetes** environment: pods, deployments and services with `kubectl`
+- [x] **SQL** environment: a real PostgreSQL with `psql`
 - [ ] Lessons checked against the resulting state, so any valid solution counts
 - [x] Live output for `docker logs -f` and `docker stats`
 
@@ -182,8 +189,8 @@ matching real output is the whole point.
 
 ## Privacy
 
-No accounts and no cookies. Your files, progress and history stay in your
-browser's local storage. The public site counts page views with
+No accounts and no cookies. Your files, databases, progress and history stay in
+your browser's storage. The public site counts page views with
 [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/), which is
 cookie-free and does not track individuals.
 

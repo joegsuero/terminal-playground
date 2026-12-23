@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalCommand, commandMatches } from "./lessonCheck";
+import { canonicalCommand, commandMatches, stepMatches } from "./lessonCheck";
 import { lessons as linuxLessons } from "@/data/linuxLessons";
 import { dockerLessons } from "@/data/dockerLessons";
 import { ShellSession } from "./ShellSession";
@@ -79,5 +79,45 @@ describe("lesson data", () => {
         expect(errors, `${lesson.title}: ${cmd}`).toEqual([]);
       }
     }
+  });
+});
+
+describe("the steps of the SQL lessons", () => {
+  const same = (typed: string, expected: string) => stepMatches("sql", typed, expected);
+  const QUERY = "SELECT name, price FROM products WHERE category = 'tea' AND price <> 5 ORDER BY price DESC;";
+
+  it("do not mind case, spaces, line breaks, comments or quotes that change nothing", () => {
+    expect(same("select name,price\nfrom Products -- all\nwhere category='tea' and price!=5\norder by \"price\" desc ;", QUERY)).toBe(true);
+    expect(same("SELECT count( * ) FROM orders;", "SELECT count(*) FROM orders;")).toBe(true);
+  });
+
+  it("mind what is asked, and what is between quotes", () => {
+    expect(same(QUERY.replace("'tea'", "'Tea'"), QUERY)).toBe(false);
+    expect(same(QUERY.replace("'tea'", "tea"), QUERY)).toBe(false);
+    expect(same(QUERY.replace("<> 5", "< > 5"), QUERY)).toBe(false);
+    expect(same(QUERY.replace("products", '"Products"'), QUERY)).toBe(false);
+    expect(same(QUERY.replace("name, price", "name price"), QUERY)).toBe(false);
+  });
+
+  it("mind the semicolon, which is what runs a statement", () => {
+    expect(same(QUERY.slice(0, -1), QUERY)).toBe(false);
+    expect(same(`${QUERY};`, QUERY)).toBe(false);
+    expect(same("SELECT 1 \\gx", "SELECT 1;")).toBe(false);
+    expect(same("select 1 \\gx", "SELECT 1 \\gx")).toBe(true);
+  });
+
+  it("compare commands with a backslash by their words", () => {
+    expect(same("  \\d   Orders ", "\\d orders")).toBe(true);
+    expect(same("\\d orders;", "\\d orders")).toBe(true);
+    expect(same("\\dt", "\\d t")).toBe(false);
+    expect(same("\\x auto", "\\x on")).toBe(false);
+    expect(same("d orders", "\\d orders")).toBe(false);
+    expect(same("\\copy suppliers from '~/data/suppliers.csv' with (format csv,header)", "\\copy suppliers FROM ~/data/suppliers.csv WITH (FORMAT csv, HEADER)")).toBe(true);
+    expect(same("\\copy suppliers FROM ~/data/Suppliers.csv CSV", "\\copy suppliers FROM ~/data/suppliers.csv CSV")).toBe(false);
+  });
+
+  it("compare a line of the shell as the shell reads it", () => {
+    expect(same("cat  'products.csv'", "cat products.csv")).toBe(true);
+    expect(stepMatches("linux", "LS", "ls")).toBe(false);
   });
 });

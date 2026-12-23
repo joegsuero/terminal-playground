@@ -63,6 +63,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: "⚓",
   },
   {
+    id: "first-query",
+    title: "Good Question",
+    description: "Ask a database something with SQL",
+    icon: "🗄️",
+  },
+  {
     id: "vim-user",
     title: "Vim User",
     description: "Open a file with vim",
@@ -104,6 +110,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     description: "Complete every Kubernetes lesson",
     icon: "🧭",
   },
+  {
+    id: "sql-done",
+    title: "Data Keeper",
+    description: "Complete every SQL lesson",
+    icon: "🏛️",
+  },
 ];
 
 export const ACHIEVEMENTS_BY_ID: Record<string, Achievement> = Object.fromEntries(
@@ -123,6 +135,7 @@ export interface Stats {
   dockerUsed: number;
   commitsMade: number;
   deploymentsMade: number;
+  queriesRun: number;
 }
 
 export const emptyStats = (): Stats => ({
@@ -138,6 +151,7 @@ export const emptyStats = (): Stats => ({
   dockerUsed: 0,
   commitsMade: 0,
   deploymentsMade: 0,
+  queriesRun: 0,
 });
 
 const KUBECTL = new Set(["kubectl", "k"]);
@@ -156,12 +170,19 @@ const isFlag = (arg: string) => arg.startsWith("-");
  *
  * @param success false when the line ended in an error; the counters that
  * describe a skill ("use grep successfully") only move on success.
+ * @param language what it was typed in, when that is not the shell: `>` compares
+ * in SQL, and creates no file.
  */
 export const commandStatDeltas = (
   line: string,
-  success = true
+  success = true,
+  language?: "sql"
 ): Partial<Stats> => {
   const trimmed = line.trim();
+  if (language === "sql") {
+    if (/^(\\[?h]|help$)/.test(trimmed)) return { commandsExecuted: 1, helpUsed: 1 };
+    return !trimmed ? {} : success && /^[a-z(]/i.test(trimmed) ? { commandsExecuted: 1, queriesRun: 1 } : { commandsExecuted: 1 };
+  }
   if (!trimmed || trimmed.startsWith("#")) return {};
 
   const { pipelines, error } = parseCommandLine(trimmed);
@@ -220,6 +241,7 @@ const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
   "docker-captain": (c) => c.stats.dockerUsed >= 1,
   "git-keeper": (c) => c.stats.commitsMade >= 1,
   "first-deployment": (c) => c.stats.deploymentsMade >= 1,
+  "first-query": (c) => c.stats.queriesRun >= 1,
   "vim-user": (c) => c.stats.vimUsed >= 1,
   "help-seeker": (c) => c.stats.helpUsed >= 1,
   "clear-freak": (c) => c.stats.clearUsed >= 10,
@@ -227,6 +249,7 @@ const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
   "docker-done": (c) => c.finished.includes("docker"),
   "git-done": (c) => c.finished.includes("git"),
   "kubernetes-done": (c) => c.finished.includes("kubernetes"),
+  "sql-done": (c) => c.finished.includes("sql"),
 };
 
 /**

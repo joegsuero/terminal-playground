@@ -16,6 +16,7 @@ const BREAK = "\x01";
 
 export class PsqlRepl implements Attachable {
   readonly farewell = "\\q";
+  readonly language = "sql";
   commandHistory: string[];
   size?: PaneSize;
   private readonly screen = new Screen();
