@@ -6,7 +6,7 @@ type ToasterProps = React.ComponentProps<typeof Sonner>
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { resolvedTheme = "dark" } = useTheme()
-  const narrow = useMediaQuery("(max-width: 639px)")
+  const phone = useMediaQuery("(max-width: 639px), (pointer: coarse)")
 
   return (
     <Sonner
@@ -14,7 +14,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       // Bottom-left sits over the terminal's older output, away from the
       // guide panel on the right. On a phone the prompt, the keys and the
       // lesson are at the bottom, so there it comes from the top.
-      position={narrow ? "top-center" : "bottom-left"}
+      position={phone ? "top-center" : "bottom-left"}
+      offset={phone ? { top: 56 } : undefined}
       mobileOffset={{ top: 56, left: 12, right: 12 }}
       className="toaster group"
       toastOptions={{
