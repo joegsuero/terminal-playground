@@ -574,7 +574,10 @@ export class Interpreter {
       }
 
       if (command.run) {
+        const started = Date.now();
         const code = (yield* command.run(args, this.sh, { ...io, write, interpreter: this })) as number | undefined;
+        // It waited (sleep), so a loop around it is not one that never pauses.
+        if (Date.now() - started > 5) this.steps = 0;
         return code ?? status();
       }
 

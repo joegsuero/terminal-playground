@@ -40,7 +40,7 @@ const first = (booted: number): Process[] =>
 export class Machine {
   readonly booted: number;
   /** Port -> the program that listens on it. */
-  readonly servers = new Map<number, Server>();
+  readonly servers: Map<number, Server>;
   /** Terminal ("pts/0") -> shows some text in it. */
   readonly terminals = new Map<string, (text: string) => void>();
   readonly journal: Journal;
@@ -55,8 +55,12 @@ export class Machine {
   private opened = 0;
   private table: Map<number, Process>;
 
-  /** @param container it starts with no processes, and the first one is number 1. */
-  constructor(container = false, vfs?: VirtualFileSystem) {
+  /**
+   * @param container it starts with no processes, and the first one is number 1.
+   * @param servers the ports, when it shares them with another one (containers of a pod).
+   */
+  constructor(container = false, vfs?: VirtualFileSystem, servers = new Map<number, Server>()) {
+    this.servers = servers;
     this.journal = new Journal(vfs);
     this.booted = container ? Date.now() : Math.min(Date.now() - 60_000, Math.max(Date.now() - BOOT, this.journal.last + 20_000));
     this.next = container ? 1 : 1200;
