@@ -40,6 +40,7 @@ const serverOf = (engine: DockerEngine, c: DockerContainer, port: number): Serve
 
 /** What the container with this id can reach. An unknown id has the internet and nothing else. */
 export const networkFor = (engine: DockerEngine, id: string): ContainerNetwork => {
+  if (engine.network) return engine.network(id);
   const me = () => engine.containers.find((c) => c.id === id);
   const peer = (host: string): Peer | undefined => {
     const c = me();

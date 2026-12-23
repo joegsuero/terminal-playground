@@ -72,7 +72,7 @@ describe("between containers", () => {
     expect(Object.keys(JSON.parse(run("docker inspect -f '{{json .NetworkSettings.Networks}}' web").out))).toEqual(["a", "b"]);
     expect(run("docker network connect b web").err).toContain("already exists in network b");
     run("docker network disconnect b web");
-    expect(run("docker run --rm --network b alpine wget -O- site").err).toContain("unable to resolve host address 'site'");
+    expect(run("docker run --rm --network b alpine wget -qO- site").err).toBe("wget: bad address 'site'");
     run("docker network disconnect a web");
     expect(run("docker network rm a b").out).toBe("a\nb");
   });

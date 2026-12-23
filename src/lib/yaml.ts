@@ -1,4 +1,4 @@
-/** The YAML people write in Compose files: maps, lists, text blocks, anchors, [a, b] and {a: b}. */
+/** The YAML people write in Compose files and Kubernetes manifests: maps, lists, text blocks, anchors, [a, b] and {a: b}. */
 
 export type Yaml = string | number | boolean | null | Yaml[] | { [key: string]: Yaml };
 
@@ -33,6 +33,14 @@ const plain = (text: string): Yaml => {
   return text;
 };
 
+/** The older rules, which Kubernetes keeps: `yes` is true, and 0644 is a number in base 8. */
+const plain11 = (text: string): Yaml => {
+  if (/^(yes|on|no|off)$/i.test(text)) return /^(yes|on)$/i.test(text);
+  if (/^[-+]?0o?[0-7]+$/.test(text)) return parseInt(text.replace("o", ""), 8);
+  return /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(text) ? Number(text) : plain(text);
+};
+type Plain = typeof plain;
+
 const unquote = (text: string): string =>
   text.startsWith("'")
     ? text.slice(1, -1).replace(/''/g, "'")
@@ -41,7 +49,10 @@ const unquote = (text: string): string =>
 class Reader {
   private at = 0;
   private readonly anchors = new Map<string, Yaml>();
-  constructor(private readonly lines: string[]) {}
+  constructor(
+    private readonly lines: string[],
+    private readonly plain: Plain
+  ) {}
 
   /** The next line that says something. */
   private peek(): { indent: number; text: string; n: number } | null {
@@ -140,7 +151,7 @@ class Reader {
       this.at++;
     }
     if (/^[^"'[{].*:\s/.test(text)) throw new YamlError(n, "mapping values are not allowed in this context");
-    const flow = new Flow(text, n, this.anchors);
+    const flow = new Flow(text, n, this.anchors, this.plain);
     return flow.whole();
   }
 
@@ -168,11 +179,12 @@ class Flow {
   constructor(
     private readonly text: string,
     private readonly n: number,
-    private readonly anchors: Map<string, Yaml>
+    private readonly anchors: Map<string, Yaml>,
+    private readonly plain: Plain
   ) {}
 
   whole(): Yaml {
-    if (!/^[[{"']/.test(this.text)) return plain(this.text);
+    if (!/^[[{"']/.test(this.text)) return this.plain(this.text);
     const value = this.next("");
     if (this.text.slice(this.at).trim() !== "") throw new YamlError(this.n, "did not find expected key");
     return value;
@@ -205,7 +217,7 @@ class Flow {
     const start = this.at;
     while (this.at < this.text.length && !(ends.includes(this.text[this.at]) && (this.text[this.at] !== ":" || /\s|^$/.test(this.text[this.at + 1] ?? "")))) this.at++;
     const word = this.text.slice(start, this.at).trim();
-    return word.startsWith("*") ? this.anchors.get(word.slice(1)) ?? null : plain(word);
+    return word.startsWith("*") ? this.anchors.get(word.slice(1)) ?? null : this.plain(word);
   }
 
   private items<T>(end: string, all: T, add: (all: T) => void): T {
@@ -225,22 +237,42 @@ class Flow {
   }
 }
 
-export const parseYaml = (text: string): Yaml => new Reader(text.replace(/\r/g, "").split("\n")).document();
+const read = (text: string, how: Plain) => new Reader(text.split("\n"), how).document();
+
+export const parseYaml = (text: string): Yaml => read(text.replace(/\r/g, ""), plain);
+
+/** A manifest: several documents with `---` between them, read with the older rules. Empty ones are left out. */
+export const parseManifest = (text: string): Yaml[] =>
+  text.replace(/\r/g, "").split(/^---(?:[ \t].*)?$/m).map((part) => read(part, plain11)).filter((v) => v !== null);
 
 type Scalar = Exclude<Yaml, object>;
 
-const scalar = (v: Scalar | null): string => {
+export interface YamlStyle {
+  /** As Go writes it: lists right under their key, text of several lines as a block, and simple quotes where they are enough. */
+  go?: boolean;
+}
+
+const RESERVED = /^[\s\-?:,[\]{}#&*!|>'"%@`]|:\s|:$|\s#|\s$|\n/;
+
+const scalar = (v: Scalar | null, { go }: YamlStyle): string => {
   if (typeof v !== "string") return String(v);
-  return v === "" || plain(v) !== v || /^[\s\-?:,[\]{}#&*!|>'"%@`]|:\s|:$|\s#|\s$|\n/.test(v) ? JSON.stringify(v) : v;
+  if (!go) return v === "" || plain(v) !== v || RESERVED.test(v) ? JSON.stringify(v) : v;
+  // What would be read as something else gets double quotes; what would not be read at all, simple ones.
+  if (v === "" || plain11(v) !== v || /[\n\t\p{Cc}]/u.test(v) || /^\d{4}-\d\d-\d\d/.test(v)) return JSON.stringify(v);
+  return RESERVED.test(v) && !/^[-?:][^\s]/.test(v) ? `'${v.replace(/'/g, "''")}'` : v;
 };
 
-export const toYaml = (value: Yaml, indent = ""): string => {
+export const toYaml = (value: Yaml, indent = "", style: YamlStyle = {}): string => {
   const inside = (v: Yaml, lead: string) => {
-    if (typeof v !== "object" || v === null) return ` ${scalar(v as Scalar)}\n`;
+    if (style.go && typeof v === "string" && v.includes("\n") && !/^\s|[^\S\n]\n/.test(v)) {
+      const mark = !v.endsWith("\n") ? "-" : /\n\n$/.test(v) || v === "\n" ? "+" : "";
+      return ` |${mark}\n${v.replace(/\n$/, "").split("\n").map((l) => (l ? lead + l : l)).join("\n")}\n`;
+    }
+    if (typeof v !== "object" || v === null) return ` ${scalar(v as Scalar, style)}\n`;
     if (Object.keys(v).length === 0) return Array.isArray(v) ? " []\n" : " {}\n";
-    return `\n${toYaml(v, lead)}`;
+    return `\n${toYaml(v, lead, style)}`;
   };
-  if (Array.isArray(value)) return value.map((v) => (isMap(v) && Object.keys(v).length > 0 ? `${indent}- ${toYaml(v, `${indent}  `).trimStart()}` : `${indent}-${inside(v, `${indent}  `)}`)).join("");
-  if (isMap(value)) return Object.entries(value).map(([k, v]) => `${indent}${scalar(k)}:${inside(v, `${indent}  `)}`).join("");
-  return `${indent}${scalar(value as Scalar)}\n`;
+  if (Array.isArray(value)) return value.map((v) => (isMap(v) && Object.keys(v).length > 0 ? `${indent}- ${toYaml(v, `${indent}  `, style).trimStart()}` : `${indent}-${inside(v, `${indent}  `)}`)).join("");
+  if (isMap(value)) return Object.entries(value).map(([k, v]) => `${indent}${scalar(k, style)}:${inside(v, style.go && Array.isArray(v) ? indent : `${indent}  `)}`).join("");
+  return `${indent}${scalar(value as Scalar, style)}\n`;
 };

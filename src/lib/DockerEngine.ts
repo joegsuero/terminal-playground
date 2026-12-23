@@ -8,6 +8,7 @@
  * from there, so their steps match what the learner sees.
  */
 import { DockerContainer, DockerImage } from "@/types/types";
+import type { ContainerNetwork } from "./ContainerSession";
 import { APP_DIR, createDockerHost } from "./dockerHost";
 import type { Changes } from "./fsChanges";
 import { packImages, PackedImage } from "./imageArchive";
@@ -140,6 +141,8 @@ export class DockerEngine implements Omit<DockerEngineData, "digests"> {
   readonly restarts = new Map<string, ReturnType<typeof setTimeout>>();
   /** Main process of each running container. */
   readonly processes = new Map<string, ContainerProcess>();
+  /** What a container can reach, when that is not decided by Docker's networks (a node of Kubernetes). */
+  declare network?: (containerId: string) => ContainerNetwork;
 
   constructor(data?: Partial<DockerEngineData>) {
     this.containers = data?.containers ?? [];
