@@ -100,7 +100,12 @@ export class SyntaxFailure extends Error {
   before?: List;
 }
 /** The input is fine so far but needs more lines. */
-export class Incomplete extends SyntaxFailure {}
+export class Incomplete extends SyntaxFailure {
+  /** @param open what the text ends inside of: a quote, or a here-document. */
+  constructor(message: string, readonly open?: "'" | '"' | "<<") {
+    super(message);
+  }
+}
 
 // ---- Scanning ---------------------------------------------------------------
 
@@ -122,19 +127,19 @@ const skipUnit = (s: string, i: number): number => {
   if (c === "\\") return i + 2;
   if (c === "'") {
     const end = s.indexOf("'", i + 1);
-    if (end === -1) throw new Incomplete("unexpected EOF while looking for matching `''");
+    if (end === -1) throw new Incomplete("unexpected EOF while looking for matching `''", "'");
     return end + 1;
   }
   if (c === "$" && s[i + 1] === "'") {
     let j = i + 2;
     while (j < s.length && s[j] !== "'") j += s[j] === "\\" ? 2 : 1;
-    if (j >= s.length) throw new Incomplete("unexpected EOF while looking for matching `''");
+    if (j >= s.length) throw new Incomplete("unexpected EOF while looking for matching `''", "'");
     return j + 1;
   }
   if (c === '"') {
     let j = i + 1;
     while (j < s.length && s[j] !== '"') j = s[j] === "$" || s[j] === "`" || s[j] === "\\" ? skipUnit(s, j) : j + 1;
-    if (j >= s.length) throw new Incomplete("unexpected EOF while looking for matching `\"'");
+    if (j >= s.length) throw new Incomplete("unexpected EOF while looking for matching `\"'", '"');
     return j + 1;
   }
   if (c === "`") {
@@ -330,7 +335,7 @@ class Parser {
     try {
       const list = this.list(() => false, true);
       if (this.pos < this.src.length) throw unexpected(this.token());
-      if (this.heredocs.length) throw new Incomplete("here-document delimited by end-of-file");
+      if (this.heredocs.length) throw new Incomplete("here-document delimited by end-of-file", "<<");
       return list;
     } catch (e) {
       if (e instanceof SyntaxFailure) {
@@ -376,13 +381,13 @@ class Parser {
     for (const h of this.heredocs.splice(0)) {
       const lines: string[] = [];
       for (;;) {
-        if (this.pos >= this.src.length) throw new Incomplete("here-document delimited by end-of-file");
+        if (this.pos >= this.src.length) throw new Incomplete("here-document delimited by end-of-file", "<<");
         const eol = this.src.indexOf("\n", this.pos);
         const end = eol === -1 ? this.src.length : eol;
         const line = h.strip ? this.src.slice(this.pos, end).replace(/^\t+/, "") : this.src.slice(this.pos, end);
         this.pos = Math.min(end + 1, this.src.length);
         if (line === h.end) break;
-        if (eol === -1) throw new Incomplete("here-document delimited by end-of-file");
+        if (eol === -1) throw new Incomplete("here-document delimited by end-of-file", "<<");
         lines.push(line);
       }
       const body = lines.map((l) => l + "\n").join("");

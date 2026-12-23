@@ -1,6 +1,6 @@
 import { Command, TerminalLine } from "@/types/types";
 import { ArchiveEntry, archiveKind, compress, Compression, contentSize, decompress, packTar, unpackTar } from "@/lib/archive";
-import { formatDateForLs } from "@/lib/terminalUtils";
+import { strftime } from "@/lib/strftime";
 import { CommandFs, err, info, joinPath, out, parseFlags, text } from "./util";
 
 /** Every file under `path`, directories first, as archive entries. Links go in as links, unless they are to be followed. */
@@ -127,7 +127,7 @@ export const tar: Command = {
       for (const e of chosen) {
         const size = e.content === undefined ? 0 : contentSize(e.content);
         const to = e.target === undefined ? "" : ` -> ${e.target}`;
-        lines.push(out(verbose ? `${e.permissions} ${e.owner}/${e.group} ${String(size).padStart(9)} ${formatDateForLs(new Date(e.modified))} ${e.path}${to}` : e.path));
+        lines.push(out(verbose ? `${e.permissions} ${e.owner}/${e.group} ${String(size).padStart(9)} ${strftime("%F %H:%M", new Date(e.modified))} ${e.path}${to}` : e.path));
       }
     } else {
       if (!fs.isDirectory(dir)) return [err(`tar: ${dir}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];

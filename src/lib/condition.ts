@@ -38,9 +38,17 @@ const BINARY = new Set(["=", "==", "!=", "<", ">", "=~", "-eq", "-ne", "-lt", "-
 /**
  * Evaluate a condition. `double` is [[ ]]: patterns after ==, =~ and && || work
  * there and nowhere else.
+ * @param traced is told each comparison that is made, for `set -x`.
  */
-export const check = (operands: Operand[], scope: ConditionScope, double: boolean): boolean => {
+export const check = (operands: Operand[], scope: ConditionScope, double: boolean, traced?: (term: string) => void): boolean => {
   let i = 0;
+  /** What comes after a false && or a true || is read, but not worked out. */
+  let skipping = false;
+  const term = (words: string[], value: () => boolean) => {
+    if (skipping) return false;
+    traced?.(words.map((w) => w || "''").join(" "));
+    return value();
+  };
   const peek = (n = 0) => operands[i + n]?.text;
   const isOp = (text: string) => peek() === text && (!double || !!operands[i].operator);
 
@@ -113,7 +121,7 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
     if (peek(1) !== undefined && BINARY.has(peek(1)!) && peek(2) !== undefined) {
       const [left, op, right] = [t, peek(1)!, operands[i + 2]];
       i += 3;
-      return binary(left, op, right);
+      return term([left, op, op === "=~" ? right.text : (right.pattern ?? right.text)], () => binary(left, op, right));
     }
     if (t === "!") {
       i++;
@@ -128,22 +136,30 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
     }
     if (UNARY.has(t) && peek(1) !== undefined) {
       i += 2;
-      return unary(t, operands[i - 1].text);
+      const { text } = operands[i - 1];
+      return term([t, text], () => unary(t, text));
     }
     if (peek(1) !== undefined && !isJoin(1)) {
       // `[ -f a b ]` or an unquoted variable with spaces in it.
       throw new ShellError(operands.length > 3 ? "too many arguments" : `${/^-/.test(t) ? t : peek(1)}: ${/^-/.test(t) ? "unary" : "binary"} operator expected`, 2);
     }
     i++;
-    return t !== "";
+    return term(["-n", t], () => t !== "");
+  };
+  /** The right side of && or ||, if the left one leaves it open. */
+  const after = (value: boolean, open: boolean, side: () => boolean): boolean => {
+    const before = skipping;
+    skipping ||= double && !open;
+    const next = side();
+    skipping = before;
+    return open ? next : value;
   };
   const isJoin = (n: number) => (double ? ["&&", "||", ")"] : ["-a", "-o", ")"]).includes(peek(n) ?? "");
   const and = (): boolean => {
     let value = primary();
     while (isOp(double ? "&&" : "-a")) {
       i++;
-      const next = primary();
-      value = value && next;
+      value = after(value, value, primary);
     }
     return value;
   };
@@ -151,8 +167,7 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
     let value = and();
     while (isOp(double ? "||" : "-o")) {
       i++;
-      const next = and();
-      value = value || next;
+      value = after(value, !value, and);
     }
     return value;
   };

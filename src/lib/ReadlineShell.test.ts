@@ -258,6 +258,14 @@ describe("paste", () => {
     screen.type("\r");
     expect(screen.text.slice(-3)).toEqual(["a", "b", "me$"]);
   });
+
+  it("keeps tabs, for Makefiles and <<-", () => {
+    const { screen, session } = open(80);
+    screen.type("\x1b[200~cat > a <<-X\n\tone\ttwo\n\tX\x1b[201~");
+    expect(screen.text.slice(0, 3)).toEqual(["me$ cat > a <<-X", "    one    two", "    X"]);
+    screen.type("\x1b[A\x1b[B\r");
+    expect(session.getFile("a")?.content).toBe("one\ttwo\n");
+  });
 });
 
 describe("completion", () => {

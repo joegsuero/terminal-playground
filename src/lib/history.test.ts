@@ -26,7 +26,16 @@ describe("history expansion", () => {
     ["^nginx.conf^mime.types^", "ls /etc/nginx/mime.types"],
   ])("%s", (typed, expected) => expect(expand(typed)).toBe(expected));
 
-  it.each(["echo 'hey !!'", "echo \\!ls", "echo hi!", "echo $!", "[ a != b ]", "ls [!a]*", 'echo "wow!"'])("leaves %s alone", (line) => expect(expand(line)).toBe(line));
+  it.each(["echo 'hey !!'", "echo \\!ls", "echo hi!", "echo $!", "[ a != b ]", "ls [!a]*", 'echo "wow!"', "#!/bin/bash", "echo a #!nope"])("leaves %s alone", (line) => expect(expand(line)).toBe(line));
+
+  it("does not look inside a here-document or a quote that goes on, typed or pasted", () => {
+    const sh = new ShellSession(new VirtualFileSystem());
+    const print = (line: string) => sh.execute(line).lines.map((l) => l.content).join("\n");
+    for (const line of ["cat > a.sh <<E", "#!/bin/bash", "a!b", "E"]) expect(print(line)).toBe("");
+    expect(sh.getFile("a.sh")?.content).toBe("#!/bin/bash\na!b\n");
+    expect(print("cat <<'E'\n#!/bin/bash\necho a!b\nE\necho 'x\n!y'")).toBe("#!/bin/bash\necho a!b\nx\n!y");
+    expect(print("cat <<E\nE\necho !nope")).toBe("bash: !nope: event not found");
+  });
 
   it("says what it did not find", () => {
     expect(() => expand("!nope")).toThrow("!nope: event not found");

@@ -112,6 +112,7 @@ describe("archives", () => {
     run("chmod 600 Documents/todo.txt");
     expect(run("tar -czvf docs.tar.gz Documents")).toBe("Documents/\nDocuments/todo.txt");
     expect(run("tar -tf docs.tar.gz")).toBe("Documents/\nDocuments/todo.txt");
+    expect(run("tar -tvf docs.tar.gz | tail -1")).toMatch(/^-rw------- user\/user +\d+ \d{4}-\d\d-\d\d \d\d:\d\d Documents\/todo.txt$/);
     run("rm -r Documents");
     expect(run("tar xzf docs.tar.gz")).toBe("");
     expect(run("cat Documents/todo.txt")).toContain("buy milk");
