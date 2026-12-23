@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { TopBar } from "@/components/Workbench/TopBar";
 import { FirstRunHint } from "@/components/Workbench/FirstRunHint";
@@ -6,24 +6,14 @@ import { WelcomeDialog, WelcomeChoice } from "@/components/Workbench/WelcomeDial
 import { focusTerminal } from "@/components/Terminal/focusTerminal";
 import { GuidePanel } from "@/components/Guide/GuidePanel";
 import { MobileCoach } from "@/components/Guide/MobileCoach";
-import { LinuxTerminal } from "@/components/Terminal/LinuxTerminal";
+import { TERMINALS } from "@/components/Terminal/terminals";
 import { clearSaved, STORAGE_KEYS } from "@/components/Terminal/storage";
-import { DockerTerminal } from "@/components/Terminal/DockerTerminal";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ENVIRONMENTS_BY_ID, ReadyEnvironmentId, isReady } from "@/lib/environments";
 import { useLessonRunner } from "@/hooks/useLessonRunner";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { lessons as linuxLessons } from "@/data/linuxLessons";
-import { dockerLessons } from "@/data/dockerLessons";
+import { LESSONS } from "@/data/lessons";
 import { useTerminalStore } from "@/store/terminalStore";
-import type { EnvironmentTerminalProps } from "@/components/Terminal/types";
-
-const TERMINALS: Record<ReadyEnvironmentId, React.FC<EnvironmentTerminalProps>> = {
-  linux: LinuxTerminal,
-  docker: DockerTerminal,
-};
-
-const LESSONS = { linux: linuxLessons, docker: dockerLessons };
 
 const ENV_KEY = "tp-environment";
 
@@ -151,12 +141,14 @@ const Index = () => {
         <div className="flex-1 min-w-0 flex flex-col p-2 sm:p-3 gap-2">
           <div className="relative flex-1 min-h-0">
             {/* Remount per environment: each has its own engine and panes. */}
-            <Terminal
-              key={`${env}-${generation}`}
-              themeMode={themeMode}
-              accentHex={accent.hex}
-              onInput={onInput}
-            />
+            <Suspense fallback={<div className="h-full rounded-lg border bg-terminal" />}>
+              <Terminal
+                key={`${env}-${generation}`}
+                themeMode={themeMode}
+                accentHex={accent.hex}
+                onInput={onInput}
+              />
+            </Suspense>
             {showHint && (
               <FirstRunHint
                 command={ENVIRONMENTS_BY_ID[env].firstCommand ?? "help"}

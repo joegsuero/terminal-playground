@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { TerminalLine } from "@/types/types";
+import { LESSONS } from "@/data/lessons";
+import type { ReadyEnvironmentId } from "@/lib/environments";
 import {
   Achievement,
   AchievementContext,
@@ -11,14 +12,10 @@ import {
 } from "@/lib/achievements";
 import { dayKey } from "@/lib/challenges";
 
-const LINUX_LESSON_TOTAL = 10;
-
 interface TerminalState {
   commandToExecute: string;
-  linuxHistory: TerminalLine[];
-  dockerHistory: TerminalLine[];
-  linuxProgress: string[];
-  dockerProgress: string[];
+  /** Ids of the lessons completed in each environment. */
+  progress: Partial<Record<ReadyEnvironmentId, string[]>>;
   stats: Stats;
   /** Distinct directories visited, for the Explorer achievement. */
   visitedDirectories: string[];
@@ -44,12 +41,7 @@ interface TerminalState {
   introSeen: boolean;
   setCommandToExecute: (command: string) => void;
   clearCommand: () => void;
-  addLinuxHistory: (line: TerminalLine) => void;
-  addDockerHistory: (line: TerminalLine) => void;
-  setLinuxHistory: (history: TerminalLine[]) => void;
-  setDockerHistory: (history: TerminalLine[]) => void;
-  completeLinuxLesson: (lessonId: string) => void;
-  completeDockerLesson: (lessonId: string) => void;
+  completeLesson: (env: ReadyEnvironmentId, lessonId: string) => void;
   resetAll: () => void;
   /** Record one executed command line and unlock anything it earned. */
   recordCommand: (line: string, success: boolean, cwd?: string) => void;
@@ -90,10 +82,7 @@ export const useTerminalStore = create<TerminalState>()(
   persist(
     (set) => ({
       commandToExecute: "",
-      linuxHistory: [],
-      dockerHistory: [],
-      linuxProgress: [],
-      dockerProgress: [],
+      progress: {},
       ...gamificationDefaults,
       lastRun: null,
       lessonCursor: {},
@@ -101,30 +90,16 @@ export const useTerminalStore = create<TerminalState>()(
       introSeen: false,
       setCommandToExecute: (command) => set({ commandToExecute: command }),
       clearCommand: () => set({ commandToExecute: "" }),
-      addLinuxHistory: (line) =>
-        set((state) => ({ linuxHistory: [...state.linuxHistory, line] })),
-      addDockerHistory: (line) =>
-        set((state) => ({ dockerHistory: [...state.dockerHistory, line] })),
-      setLinuxHistory: (history) => set({ linuxHistory: history }),
-      setDockerHistory: (history) => set({ dockerHistory: history }),
-      completeLinuxLesson: (lessonId) =>
+      completeLesson: (env, lessonId) =>
         set((state) => {
-          if (state.linuxProgress.includes(lessonId)) return state;
-          const linuxProgress = [...state.linuxProgress, lessonId];
-          return { linuxProgress, ...unlock(state, { lessonsCompleted: linuxProgress.length }) };
+          const done = state.progress[env] ?? [];
+          if (done.includes(lessonId)) return state;
+          const progress = { ...state.progress, [env]: [...done, lessonId] };
+          return { progress, ...unlock({ ...state, progress }) };
         }),
-      completeDockerLesson: (lessonId) =>
-        set((state) => ({
-          dockerProgress: state.dockerProgress.includes(lessonId)
-            ? state.dockerProgress
-            : [...state.dockerProgress, lessonId],
-        })),
       resetAll: () =>
         set({
-          linuxHistory: [],
-          dockerHistory: [],
-          linuxProgress: [],
-          dockerProgress: [],
+          progress: {},
           ...gamificationDefaults,
           stats: emptyStats(),
           lessonCursor: {},
@@ -147,7 +122,7 @@ export const useTerminalStore = create<TerminalState>()(
           return {
             stats,
             visitedDirectories,
-            ...unlock({ ...state, stats, visitedDirectories }, {}),
+            ...unlock({ ...state, stats, visitedDirectories }),
           };
         }),
       completeChallenge: (day = dayKey()) =>
@@ -180,7 +155,7 @@ export const useTerminalStore = create<TerminalState>()(
     }),
     {
       name: "terminal-storage",
-      version: 1,
+      version: 2,
       // lastRun is a live event, not progress: never restore a stale one.
       partialize: ({ lastRun: _lastRun, commandToExecute: _cmd, ...rest }) => rest,
       // Wrapped rather than passed by name: the config object is built while
@@ -204,6 +179,12 @@ export const migrateTerminalState = (
   version: number
 ): Record<string, unknown> => {
   const state = (persisted ?? {}) as Record<string, unknown>;
+  if (version < 2) {
+    // Each environment had its own list. The histories were never used.
+    const { linuxProgress, dockerProgress } = state;
+    state.progress = { linux: linuxProgress ?? [], docker: dockerProgress ?? [], ...((state.progress as object) ?? {}) };
+    for (const key of ["linuxProgress", "dockerProgress", "linuxHistory", "dockerHistory"]) delete state[key];
+  }
   if (version >= 1) return state;
 
   const ids = new Set<string>(
@@ -252,15 +233,13 @@ const legacyUnlockedIds = (): string[] => {
 const unlock = (
   state: Pick<
     TerminalState,
-    "stats" | "visitedDirectories" | "linuxProgress" | "unlockedAchievements" | "pendingAchievements"
-  >,
-  overrides: Partial<Pick<AchievementContext, "lessonsCompleted">>
+    "stats" | "visitedDirectories" | "progress" | "unlockedAchievements" | "pendingAchievements"
+  >
 ): Partial<TerminalState> => {
   const ctx: AchievementContext = {
     stats: state.stats,
     visitedDirectories: state.visitedDirectories.length,
-    lessonsCompleted: overrides.lessonsCompleted ?? state.linuxProgress.length,
-    lessonsTotal: LINUX_LESSON_TOTAL,
+    finished: (Object.keys(LESSONS) as ReadyEnvironmentId[]).filter((env) => LESSONS[env].every((l) => state.progress[env]?.includes(l.id))),
   };
   const earned = newlyUnlocked(ctx, state.unlockedAchievements);
   if (earned.length === 0) return {};

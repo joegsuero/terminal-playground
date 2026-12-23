@@ -89,8 +89,7 @@ describe("commandStatDeltas", () => {
 const ctx = (over: Partial<AchievementContext> = {}): AchievementContext => ({
   stats: emptyStats(),
   visitedDirectories: 0,
-  lessonsCompleted: 0,
-  lessonsTotal: 10,
+  finished: [],
   ...over,
 });
 
@@ -130,16 +129,16 @@ describe("newlyUnlocked", () => {
 
   it("requires every lesson for linux-zen", () => {
     expect(
-      newlyUnlocked(ctx({ lessonsCompleted: 9, lessonsTotal: 10 }), []).map((a) => a.id)
+      newlyUnlocked(ctx({ finished: ["docker"] }), []).map((a) => a.id)
     ).not.toContain("linux-zen");
     expect(
-      newlyUnlocked(ctx({ lessonsCompleted: 10, lessonsTotal: 10 }), []).map((a) => a.id)
+      newlyUnlocked(ctx({ finished: ["docker", "linux"] }), []).map((a) => a.id)
     ).toContain("linux-zen");
   });
 
   it("does not unlock linux-zen when no lessons exist", () => {
     expect(
-      newlyUnlocked(ctx({ lessonsCompleted: 0, lessonsTotal: 0 }), []).map((a) => a.id)
+      newlyUnlocked(ctx({ finished: [] }), []).map((a) => a.id)
     ).not.toContain("linux-zen");
   });
 
@@ -164,8 +163,7 @@ describe("newlyUnlocked", () => {
         dockerUsed: 99,
       },
       visitedDirectories: 99,
-      lessonsCompleted: 10,
-      lessonsTotal: 10,
+      finished: ["linux"],
     });
     expect(newlyUnlocked(maxed, []).map((a) => a.id).sort()).toEqual(
       ACHIEVEMENTS.map((a) => a.id).sort()

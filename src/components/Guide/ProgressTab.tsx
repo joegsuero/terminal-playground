@@ -1,23 +1,14 @@
 import React from "react";
 import { cn } from "@/lib/utils";
-import { ENVIRONMENTS } from "@/lib/environments";
+import { ENVIRONMENTS, isReady } from "@/lib/environments";
 import { useAchievements } from "@/hooks/useAchievements";
 import { useTerminalStore } from "@/store/terminalStore";
-import { lessons as linuxLessons } from "@/data/linuxLessons";
-import { dockerLessons } from "@/data/dockerLessons";
-
-const TOTALS: Record<string, number> = {
-  linux: linuxLessons.length,
-  docker: dockerLessons.length,
-};
+import { LESSONS } from "@/data/lessons";
 
 /** Lessons per environment, the numbers behind the achievements, and badges. */
 export const ProgressTab: React.FC = () => {
   const { achievements, unlockedCount, totalCount, streak } = useAchievements();
-  const done: Record<string, number> = {
-    linux: useTerminalStore((s) => s.linuxProgress.length),
-    docker: useTerminalStore((s) => s.dockerProgress.length),
-  };
+  const done = useTerminalStore((s) => s.progress);
   const commands = useTerminalStore((s) => s.stats.commandsExecuted);
   const challenges = useTerminalStore((s) => s.completedChallenges.length);
 
@@ -33,8 +24,8 @@ export const ProgressTab: React.FC = () => {
         <h3 className="font-mono text-[11px] uppercase tracking-wider text-faint mb-2.5">Lessons</h3>
         <ul className="space-y-3">
           {ENVIRONMENTS.map((e) => {
-            const total = TOTALS[e.id];
-            const n = done[e.id] ?? 0;
+            const total = isReady(e.id) ? LESSONS[e.id].length : 0;
+            const n = isReady(e.id) ? done[e.id]?.length ?? 0 : 0;
             return (
               <li key={e.id} className={cn(e.status === "soon" && "opacity-60")}>
                 <div className="flex justify-between text-[13px] mb-1.5">
