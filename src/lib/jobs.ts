@@ -81,26 +81,29 @@ export class Jobs {
     if (done) this.end(job, "Done", value as number);
     // A job has no keyboard: anything but a wait gets no answer, at once.
     else {
-      job.pause = value as Pause;
+      this.rest(job, value as Pause);
       // Drawing on the screen from the background stops it, as in a real terminal.
-      if ("frame" in job.pause) job.state = "Stopped";
-      job.due = Date.now() + (waitOf(job.pause) ?? 0);
+      if ("frame" in job.pause!) job.state = "Stopped";
     }
   }
 
+  /** Remember what a job waits for, and until when. */
+  rest(job: Job, pause: Pause): void {
+    job.pause = pause;
+    job.due = Date.now() + (waitOf(pause) ?? 0);
+  }
+
   /** Ctrl+Z. */
-  pause(job: Job, at = job.pause): void {
-    job.pause = at;
+  pause(job: Job): void {
     job.state = "Stopped";
     if (this.foreground === job) this.foreground = undefined;
     // The last one stopped is the current one.
     this.list = [...this.list.filter((j) => j !== job), job];
   }
 
-  /** `bg`, or a CONT signal. */
+  /** `bg`, or a CONT signal. What it was waiting for has not changed. */
   resume(job: Job): void {
     job.state = "Running";
-    job.due = Date.now();
     this.arm();
   }
 
@@ -121,8 +124,7 @@ export class Jobs {
         const { done, value } = job.body.throw(new Interrupt(signal));
         if (done) this.end(job, (value as number) === 128 + SIGNALS[signal] ? "Terminated" : "Done", value as number);
         else {
-          job.pause = value as Pause;
-          job.due = Date.now() + (waitOf(job.pause) ?? 0);
+          this.rest(job, value as Pause);
           this.arm();
         }
         return true;

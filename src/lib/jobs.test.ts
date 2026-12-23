@@ -52,6 +52,20 @@ describe("background jobs", () => {
     expect(run("ps").join("\n")).not.toMatch(/00:00:00 sleep/);
   });
 
+  it("Ctrl+Z, then fg or bg: it still waits what it had left", () => {
+    sh.execute("sleep 10").stream!.suspend!();
+    vi.advanceTimersByTime(3000);
+    const front = sh.execute("fg");
+    expect(front.stream?.delay).toBe(7000);
+    vi.advanceTimersByTime(2000);
+    expect(show(front.stream!.suspend!())).toContain("[1]+  Stopped                 sleep 10");
+    run("bg");
+    vi.advanceTimersByTime(4000);
+    expect(run("jobs")).toEqual(["[1]+  Running                 sleep 10 &"]);
+    vi.advanceTimersByTime(1000);
+    expect(run("")).toEqual(["[1]+  Done                    sleep 10"]);
+  });
+
   it("wait and fg wait for it", () => {
     run("(sleep 2; exit 3) &");
     const waiting = sh.execute("wait $!; echo $?");

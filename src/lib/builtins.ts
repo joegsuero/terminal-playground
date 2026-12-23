@@ -199,8 +199,8 @@ function* foreground(shell: Interpreter, job: Job): Running {
         job.code = value as number;
         shell.sh.machine.end(job.process.pid);
       } else {
-        job.pause = value as Pause;
-        answer = yield job.pause;
+        jobs.rest(job, value as Pause);
+        answer = yield value as Pause;
       }
     }
   } catch (e) {

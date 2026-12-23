@@ -1066,7 +1066,7 @@ export class ShellSession implements ReplSession {
     /** The command in the list of processes, once it takes its time. */
     let process: Process | undefined;
     let killed = "";
-    let last: Pause | undefined;
+    let last: { pause: Pause; due: number } | undefined;
 
     /** Resume it, and say what it printed and why it stopped. */
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
@@ -1091,7 +1091,8 @@ export class ShellSession implements ReplSession {
       if (done) lines.push(...this.jobNews());
       if (done && value !== "exit") lines.push(...this.beforePrompt());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
-      const pause = (last = value as Pause);
+      const pause = value as Pause;
+      last = { pause, due: Date.now() + (waitOf(pause) ?? 0) };
       if (!process && source && this.interactive && !this.jobs.foreground) {
         process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source, ...this.whereabouts() });
         process.kill = (signal) => {
@@ -1137,7 +1138,7 @@ export class ShellSession implements ReplSession {
             return: (code: number) => status(running.return() ?? { done: true, value: code }),
           } as unknown as Running;
           const taken = process ?? this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: source });
-          this.jobs.pause(this.jobs.start(taken, source, body, false), last);
+          this.jobs.pause(Object.assign(this.jobs.start(taken, source, body, false), last));
           process = undefined;
           this.lastExit = lastExit;
         }

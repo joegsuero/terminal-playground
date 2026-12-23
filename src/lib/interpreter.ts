@@ -617,7 +617,13 @@ export class Interpreter {
       }
 
       let input = io.in?.rest();
-      if (io.in === null && this.isLive(io, true) && command.readsKeyboard?.(args)) input = yield* this.typed();
+      if (io.in === null && this.isLive(io, true) && command.readsKeyboard?.(args)) {
+        if (command.byLine?.(args)) {
+          yield* this.typed((line) => write(command.execute(args, this.sh, this.sh.commandHistory, line)));
+          return status();
+        }
+        input = yield* this.typed();
+      }
       write(command.execute(args, this.sh, this.sh.commandHistory, input));
       return status();
     }
@@ -631,12 +637,13 @@ export class Interpreter {
   }
 
   /** Lines typed until Ctrl+D: what `cat` and friends read with no file. */
-  *typed(): Running<string> {
+  *typed(each?: (line: string) => void): Running<string> {
     let text = "";
     for (;;) {
       const line = yield { ask: { prompt: "" } };
       if (line === null || line === undefined) return text;
       text += line + "\n";
+      each?.(line + "\n");
     }
   }
 
