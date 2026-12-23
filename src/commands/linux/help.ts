@@ -16,7 +16,7 @@ const TOPICS: [title: string, names: string][] = [
   ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos openssl uuidgen"],
   ["Processes", "ps top htop pstree watch kill killall pgrep pkill pidof jobs fg bg wait sleep timeout nohup setsid nice renice lsof fuser free vmstat uptime"],
   ["System", "uname hostnamectl lsb_release lscpu nproc lsblk df mount umount dmesg tty sync arch"],
-  ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
+  ["Network", "ip ifconfig ping traceroute curl wget dig host nslookup getent hostname ss netstat nc telnet whois ssh scp ssh-keygen"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
 ];
 

@@ -12,7 +12,7 @@ beforeEach(() => {
 
 describe("help, man and which", () => {
   it("help only lists commands that exist", () => {
-    const names = [...run("help").matchAll(/^ {2}([a-z]\w*) {2,}[A-Z]/gm)].map((m) => m[1]);
+    const names = [...run("help").matchAll(/^ {2}([a-z][\w-]*) +[A-Z]/gm)].map((m) => m[1]);
     expect(names.length).toBeGreaterThan(60);
     for (const name of names) expect(sh.locate(name), name).not.toBeNull();
   });
@@ -43,7 +43,7 @@ describe("help, man and which", () => {
 describe("date", () => {
   it("follows the format", () => {
     expect(run("date -d 2026-03-05 '+%F %A %d %b %y %j %-d'")).toBe("2026-03-05 Thursday 05 Mar 26 064 5");
-    expect(run("date -d nonsense")).toBe("date: invalid date 'nonsense'");
+    expect(run("date -d nonsense")).toBe("date: invalid date ‘nonsense’");
   });
 });
 

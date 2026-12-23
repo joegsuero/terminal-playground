@@ -40,7 +40,7 @@ const serverOf = (engine: DockerEngine, c: DockerContainer, port: number): Serve
 const ask = (server: Server | undefined, url: ParsedUrl, method: string, data: string | undefined, from: string): WebResult => {
   if (!server || (server.local && from !== "127.0.0.1")) return { error: "refused" };
   const host = url.port === 80 ? url.host : `${url.host}:${url.port}`;
-  return server.answer({ method, path: url.path, host, data, from, agent: "curl/7.88.1" }) ?? { error: "empty" };
+  return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1" }) ?? { error: "empty" };
 };
 
 /** What the container with this id can reach. An unknown id has the internet and nothing else. */

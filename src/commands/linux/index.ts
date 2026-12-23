@@ -20,7 +20,8 @@ import { curl } from "./curl";
 import { file } from "./file";
 import { tar } from "./tar";
 import { compressors, unzip, zip } from "./compress";
-import { getent, hostname, netstat, nslookup, ss } from "./net";
+import { getent, hostname, netstat, networkTools, nslookup, ss } from "./net";
+import { sshKeygen } from "./keys";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
 import { nano, vim } from "./editors";
@@ -160,4 +161,6 @@ export const commands: Record<string, Command> = {
   ...scripting,
   whatis,
   apropos,
+  ...networkTools,
+  "ssh-keygen": sshKeygen,
 };

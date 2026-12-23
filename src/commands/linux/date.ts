@@ -1,81 +1,49 @@
-import { Command } from "@/types/types";
-import { err, lines } from "./util";
+import { parseDate } from "@/lib/parseDate";
+import { strftime } from "@/lib/strftime";
+import type { ShellSession } from "@/lib/ShellSession";
+import type { Command } from "@/types/types";
+import { badFlag, err, lines, linesOf, parseFlags } from "./util";
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-const two = (n: number) => String(n).padStart(2, "0");
-
-const zone = (d: Date) => {
-  const offset = -d.getTimezoneOffset();
-  return `${offset < 0 ? "-" : "+"}${two(Math.floor(Math.abs(offset) / 60))}${two(Math.abs(offset) % 60)}`;
-};
-const zoneName = (d: Date) => (d.getTimezoneOffset() === 0 ? "UTC" : zone(d).slice(0, 3));
-
-/** Fill a +FORMAT. */
-const strftime = (template: string, d: Date): string => {
-  const hour12 = d.getHours() % 12 || 12;
-  const yearDay = Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 1)) / 86_400_000) + 1;
-  const table: Record<string, () => string> = {
-    Y: () => String(d.getFullYear()), y: () => two(d.getFullYear() % 100), m: () => two(d.getMonth() + 1), d: () => two(d.getDate()),
-    e: () => String(d.getDate()).padStart(2), H: () => two(d.getHours()), I: () => two(hour12), M: () => two(d.getMinutes()), S: () => two(d.getSeconds()),
-    N: () => String(d.getMilliseconds()).padStart(3, "0") + "000000", p: () => (d.getHours() < 12 ? "AM" : "PM"),
-    A: () => DAYS[d.getDay()], a: () => DAYS[d.getDay()].slice(0, 3), B: () => MONTHS[d.getMonth()], b: () => MONTHS[d.getMonth()].slice(0, 3),
-    h: () => MONTHS[d.getMonth()].slice(0, 3), j: () => String(yearDay).padStart(3, "0"), u: () => String(d.getDay() || 7), w: () => String(d.getDay()),
-    s: () => String(Math.floor(d.getTime() / 1000)), z: () => zone(d), Z: () => zoneName(d), n: () => "\n", t: () => "\t", "%": () => "%",
-    F: () => strftime("%Y-%m-%d", d), T: () => strftime("%H:%M:%S", d), R: () => strftime("%H:%M", d), D: () => strftime("%m/%d/%y", d),
-    c: () => strftime("%a %b %e %H:%M:%S %Y", d), x: () => strftime("%m/%d/%y", d), X: () => strftime("%H:%M:%S", d),
-  };
-  return template.replace(/%-?([A-Za-z%])/g, (whole, c: string) => {
-    const value = table[c]?.();
-    return value === undefined ? whole : whole[1] === "-" ? value.replace(/^[0 ]+(?=.)/, "") : value;
-  });
-};
-
-/** What -d understands: ISO dates, @seconds, today, "2 days ago", "next week"... */
-const parseDate = (words: string): Date | null => {
-  const now = new Date();
-  if (/^@\d+$/.test(words)) return new Date(Number(words.slice(1)) * 1000);
-  const shift = words.trim().toLowerCase().match(/^(?:([-+]?\d+)|next|last)\s*(second|sec|minute|min|hour|day|week|month|year)s?(\s+ago)?$/);
-  if (shift) {
-    const n = (shift[1] ? Number(shift[1]) : words.trim().toLowerCase().startsWith("last") ? -1 : 1) * (shift[3] ? -1 : 1);
-    const unit = shift[2];
-    if (unit === "month") now.setMonth(now.getMonth() + n);
-    else if (unit === "year") now.setFullYear(now.getFullYear() + n);
-    else if (unit === "day" || unit === "week") now.setDate(now.getDate() + n * (unit === "week" ? 7 : 1));
-    else now.setTime(now.getTime() + n * { second: 1, sec: 1, minute: 60, min: 60, hour: 3600 }[unit as "sec"] * 1000);
-    return now;
-  }
-  const day = { now: 0, today: 0, tomorrow: 1, yesterday: -1 }[words.trim().toLowerCase()];
-  if (day !== undefined) {
-    now.setDate(now.getDate() + day);
-    return now;
-  }
-  // A date alone is midnight here, not in UTC.
-  const parsed = new Date(/^\d{4}-\d\d-\d\d$/.test(words) ? `${words}T00:00:00` : words);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
+const ISO: Record<string, string> = { hours: "%FT%H%:z", minutes: "%FT%R%:z", date: "%F", seconds: "%FT%T%:z", ns: "%FT%T,%N%:z" };
+const RFC_3339: Record<string, string> = { date: "%F", seconds: "%F %T%:z", ns: "%F %T.%N%:z" };
 
 export const date: Command = {
   name: "date",
   description: "Print the date and time",
-  execute: (args) => {
-    let when: Date | null = new Date();
-    let template = "%a %b %e %H:%M:%S %Z %Y";
-    for (let i = 0; i < args.length; i++) {
-      const a = args[i];
-      if (a.startsWith("+")) template = a.slice(1);
-      else if (a === "-d" || a.startsWith("--date=")) {
-        const words = a === "-d" ? args[++i] ?? "" : a.slice(7);
-        when = parseDate(words);
-        if (!when) return [err(`date: invalid date '${words}'`)];
-      } else if (a === "-I" || a === "--iso-8601") template = "%F";
-      else if (a === "-R") template = "%a, %d %b %Y %H:%M:%S %z";
-      else if (a === "-u" || a === "--utc") {
-        when = new Date(when.getTime() + when.getTimezoneOffset() * 60_000);
-        template = template.replace("%Z", "UTC");
-      } else return [err(a.startsWith("-") ? `date: invalid option -- '${a.replace(/^-+/, "")}'\nTry 'date --help' for more information.` : `date: invalid date '${a}'`)];
+  execute: (args, session: ShellSession) => {
+    // -I takes its value glued to it, or none.
+    const words = args.map((a) => a.replace(/^-I(\w*)$/, (_, kind) => `--iso-8601=${kind || "date"}`).replace(/^--iso-8601$/, "--iso-8601=date"));
+    const f = parseFlags(words, { bool: "uR", value: "drsf", long: ["utc", "universal", "rfc-email"], longValue: ["date", "reference", "set", "iso-8601", "rfc-3339", "file"] });
+    const hint = "\nTry 'date --help' for more information.";
+    if (f.unknown) return [badFlag("date", f.unknown)];
+    if (f.lacks) return [err(`date: option requires an argument -- '${f.lacks}'${hint}`)];
+    const utc = f.has("u", "utc", "universal") || /^(UTC|GMT)?0?$/.test(session.envVars.TZ ?? "local");
+    const template = f.operands.find((o) => o.startsWith("+"));
+    const extra = f.operands.find((o) => o !== template);
+    if (extra !== undefined) return [err(/^\d{8}/.test(extra) && !template ? "date: cannot set date: Operation not permitted" : `date: ${template ? `extra operand ‘${extra}’${hint}` : `invalid date ‘${extra}’`}`)];
+    if (f.has("s", "set")) return [err(session.user.uid === 0 ? "date: the playground does not change its clock" : "date: cannot set date: Operation not permitted")];
+    for (const [flag, kinds] of [["iso-8601", ISO], ["rfc-3339", RFC_3339]] as const) {
+      const kind = f.get(flag);
+      if (kind !== undefined && !Object.keys(kinds).some((k) => k.startsWith(kind))) return [err(`date: invalid argument ‘${kind}’ for ‘--${flag}’\nValid arguments are:\n${Object.keys(kinds).map((k) => `  - ‘${k}’`).join("\n")}${hint}`)];
     }
-    return lines([strftime(template, when)]);
+    const named = (kinds: Record<string, string>, kind: string | undefined) => (kind === undefined ? undefined : kinds[Object.keys(kinds).find((k) => k.startsWith(kind))!]);
+    const format = template?.slice(1) ?? named(ISO, f.get("iso-8601")) ?? named(RFC_3339, f.get("rfc-3339")) ?? (f.has("R", "rfc-email") ? "%a, %d %b %Y %H:%M:%S %z" : "%a %b %e %H:%M:%S %Z %Y");
+
+    const other = f.get("r", "reference");
+    if (other !== undefined) {
+      const item = session.getFile(other);
+      return item ? lines([strftime(format, item.modified, utc)]) : [err(`date: ${other}: ${session.whyMissing(other)}`)];
+    }
+    const file = f.get("f", "file");
+    let asked = [f.get("d", "date")];
+    if (file !== undefined) {
+      const found = session.readForRedirect(file);
+      if ("error" in found) return [err(`date: ${file}: ${found.error}`)];
+      asked = linesOf(found.content);
+    }
+    return asked.flatMap((text) => {
+      const when = text === undefined ? new Date() : parseDate(text, new Date(), utc);
+      return when ? lines([strftime(format, when, utc)]) : [err(`date: invalid date ‘${text}’`)];
+    });
   },
 };
