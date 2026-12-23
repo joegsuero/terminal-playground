@@ -18,6 +18,7 @@ export const date: Command = {
     if (f.unknown) return [badFlag("date", f.unknown)];
     if (f.lacks) return [err(`date: option requires an argument -- '${f.lacks}'${hint}`)];
     const utc = f.has("u", "utc", "universal") || /^(UTC|GMT)?0?$/.test(session.envVars.TZ ?? "local");
+    const place = !utc && session.envVars.TZ ? session.envVars.TZ : utc;
     const template = f.operands.find((o) => o.startsWith("+"));
     const extra = f.operands.find((o) => o !== template);
     if (extra !== undefined) return [err(/^\d{8}/.test(extra) && !template ? "date: cannot set date: Operation not permitted" : `date: ${template ? `extra operand ‘${extra}’${hint}` : `invalid date ‘${extra}’`}`)];
@@ -32,7 +33,7 @@ export const date: Command = {
     const other = f.get("r", "reference");
     if (other !== undefined) {
       const item = session.getFile(other);
-      return item ? lines([strftime(format, item.modified, utc)]) : [err(`date: ${other}: ${session.whyMissing(other)}`)];
+      return item ? lines([strftime(format, item.modified, place)]) : [err(`date: ${other}: ${session.whyMissing(other)}`)];
     }
     const file = f.get("f", "file");
     let asked = [f.get("d", "date")];
@@ -43,7 +44,7 @@ export const date: Command = {
     }
     return asked.flatMap((text) => {
       const when = text === undefined ? new Date() : parseDate(text, new Date(), utc);
-      return when ? lines([strftime(format, when, utc)]) : [err(`date: invalid date ‘${text}’`)];
+      return when ? lines([strftime(format, when, place)]) : [err(`date: invalid date ‘${text}’`)];
     });
   },
 };

@@ -162,6 +162,11 @@ describe("a service of your own", () => {
     expect(run("sudo systemctl start app")).toBe("Failed to start app.service: Unit app.service has a bad unit file setting.\nSee system logs and 'systemctl status app.service' for details.");
   });
 
+  it("says that timers do not run", () => {
+    run("printf '[Timer]\\nOnCalendar=daily\\n' | sudo tee /etc/systemd/system/t.timer; sudo systemctl daemon-reload");
+    expect(run("sudo systemctl start t.timer")).toContain("(only services run here, and not timer units: for something by the clock, use crontab -e)");
+  });
+
   it("oneshot waits for the end, and kill counts as a failure", () => {
     script("#!/bin/bash\\nsleep 1\\necho did it\\n");
     unit("Type=oneshot\\nExecStart=/home/user/app.sh\\nRemainAfterExit=yes");

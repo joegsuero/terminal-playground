@@ -1563,6 +1563,16 @@
       "script": "f() { local -r n=$1; local -i k=2; echo \"$n$k\"; (n=5) 2>/dev/null || echo ro; }; f 1; f 2; n=3; echo $n; readonly R=1; echo 'R=2; echo $R' > s.sh; bash s.sh; (R=3) 2>/dev/null; echo $? $R",
       "output": "12\nro\n22\nro\n3\n2\n1 1\n",
       "status": 0
+    },
+    {
+      "script": "HOME=/h; export PATH=$PATH:~/bin; echo ${PATH##*:}; P=~/a:~/b$x:~; echo $P; Q=a~/b; echo $Q; R=\"$PATH\":~/c; echo ${R##*:}; S=$x~/d; echo \"$S\"; local=1; echo a:~/b --x=~/c; export V=$HOME~/z W=x:~; echo $V $W",
+      "output": "/h/bin\n/h/a:/h/b:/h\na~/b\n/h/c\n~/d\na:~/b --x=~/c\n/h~/z x:/h\n",
+      "status": 0
+    },
+    {
+      "script": "D='2026-12-23 15:00 UTC'; TZ=America/Montevideo date -d \"$D\" '+%F %H:%M %Z %z'; TZ=Europe/Madrid date -d \"$D\" '+%H:%M %Z %:z'; TZ=America/New_York date -d \"$D\"; TZ=Asia/Kolkata date -d \"$D\" +%R%z; TZ=Nope date -d \"$D\" '+%R %Z'; TZ=UTC date -d \"$D\" +%Z; date -u -d \"$D\" +%c; export TZ=America/Bogota; date -d \"$D\" +%H",
+      "output": "2026-12-23 12:00 -03 -0300\n16:00 CET +01:00\nWed Dec 23 10:00:00 EST 2026\n20:30+0530\n15:00 Nope\nUTC\nWed Dec 23 15:00:00 2026\n10\n",
+      "status": 0
     }
   ]
 }
