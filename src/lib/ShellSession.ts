@@ -187,7 +187,7 @@ export class ShellSession implements ReplSession {
   /** $1, $2... */
   positional: string[] = [];
   /** One entry per running function: what its `local` variables hid. */
-  locals: Record<string, { env?: string; value?: Value; attributes?: string }>[] = [];
+  locals: Record<string, { env?: string; value?: Value; attributes?: string; readonly?: boolean }>[] = [];
   /** $0 while a script runs. */
   script?: string;
   lineNumber = 1;
@@ -705,7 +705,7 @@ export class ShellSession implements ReplSession {
   declareLocal(name: string): void {
     const frame = this.locals[this.locals.length - 1];
     if (Object.hasOwn(frame, name)) return;
-    frame[name] = { env: this.envVars[name], value: this.shellVars[name], attributes: this.attributes[name] };
+    frame[name] = { env: this.envVars[name], value: this.shellVars[name], attributes: this.attributes[name], readonly: this.readonly.has(name) };
     delete this.attributes[name];
     delete this.envVars[name];
     delete this.shellVars[name];
@@ -716,6 +716,7 @@ export class ShellSession implements ReplSession {
       delete this.envVars[name];
       delete this.shellVars[name];
       delete this.attributes[name];
+      if (!old.readonly) this.readonly.delete(name);
       if (old.attributes) this.attributes[name] = old.attributes;
       if (old.env !== undefined) this.envVars[name] = old.env;
       if (old.value !== undefined) this.shellVars[name] = old.value;

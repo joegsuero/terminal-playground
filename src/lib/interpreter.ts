@@ -792,7 +792,7 @@ export class Interpreter {
     try {
       return yield* this.isolated((own) => {
         // Only exported variables cross into a new shell; aliases and functions do not.
-        Object.assign(this.sh, { shellVars: { OPTIND: "1" }, functions: {}, aliases: {}, attributes: {}, dirStack: [], calls: [], pipeStatus: ["0"], locals: [], options: new Set(SET_ALWAYS), shopts: new Set(SHOPT_ALWAYS), positional: args, script: name, startedAt: Date.now(), lastExit: 0 });
+        Object.assign(this.sh, { shellVars: { OPTIND: "1" }, functions: {}, aliases: {}, attributes: {}, readonly: new Set<string>(), dirStack: [], calls: [], pipeStatus: ["0"], locals: [], options: new Set(SET_ALWAYS), shopts: new Set(SHOPT_ALWAYS), positional: args, script: name, startedAt: Date.now(), lastExit: 0 });
         return this.source(source, own, true);
       }, io, true);
     } finally {
