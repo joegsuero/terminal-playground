@@ -11,7 +11,7 @@ import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
 import { formatDateForLs } from "@/lib/terminalUtils";
 import type { FileSystemItem } from "@/lib/vfs";
-import { baseName, err, joinPath, lines, text } from "./util";
+import { baseName, err, flagProblem, joinPath, lines, parseFlags, text } from "./util";
 
 interface Found {
   /** As printed: it starts with the path the user gave. */
@@ -422,13 +422,19 @@ export const du: Command = {
   name: "du",
   description: "Show how much space directories take",
   execute: (args, session: ShellSession) => {
-    const flags = args.filter((a) => /^-/.test(a)).join("");
-    const depth = args.findIndex((a) => a === "-d" || a === "--max-depth");
-    const limit = Number(args.find((a) => /^(-d|--max-depth=)\d+$/.test(a))?.replace(/^\D+/, "") ?? (depth >= 0 ? args[depth + 1] : flags.includes("s") ? 0 : Infinity));
-    const starts = args.filter((a, k) => !a.startsWith("-") && !(depth >= 0 && k === depth + 1));
+    const f = parseFlags(args, { bool: "abchkmsxLHPl", value: "d", long: ["all", "bytes", "apparent-size", "total", "human-readable", "summarize", "one-file-system", "dereference"], longValue: ["max-depth", "exclude"] });
+    const wrong = flagProblem("du", f);
+    if (wrong) return [wrong];
+    const given = f.get("d", "max-depth");
+    if (given !== undefined && !/^\d+$/.test(given)) return [err(`du: invalid maximum depth '${given}'\nTry 'du --help' for more information.`)];
+    const limit = given !== undefined ? Number(given) : f.has("s", "summarize") ? 0 : Infinity;
+    const bytes = f.has("b", "bytes");
+    const exact = bytes || f.has("apparent-size");
+    const skipped = f.all("exclude").map((p) => globRegex(p));
     const show = (blocks: number) => {
-      if (flags.includes("b")) return String(blocks);
-      if (!flags.includes("h")) return String(blocks / 1024);
+      if (bytes) return String(blocks);
+      if (f.has("m")) return String(Math.ceil(blocks / 1024 ** 2));
+      if (!f.has("h", "human-readable")) return String(Math.ceil(blocks / 1024));
       for (const [unit, size] of [["G", 1024 ** 3], ["M", 1024 ** 2], ["K", 1024]] as const) {
         if (blocks >= size) return (blocks / size < 10 ? (Math.ceil((blocks / size) * 10) / 10).toFixed(1) : String(Math.ceil(blocks / size))) + unit;
       }
@@ -436,28 +442,29 @@ export const du: Command = {
     };
     const rows: string[] = [];
     const problems: TerminalLine[] = [];
-    // A file takes whole blocks of 4 KiB, unless -b asks for its real size.
-    const space = (item: FileSystemItem) => (flags.includes("b") ? item.size : item.type === "directory" ? 4096 : item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 4096);
+    // A file takes whole blocks of 4 KiB, unless its real size is asked for.
+    const space = (item: FileSystemItem) => (exact ? item.size : item.type === "directory" ? 4096 : item.type === "link" ? 0 : Math.ceil(item.size / 4096) * 4096);
     const counted = new Set<number>();
     const measure = (path: string, item: FileSystemItem, level: number): number => {
       let total = space(item);
       if (item.type === "directory" && !session.can(path, "r")) problems.push(err(`du: cannot read directory '${path}': Permission denied`));
       for (const child of item.type === "directory" ? session.getDirectory(path) : []) {
+        if (skipped.some((p) => p.test(child.name))) continue;
         // A file with several names takes its space once.
         if (child.inode !== undefined && counted.has(child.inode)) continue;
         if (child.inode !== undefined) counted.add(child.inode);
         total += measure(joinPath(path, child.name), child, level + 1);
       }
-      if ((item.type === "directory" || flags.includes("a") || level === 0) && level <= limit) rows.push(`${show(total)}\t${path}`);
+      if ((item.type === "directory" || f.has("a", "all") || level === 0) && level <= limit) rows.push(`${show(total)}\t${path}`);
       return total;
     };
     let sum = 0;
-    for (const start of starts.length > 0 ? starts : ["."]) {
-      const item = start.endsWith("/") || flags.includes("L") ? session.getFile(start) : session.getEntry(start);
+    for (const start of f.operands.length > 0 ? f.operands : ["."]) {
+      const item = start.endsWith("/") || f.has("L", "dereference") ? session.getFile(start) : session.getEntry(start);
       if (item) sum += measure(start, item, 0);
       else problems.push(err(`du: cannot access '${start}': ${session.whyMissing(start)}`));
     }
-    if (flags.replace("--max-depth", "").includes("c")) rows.push(`${show(sum)}\ttotal`);
+    if (f.has("c", "total")) rows.push(`${show(sum)}\ttotal`);
     return [...problems, ...lines(rows)];
   },
 };

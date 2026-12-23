@@ -250,6 +250,14 @@ describe("history", () => {
   });
 });
 
+describe("coloured output", () => {
+  it("ends its lines once", () => {
+    const { screen } = open(80);
+    screen.type("echo '{\"a\":[1]}' | jq -c .; echo end\r");
+    expect(screen.text.slice(1)).toEqual(['{"a":[1]}', "end", "me$"]);
+  });
+});
+
 describe("a command that asks for a line", () => {
   it.each(["cat", "read x; echo $x", "read -t 5 x; echo $x"])("%s waits for it as long as it takes", (command) => {
     vi.useFakeTimers();

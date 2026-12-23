@@ -1,7 +1,8 @@
 import { Command, TerminalLine } from "@/types/types";
 import { ArchiveEntry, archiveKind, compress, Compression, contentSize, decompress, packTar, unpackTar } from "@/lib/archive";
 import { strftime } from "@/lib/strftime";
-import { CommandFs, err, info, joinPath, out, parseFlags, text } from "./util";
+import { globRegex } from "@/lib/glob";
+import { CommandFs, err, flagProblem, info, joinPath, out, parseFlags, text } from "./util";
 
 /** Every file under `path`, directories first, as archive entries. Links go in as links, unless they are to be followed. */
 export const collectEntries = (fs: CommandFs, path: string, unreadable: (path: string) => void = () => {}, follow = false): ArchiveEntry[] | null => {
@@ -41,6 +42,16 @@ export const extractEntries = (fs: CommandFs, entries: ArchiveEntry[], dir: stri
   return failed;
 };
 
+/** Every run of directories in a path: what a pattern of --exclude may match. */
+const partsOf = (path: string): string[] => {
+  const names = path.replace(/\/+$/, "").split("/");
+  return names.flatMap((_, from) => names.slice(from).map((_, n) => names.slice(from, from + n + 1).join("/")));
+};
+
+/** The entries without their first `count` directories. Those with no more than that are left out. */
+const stripped = (entries: ArchiveEntry[], count: number): ArchiveEntry[] =>
+  count === 0 ? entries : entries.map((e) => ({ ...e, path: e.path.split("/").slice(count).join("/") })).filter((e) => e.path !== "");
+
 /** What -a makes of the name of the archive. */
 const BY_NAME: Record<string, Compression> = { ".gz": "gzip", ".tgz": "gzip", ".bz2": "bzip2", ".tbz2": "bzip2", ".xz": "xz", ".txz": "xz" };
 
@@ -55,10 +66,17 @@ export const tar: Command = {
     // The old style without a dash is still what most tutorials use: tar czf x.tgz dir
     const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJhaprk]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
     const o = parseFlags(argv, {
+      bool: "cxtvzjJahpk",
       value: "fC",
-      long: ["create", "extract", "get", "list", "verbose", "gzip", "dereference"],
-      longValue: ["file", "directory"],
+      long: ["create", "extract", "get", "list", "verbose", "gzip", "gunzip", "bzip2", "xz", "auto-compress", "dereference", "preserve-permissions", "same-permissions"],
+      longValue: ["file", "directory", "exclude", "strip-components"],
     });
+    if (o.unknown || o.lacks) {
+      session.status = 64;
+      return [err(`${(flagProblem("tar", o)!).content.split("\n")[0]}\n${USAGE}`)];
+    }
+    const skipped = o.all("exclude").map((p) => globRegex(p.replace(/\/+$/, "")));
+    const kept = (e: ArchiveEntry) => !skipped.some((pattern) => partsOf(e.path).some((part) => pattern.test(part)));
     const modes = [o.has("c", "create") && "c", o.has("x", "extract", "get") && "x", o.has("t", "list") && "t"].filter(Boolean);
     if (modes.length === 0) return [err(`tar: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options\n${USAGE}`)];
     if (modes.length > 1) return [err(`tar: You may not specify more than one '-Acdtrux', '--delete' or '--test-label' option\n${USAGE}`)];
@@ -90,6 +108,7 @@ export const tar: Command = {
       // The archive itself is never part of the archive.
       const own = file && entries.findIndex((e) => e.path === file);
       if (typeof own === "number" && own >= 0) entries.splice(own, 1);
+      entries.splice(0, Infinity, ...entries.filter(kept));
       if (verbose) entries.forEach((e) => lines.push(out(e.path)));
 
       const packed = packTar(entries);
@@ -119,9 +138,7 @@ export const tar: Command = {
 
     const wanted = o.operands.map((p) => p.replace(/\/+$/, ""));
     const missing = wanted.filter((w) => !entries.some((e) => e.path.replace(/\/$/, "") === w || e.path.startsWith(`${w}/`)));
-    const chosen = wanted.length
-      ? entries.filter((e) => wanted.some((w) => e.path.replace(/\/$/, "") === w || e.path.startsWith(`${w}/`)))
-      : entries;
+    const chosen = entries.filter((e) => kept(e) && (wanted.length === 0 || wanted.some((w) => e.path.replace(/\/$/, "") === w || e.path.startsWith(`${w}/`))));
 
     if (modes[0] === "t") {
       for (const e of chosen) {
@@ -132,7 +149,7 @@ export const tar: Command = {
     } else {
       if (!fs.isDirectory(dir)) return [err(`tar: ${dir}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
       if (verbose) chosen.forEach((e) => lines.push(out(e.path)));
-      extractEntries(fs, chosen, dir).forEach((p) => lines.push(err(`tar: ${p}: Cannot open: ${fs.problem}`)));
+      extractEntries(fs, stripped(chosen, Number(o.get("strip-components") ?? 0)), dir).forEach((p) => lines.push(err(`tar: ${p}: Cannot open: ${fs.problem}`)));
     }
     missing.forEach((m) => lines.push(err(`tar: ${m}: Not found in archive`)));
     if (missing.length) lines.push(err(FAILED));
