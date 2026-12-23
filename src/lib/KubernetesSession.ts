@@ -11,8 +11,8 @@ import { ANSI } from "./ansi";
 import type { Completer } from "./complete";
 import { DockerSession, dockerCompleter } from "./DockerSession";
 import type { Cluster } from "./k8s/Cluster";
-import { computerNetwork } from "./k8s/network";
-import { openCluster } from "./k8s/system";
+import { computerNetwork, MAPPED_PORTS } from "./k8s/network";
+import { openCluster, SYSTEM_NAMESPACES } from "./k8s/system";
 import type { Pod } from "./k8s/types";
 import { KUBERNETES_HOSTNAME } from "./kubernetesHost";
 import { HOME } from "./vfs";
@@ -54,11 +54,11 @@ export class KubernetesSession extends DockerSession {
   }
 
   request(url: ParsedUrl, method = "GET", data?: string): WebResult {
-    return computerNetwork(this.cluster).request(url, method, data) ?? super.request(url, method, data);
+    return computerNetwork(this.cluster).request(this.atHome(url), method, data) ?? super.request(url, method, data);
   }
 
   openPorts() {
-    return [...super.openPorts(), ...[...this.cluster.forwards.keys()].map((port) => ({ port, local: true, name: "kubectl" }))];
+    return [...super.openPorts(), ...MAPPED_PORTS.map((port) => ({ port, name: "docker-proxy" })), ...[...this.cluster.forwards.keys()].map((port) => ({ port, local: true, name: "kubectl" }))];
   }
 
   welcome(): string {
@@ -73,7 +73,7 @@ export class KubernetesSession extends DockerSession {
   }
 
   getStatus(): string {
-    const pods = this.cluster.list<Pod>("Pod").filter((p) => p.metadata.namespace !== "kube-system" && p.metadata.namespace !== "local-path-storage");
+    const pods = this.cluster.list<Pod>("Pod").filter((p) => !SYSTEM_NAMESPACES.includes(p.metadata.namespace!));
     const inside = this.current !== this && pods.find((p) => Object.values(this.cluster.runs[p.metadata.uid!]?.containers ?? {}).some(({ id }) => {
       const process = id && this.cluster.engineOf(p.spec!.nodeName!).processes.get(id);
       return process && (process.session === this.current || [...process.guests].some((g) => g === this.current));

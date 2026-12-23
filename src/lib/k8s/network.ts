@@ -101,7 +101,7 @@ const count = (cluster: Cluster, pod: Pod) => {
 };
 
 /** One of the pods behind a port of a service, each time the next one. */
-const endpointOf = (cluster: Cluster, s: Service, port: number, from: string): { ip: string; port: number } | "none" | "closed" => {
+export const endpointOf = (cluster: Cluster, s: Service, port: number, from: string): { ip: string; port: number } | "none" | "closed" => {
   const wanted = s.spec!.ports?.find((p) => p.port === port);
   if (!wanted) return "closed";
   const subsets: Loose[] = cluster.find("Endpoints", s.metadata.namespace, s.metadata.name)?.subsets ?? [];
@@ -117,7 +117,7 @@ const endpointOf = (cluster: Cluster, s: Service, port: number, from: string): {
 };
 
 /** The program behind an address and a port. A text says how the connection fails. */
-const reachAddress = (cluster: Cluster, ip: string, port: number, from: string, depth = 0): { server: Server; session: ContainerSession; pod: Pod } | "refused" | "timeout" => {
+export const reachAddress = (cluster: Cluster, ip: string, port: number, from: string, depth = 0): { server: Server; session: ContainerSession; pod: Pod } | "refused" | "timeout" => {
   const service = cluster.list<Service>("Service").find((s) => s.spec!.clusterIP === ip);
   if (service && depth === 0) {
     const target = endpointOf(cluster, service, port, from);
@@ -132,6 +132,12 @@ const reachAddress = (cluster: Cluster, ip: string, port: number, from: string, 
     }
     for (const pod of cluster.list<Pod>("Pod").filter((p) => p.spec!.hostNetwork && p.status?.podIP === ip)) {
       const found = serverOf(cluster, pod, port);
+      if (found) return { ...found, pod };
+    }
+    // A container may ask for a port of its node: hostPort.
+    for (const pod of cluster.list<Pod>("Pod").filter((p) => p.status?.phase === "Running" && !p.spec!.hostNetwork)) {
+      const inside = pod.spec!.containers.flatMap((c) => c.ports ?? []).find((p) => p.hostPort === port)?.containerPort;
+      const found = inside && serverOf(cluster, pod, inside);
       if (found) return { ...found, pod };
     }
     return "refused";
@@ -195,12 +201,21 @@ export const containerNetwork = (cluster: Cluster, uid: string): ContainerNetwor
   };
 };
 
-/** What the computer kubectl runs on can reach: forwarded ports, and the node with its NodePorts. */
+/** Ports of the computer that lead to the node: the cluster was made with them (extraPortMappings, in ~/kind.yaml). */
+export const MAPPED_PORTS = [80, 443, 30080];
+
+/** What the computer kubectl runs on can reach: forwarded ports, the ones of the node, and the node with its NodePorts. */
 export const computerNetwork = (cluster: Cluster) => ({
   /** null: it is not a matter of the cluster. */
   request: (url: ParsedUrl, method: string, data?: string): WebResult | null => {
     const forward = LOCAL.test(url.host) ? cluster.forwards.get(url.port) : undefined;
     if (forward) return forward.request(url, method, data);
+    const node = LOCAL.test(url.host) && MAPPED_PORTS.includes(url.port) ? cluster.list("Node")[0]?.status.addresses[0].address : undefined;
+    if (node) {
+      const result = requestTo(cluster, node, url, method, data, "172.18.0.1");
+      // As with any port Docker publishes: it takes the connection, finds nobody inside, and drops it.
+      return "error" in result && result.error === "refused" ? { error: "reset" } : result;
+    }
     if (nodeAt(cluster, url.host)) return requestTo(cluster, url.host, url, method, data, "172.18.0.1");
     // Addresses of pods and services only mean something inside.
     return /^10\.(244|96)\./.test(url.host) ? { error: "timeout" } : null;

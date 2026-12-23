@@ -29,6 +29,24 @@ users:
     client-key-data: ${encode64("this playground needs no key\n")}
 `;
 
+/** What `kind create cluster --config` was given: as its guide for ingress says, and one more port. */
+const KIND = `# How this cluster was made: kind create cluster --config kind.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  labels:
+    ingress-ready: "true"
+  # Ports of the node that are ports of this computer too.
+  extraPortMappings:
+  - containerPort: 80        # ingress: curl localhost
+    hostPort: 80
+  - containerPort: 443
+    hostPort: 443
+  - containerPort: 30080     # a service with nodePort: 30080
+    hostPort: 30080
+`;
+
 const FILES: Record<string, string> = {
   "pod.yaml": `apiVersion: v1
 kind: Pod
@@ -131,6 +149,7 @@ export const createKubernetesHost = (): VirtualFileSystem => {
   host.put(`${HOME}/.kube`, newDirectory("", "drwxr-x---"));
   host.put(KUBECONFIG, newFile("", CONFIG, "user", "-rw-------"));
   host.put(`${HOME}/.bashrc`, newFile("", BASHRC));
+  host.put(`${HOME}/kind.yaml`, newFile("", KIND));
   host.put(MANIFESTS, newDirectory(""));
   for (const [name, content] of Object.entries(FILES)) host.put(`${MANIFESTS}/${name}`, newFile("", content));
   host.put("/etc/hostname", newFile("", `${KUBERNETES_HOSTNAME}\n`, "root"));

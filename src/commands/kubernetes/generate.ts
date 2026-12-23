@@ -120,8 +120,37 @@ const service = (type: string) => (ctx: Context): Loose => {
   return { ...typeMeta("Service"), metadata: { ...NEVER, labels, name }, spec: { ...(clusterIP ? { clusterIP } : {}), ...(type === "ExternalName" ? { externalName: required(ctx, "external-name") } : {}), ...(ports.length ? { ports } : {}), selector: labels, type }, status: { loadBalancer: {} } };
 };
 
+/** "shop.local/api/*=api:8080,tls=cert" */
+const ingressRule = (text: string) => {
+  const [, host, path, name, port, tls, secret] = text.match(/^([^/=]*)(\/[^=]*)=([a-z0-9-]+):([a-z0-9-]+)(?:,(tls)(?:=([\w.-]+))?)?$/) ?? fail(`rule ${text} is invalid and should be in format host/path=svcname:svcport[,tls[=secret]]`);
+  const prefix = path.endsWith("*");
+  return { host, tls, secret, path: { backend: backend(name, port), path: prefix ? path.slice(0, -1) || "/" : path, pathType: prefix ? "Prefix" : "Exact" } };
+};
+const backend = (name: string, port: string) => ({ service: { name, port: /^\d+$/.test(port) ? { number: Number(port) } : { name: port } } });
+
+const ingress = (ctx: Context): Loose => {
+  const { flags } = ctx;
+  const name = oneName(ctx);
+  const rules = flags.all("rule").map(ingressRule);
+  const fallback = flags.get("default-backend");
+  if (!rules.length && !fallback) fail("not enough information provided: every ingress has to either specify a default-backend (which catches all traffic) or a list of rules (which catch specific paths)");
+  const [, to, port] = fallback?.match(/^([a-z0-9-]+):([a-z0-9-]+)$/) ?? (fallback ? fail(`default-backend should be in format servicename:serviceport`) : []);
+  const annotations = Object.fromEntries(flags.all("annotation").map((a) => (a.includes("=") ? a.split(/=(.*)/s).slice(0, 2) : fail(`annotation ${a} is invalid and should be in format key=[value]`))));
+  const hosts = [...new Set(rules.map((r) => r.host))];
+  const secrets = [...new Set(rules.filter((r) => r.tls).map((r) => r.secret))];
+  return {
+    ...typeMeta("Ingress"), metadata: { ...NEVER, name, ...(Object.keys(annotations).length ? { annotations } : {}) },
+    spec: {
+      ...(fallback ? { defaultBackend: backend(to!, port!) } : {}), ...(flags.get("class") ? { ingressClassName: flags.get("class") } : {}),
+      ...(rules.length ? { rules: hosts.map((host) => ({ ...(host ? { host } : {}), http: { paths: rules.filter((r) => r.host === host).map((r) => r.path) } })) } : {}),
+      ...(secrets.length ? { tls: secrets.map((s) => ({ hosts: [...new Set(rules.filter((r) => r.tls && r.secret === s).map((r) => r.host))].filter(Boolean), ...(s ? { secretName: s } : {}) })) } : {}),
+    },
+    status: { loadBalancer: {} },
+  };
+};
+
 const GENERATORS: Record<string, (ctx: Context) => Loose> = {
-  deployment, job, cronjob: cronJob,
+  deployment, job, cronjob: cronJob, ingress,
   namespace: (ctx) => ({ ...typeMeta("Namespace"), metadata: { ...NEVER, name: oneName(ctx) }, spec: {}, status: {} }),
   serviceaccount: (ctx) => ({ ...typeMeta("ServiceAccount"), metadata: { ...NEVER, name: oneName(ctx) } }),
   configmap: (ctx) => {

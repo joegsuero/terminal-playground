@@ -76,7 +76,7 @@ const split = (args: string[]): { command: string; rest: string[] } => {
       unknown(word, "kubectl", topCommands());
     }
     if (command === "create") {
-      if (["clusterrole", "clusterrolebinding", "role", "rolebinding", "ingress", "poddisruptionbudget", "pdb", "priorityclass", "quota", "token"].includes(word)) throw new KubectlError("", `(kubectl create ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
+      if (["clusterrole", "clusterrolebinding", "role", "rolebinding", "poddisruptionbudget", "pdb", "priorityclass", "quota", "token"].includes(word)) throw new KubectlError("", `(kubectl create ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);
       unknownCreate(rest.filter((w) => !w.startsWith("-")));
     }
     if (command === "create secret" && ["tls", "docker-registry"].includes(word)) throw new KubectlError("", `(kubectl create secret ${word} is part of the real kubectl, but this playground does not simulate it: nothing was done)`, true);

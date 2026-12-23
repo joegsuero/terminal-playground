@@ -169,6 +169,7 @@ const TABLES: Record<string, Table> = {
     header: "NAME,CLASS,HOSTS,ADDRESS,PORTS,AGE", wide: "",
     row: (o, now) => [o.metadata.name, o.spec.ingressClassName ?? "<none>", [...new Set((o.spec.rules ?? []).map((r: Loose) => r.host ?? "*"))].join(",") || "*", (o.status?.loadBalancer?.ingress ?? []).map((i: Loose) => i.ip ?? i.hostname).join(","), o.spec.tls?.length ? "80, 443" : "80", age(o, now)],
   },
+  IngressClass: { header: "NAME,CONTROLLER,PARAMETERS,AGE", wide: "", row: (o, now) => [o.metadata.name, o.spec?.controller ?? "", o.spec?.parameters ? `${o.spec.parameters.kind}/${o.spec.parameters.name}` : "<none>", age(o, now)] },
   PersistentVolumeClaim: {
     header: "NAME,STATUS,VOLUME,CAPACITY,ACCESS MODES,STORAGECLASS,VOLUMEATTRIBUTESCLASS,AGE", wide: "VOLUMEMODE",
     row: (o, now) => [o.metadata.name, o.metadata.deletionTimestamp ? "Terminating" : o.status?.phase, o.spec.volumeName ?? "", o.status?.capacity?.storage ?? "", modesText(o.status?.accessModes), o.spec.storageClassName ?? "", "<unset>", age(o, now), o.spec.volumeMode],
