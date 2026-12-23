@@ -60,8 +60,7 @@ import { cowsay, cowthink, figlet, fortune, lolcat, sl } from "./games";
 import { nginx } from "@/commands/docker/nginx";
 import { Command } from "@/types/types";
 
-import { git } from "../git";
-import { gitPrompt } from "../git/prompt";
+import { git, gitPrompt } from "../git/lazy";
 
 export const commands: Record<string, Command> = {
   help: help,
