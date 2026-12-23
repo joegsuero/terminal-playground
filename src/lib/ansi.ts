@@ -64,6 +64,33 @@ export const lineToAnsi = (line: TerminalLine): string => {
   return line.content;
 };
 
+/**
+ * Break ANSI text between words, so that no line is wider than the terminal,
+ * which would cut a word in two. A word too long for a line is left to it.
+ */
+export const wrapWords = (text: string, cols: number): string =>
+  text
+    .split("\r\n")
+    .map((line) => {
+      let col = 0;
+      let out = "";
+      // The escape codes stick to the word they come with and take no room.
+      for (const [piece, space, word] of line.matchAll(/( *)([^ ]*)/g)) {
+        if (!piece) continue;
+        // eslint-disable-next-line no-control-regex
+        const width = word.replace(/\x1b\[[0-9;]*m/g, "").length;
+        if (col > 0 && col + space.length + width > cols) {
+          out += "\r\n" + word;
+          col = width;
+        } else {
+          out += piece;
+          col += space.length + width;
+        }
+      }
+      return out;
+    })
+    .join("\r\n");
+
 /** Collapse $HOME to ~ for display in the prompt. */
 export const prettyCwd = (cwd: string, home = HOME): string => {
   if (cwd === home) return "~";

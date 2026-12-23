@@ -99,8 +99,11 @@ export interface ReplSession {
   execute(input: string): ExecResult;
   /** ANSI-coloured prompt string. */
   prompt(): string;
-  /** ANSI welcome banner shown once when the pane starts ("" for none). */
-  welcome(): string;
+  /**
+   * ANSI welcome banner shown once when the pane starts ("" for none). Narrow:
+   * the pane is that of a phone, with no room for more than the essentials.
+   */
+  welcome(narrow?: boolean): string;
   /** What is typed now, when it is not the shell's language. */
   readonly language?: "sql";
   /** What Ctrl+D types on an empty line, if it is not `exit`. */

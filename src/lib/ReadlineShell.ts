@@ -6,7 +6,7 @@
  */
 import type { Terminal } from "@xterm/xterm";
 import type { PaneSize, ReplSession, LiveRun, LiveStep, Question } from "./repl";
-import { lineToAnsi } from "./ansi";
+import { lineToAnsi, wrapWords } from "./ansi";
 import { Frame, splitKeys, widthOf } from "./screen/frame";
 import type { TerminalLine } from "@/types/types";
 
@@ -20,6 +20,8 @@ const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const WORD = /[\p{L}\p{N}]/u;
 /** How many options a completion lists without asking. */
 const MANY_OPTIONS = 100;
+/** Columns under which a pane is that of a phone. */
+const NARROW = 60;
 /** Bracketed paste: the terminal marks what comes from the clipboard. */
 const PASTE = { on: "\x1b[?2004h", start: "\x1b[200~", end: "\x1b[201~" };
 
@@ -95,8 +97,9 @@ export class ReadlineShell {
 
   start(welcome = true) {
     if (welcome) {
-      const banner = this.session.welcome();
-      if (banner) this.term.write(banner);
+      const cols = this.term.cols || 80;
+      const banner = this.session.welcome(cols < NARROW);
+      if (banner) this.term.write(wrapWords(banner, cols));
     }
     this.session.onOutput = (lines) => this.interject(lines);
     const size: PaneSize = (this.session.size ??= {});

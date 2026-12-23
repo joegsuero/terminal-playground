@@ -2,6 +2,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { TopBar } from "@/components/Workbench/TopBar";
 import { FirstRunHint } from "@/components/Workbench/FirstRunHint";
+import { FirstRunCard } from "@/components/Workbench/FirstRunCard";
 import { WelcomeDialog, WelcomeChoice } from "@/components/Workbench/WelcomeDialog";
 import { focusTerminal } from "@/components/Terminal/focusTerminal";
 import { GuidePanel } from "@/components/Guide/GuidePanel";
@@ -120,7 +121,11 @@ const Index = () => {
 
   const [typed, setTyped] = useState(false);
   const onInput = useCallback(() => setTyped(true), []);
-  const showHint = !typed && commandsRun === 0 && !welcomeOpen && !guideVisible;
+  // Wide screens: it floats over the terminal until the first key. Narrow ones
+  // have no room for that, and show it under the terminal instead.
+  const showHint = wide && !typed && commandsRun === 0 && !welcomeOpen && !guideVisible;
+  const showCard = !wide && commandsRun === 0;
+  const firstCommand = ENVIRONMENTS_BY_ID[env].firstCommand ?? "help";
 
   const runner = useLessonRunner(env, LESSONS[env]);
   const Terminal = TERMINALS[env];
@@ -151,12 +156,13 @@ const Index = () => {
             </Suspense>
             {showHint && (
               <FirstRunHint
-                command={ENVIRONMENTS_BY_ID[env].firstCommand ?? "help"}
+                command={firstCommand}
                 onOpenGuide={toggleGuide}
               />
             )}
           </div>
-          {!wide && <MobileCoach runner={runner} onOpen={() => setSheetOpen(true)} />}
+          {showCard && <FirstRunCard command={firstCommand} onOpenGuide={() => setSheetOpen(true)} />}
+          {!wide && !showCard && <MobileCoach runner={runner} onOpen={() => setSheetOpen(true)} />}
         </div>
 
         {wide && guideOpenWide && (

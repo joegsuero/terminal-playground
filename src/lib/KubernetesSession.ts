@@ -61,13 +61,15 @@ export class KubernetesSession extends DockerSession {
     return [...super.openPorts(), ...MAPPED_PORTS.map((port) => ({ port, name: "docker-proxy" })), ...[...this.cluster.forwards.keys()].map((port) => ({ port, local: true, name: "kubectl" }))];
   }
 
-  welcome(): string {
+  welcome(narrow = false): string {
     return (
       ANSI.bold + "Kubernetes sandbox" + ANSI.reset +
       ANSI.dim + " — a simulated cluster of one node. Create, scale and break things freely." + ANSI.reset + "\r\n" +
       ANSI.dim + "Type " + ANSI.reset + ANSI.brightCyan + "kubectl get nodes" + ANSI.reset +
       ANSI.dim + " to begin, or look in " + ANSI.reset + ANSI.brightCyan + "~/manifests" + ANSI.reset +
-      ANSI.dim + " · " + ANSI.reset + ANSI.brightCyan + "Ctrl+B %" + ANSI.reset + ANSI.dim + " splits the pane." + ANSI.reset +
+      (narrow
+        ? ANSI.dim + "." + ANSI.reset
+        : ANSI.dim + " · " + ANSI.reset + ANSI.brightCyan + "Ctrl+B %" + ANSI.reset + ANSI.dim + " splits the pane." + ANSI.reset) +
       "\r\n\r\n"
     );
   }
