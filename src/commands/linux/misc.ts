@@ -53,32 +53,6 @@ export const stat: Command = {
   },
 };
 
-export const diff: Command = {
-  name: "diff",
-  description: "Compare files line by line",
-  execute: (args, fs) => {
-    const files = args.filter((a) => !a.startsWith("-"));
-    if (files.length < 2) return [line("error", "diff: missing operand")];
-    const a = fs.getFile(files[0]);
-    const b = fs.getFile(files[1]);
-    if (!a) return [line("error", `diff: ${files[0]}: No such file or directory`)];
-    if (!b) return [line("error", `diff: ${files[1]}: No such file or directory`)];
-
-    const la = (a.content || "").split("\n");
-    const lb = (b.content || "").split("\n");
-    const out: string[] = [];
-    const max = Math.max(la.length, lb.length);
-    for (let i = 0; i < max; i++) {
-      if (la[i] !== lb[i]) {
-        if (la[i] !== undefined) out.push(`${i + 1}c${i + 1}`);
-        if (la[i] !== undefined) out.push(`< ${la[i]}`);
-        if (lb[i] !== undefined) out.push(`> ${lb[i]}`);
-      }
-    }
-    return [line("output", out.join("\n"))];
-  },
-};
-
 /** 5, 0.5, 2m, 1h: how `sleep` and `timeout` write a duration. */
 export const seconds = (text: string): number | null => {
   const m = text.match(/^(\d+\.?\d*|\.\d+)([smhd]?)$/);

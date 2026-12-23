@@ -8,6 +8,7 @@ import { touch } from "./touch";
 import { rm } from "./rm";
 import { cp } from "./cp";
 import { mv } from "./mv";
+import { diff } from "./diff";
 import { find } from "./find";
 import { grep } from "./grep";
 import { tail } from "./tail";
@@ -44,7 +45,7 @@ import { jobList } from "./jobs";
 import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
-import { basename, dirname, stat, diff, sleep } from "./misc";
+import { basename, dirname, stat, sleep } from "./misc";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
