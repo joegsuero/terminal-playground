@@ -36,6 +36,39 @@ describe("which lines stream", () => {
   });
 });
 
+describe("a pipe that ends in filters", () => {
+  const typed = (line: string, ms: number) => {
+    vi.useFakeTimers();
+    const s = new ShellSession(new VirtualFileSystem());
+    const first = s.execute(line);
+    const shown = first.lines.map((l) => l.content);
+    let step: { next: number | null; done?: boolean } = { next: first.stream?.delay ?? null };
+    for (let left = ms; first.stream && !step.done && left > 0; left -= step.next ?? 0) {
+      vi.advanceTimersByTime(step.next ?? 0);
+      const now = first.stream.tick();
+      shown.push(...now.lines.map((l) => l.content));
+      step = now;
+    }
+    if (!step.done) first.stream?.interrupt();
+    vi.useRealTimers();
+    return { shown, s };
+  };
+
+  it("shows each line as it comes", () => {
+    expect(typed("while true; do echo a1; echo b2; sleep 1; done | grep a | sed 's/a/x/'", 1500).shown).toEqual(["x1", "x1", "x1"]);
+    const { shown, s } = typed("for i in 1 2 3; do echo $i; sleep 1; done | grep -v 2 | tee log; echo ${PIPESTATUS[@]}", 9000);
+    expect(shown).toEqual(["1", "3", "0 0 0"]);
+    expect(s.getFile("log")?.content).toBe("1\n3\n");
+    expect(typed("ping localhost | grep --color seq=2", 2500).shown).toEqual([expect.stringContaining("icmp_seq=2")]);
+  });
+
+  it("waits for the end when the reader needs all of it", () => {
+    expect(typed("while true; do echo a; sleep 1; done | sort", 2500).shown).toEqual([]);
+    expect(typed("for i in 1 2; do echo $i; sleep 1; done | grep -c .", 9000).shown).toEqual(["2"]);
+    expect(typed("for i in 1 2; do echo $i; sleep 1; done | awk '{s+=$1} END {print s}'", 9000).shown).toEqual(["3"]);
+  });
+});
+
 describe("tail -f", () => {
   const two = () => {
     const vfs = new VirtualFileSystem();

@@ -170,7 +170,7 @@ volumes:
     run("docker volume create shared; docker compose up -d");
     expect(names()).toEqual(["app-db-1", "app-web-1", "app-web-2"]);
     expect(run("docker compose exec --index 2 web ping -c 1 db").out).toContain("(10.5.0.9)");
-    expect(run("docker compose exec db ping -c 1 www").out).toContain("1 received");
+    expect(run("docker compose exec db ping -c 1 www").out).toContain("1 packets received");
     expect(run("docker volume ls -q -f label=keep").out).toBe("app_data");
     run("docker compose down -v");
     expect(run("docker volume ls -q").out).toBe("shared");

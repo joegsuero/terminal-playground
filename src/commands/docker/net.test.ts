@@ -9,7 +9,7 @@ const run = (line: string) => {
   const text = (type: string) => lines.filter((l) => l.type === type && !l.info && !isNote(l)).map((l) => l.content).join("\n");
   return { out: text("output"), err: text("error"), code };
 };
-const ping = (network: string, host: string) => run(`docker run --rm ${network && `--network ${network}`} alpine sh -c 'ping -c 1 ${host} | cat'`);
+const ping = (network: string, host: string) => run(`docker run --rm ${network && `--network ${network}`} alpine sh -c 'ping -c 1 ${host} | tail -n +1'`);
 
 beforeEach(() => {
   s = new DockerSession(new DockerEngine());
@@ -63,12 +63,12 @@ describe("between containers", () => {
   it("names work on a network of your own, and not on the default one", () => {
     run("docker network create shop");
     run("docker run -d --name db --network shop --network-alias database redis");
-    expect(ping("shop", "db").out).toContain("64 bytes from db.shop (172.18.0.2)");
-    expect(ping("shop", "database").out).toContain("1 received");
-    expect(ping("", "db").err).toBe("ping: db: Name or service not known");
+    expect(ping("shop", "db").out).toContain("64 bytes from 172.18.0.2: seq=0 ttl=64");
+    expect(ping("shop", "database").out).toContain("1 packets received");
+    expect(ping("", "db").err).toBe("ping: bad address 'db'");
     run("docker run -d --name old redis");
     expect(ping("", "old").err).not.toBe("");
-    expect(ping("", "172.17.0.2").out).toContain("1 received");
+    expect(ping("", "172.17.0.2").out).toContain("1 packets received");
     expect(run("docker run --rm --link old:cache redis redis-cli -h cache ping").out).toBe("PONG");
   });
 
@@ -96,7 +96,7 @@ describe("between containers", () => {
     expect(ping("none", "example.com").err).not.toBe("");
     run("docker network create --internal closed");
     expect(ping("closed", "example.com").err).not.toBe("");
-    expect(ping("", "example.com").out).toContain("1 received");
+    expect(ping("", "example.com").out).toContain("1 packets received");
   });
 
   it("nginx passes requests on to an app, and says when it cannot", () => {
