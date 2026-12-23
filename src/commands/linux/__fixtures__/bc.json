@@ -1,0 +1,63 @@
+{
+  "files": {
+    "fact.bc": "define f(n) {\n  auto r, i\n  r = 1\n  for (i = 2; i <= n; i++) {\n    r *= i\n  }\n  return (r)\n}\nf(10)\n",
+    "sum": "1+2\nscale=3\n10/3\nx=4\nx^2\n"
+  },
+  "cases": [
+    {
+      "script": "echo '1+1' | bc; echo '2^10; 2^100' | bc; echo '10/4' | bc; echo 'scale=2; 10/3' | bc; echo '10%3; 10.5%3' | bc; echo '1.50+1' | bc; echo '.5' | bc; echo '-3/2' | bc; echo '2.5*2.5' | bc; echo '0.00' | bc; echo '3.10+0' | bc",
+      "output": "2\n1024\n1267650600228229401496703205376\n2\n3.33\n1\n1.5\n2.50\n.5\n-1\n6.2\n0\n3.10\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'scale=2;-10/3' | bc; echo '2^-2' | bc; echo 'scale=4;2^-2' | bc; echo 'sqrt(2)' | bc; echo 'scale=5; sqrt(2)' | bc; echo 'scale=10;1/3' | bc; echo 'scale=2;1/3+1/3' | bc; echo 'scale=3;1.23456*2.1' | bc; echo '1.23456*2.1' | bc; echo '2^3^2' | bc; echo '-2^2' | bc; echo '100/7.0' | bc",
+      "output": "-3.33\n0\n.2500\n1\n1.41421\n.3333333333\n.66\n2.59257\n2.59257\n512\n4\n14\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'obase=16; 255; 4095' | bc; echo 'ibase=2; 1011' | bc; echo 'obase=2; 10' | bc; echo 'ibase=16;FF;A' | bc; echo 'obase=16; 10.5' | bc; echo 'obase=2;255;obase=10;3' | bc; echo 'obase=60; 3725' | bc; echo 'A; F' | bc",
+      "output": "FF\nFFF\n11\n1010\n255\n10\nA.8\n11111111\n3\n 01 02 05\n10\n15\n",
+      "status": 0
+    },
+    {
+      "script": "echo '5>3; 5<3; 5==5' | bc; echo '!0;!5;1&&0;1||0' | bc; echo 'x=5; x*2; x+=3; x' | bc; echo 'a=b=3;a;b' | bc; echo 'i++;++i;i--' | bc; echo 'x[1]=4;x[1]+1' | bc; echo '3;.+1; last' | bc; echo '(x=2)' | bc",
+      "output": "1\n0\n1\n1\n0\n0\n1\n10\n8\n3\n3\n0\n2\n2\n5\n3\n4\n4\n2\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'if (3>2) print \"yes\\n\"' | bc; echo 'for (i=0;i<3;i++) i' | bc; echo 'while(i<3){i=i+1;print i,\" \"}' | bc; echo 'if(0)1 else 2' | bc; echo 'if(0){1}else{2}' | bc; echo 'for(i=1;i<=3;++i){if(i==2)continue;i}' | bc; echo 'for(;;){if(++n>3)break};n' | bc; echo '\"hi\"' | bc; echo 'print \"a\\tb\\q\\n\"' | bc",
+      "output": "yes\n0\n1\n2\n1 2 3 2\n2\n1\n3\n4\nhia\tb\"\n",
+      "status": 0
+    },
+    {
+      "script": "bc fact.bc < /dev/null; bc < sum; bc -q sum < /dev/null; bc <<< 'scale=2; 22/7'; echo $(( 3 )) | bc; x=$(echo '1.5 * 3' | bc); echo $x; if [ $(echo '1.5 > 1.2' | bc) -eq 1 ]; then echo more; fi",
+      "output": "3628800\n3\n3.333\n16\n3\n3.333\n16\n3.14\n3\n4.5\nmore\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'define f(n) { if (n <= 1) return 1; return n*f(n-1); }\nf(20); f(60)' | bc; echo 'define f(x){auto y; y=x; return(y);};f(3)' | bc; echo 'length(12345); scale(1.234); length(0.001)' | bc; echo '100000000000000000000000000000000000000000000000000000000000000000000000*10' | bc; echo '2^300' | bc",
+      "output": "2432902008176640000\n83209871127413901442763411832233643807541726063612459524492776964096\\\n00000000000000\n3\n5\n3\n3\n10000000000000000000000000000000000000000000000000000000000000000000\\\n00000\n20370359763344860862684456884093781610514683936659362506361404493543\\\n81299763336706183397376\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'foo(' | bc; echo 'a b' | bc; echo '1 +' | bc; echo '1,2' | bc; echo '@' | bc; echo '1e3' | bc; echo '2 $ 3\n4' | bc; echo '1\n2 2\n3' | bc; bc nofile; echo $?; echo '3+4' | bc -q; echo '1; quit; 2' | bc",
+      "output": "(standard_in) 2: syntax error\n(standard_in) 1: syntax error\n(standard_in) 2: syntax error\n(standard_in) 1: syntax error\n(standard_in) 1: illegal character: @\n(standard_in) 1: syntax error\n(standard_in) 1: illegal character: $\n(standard_in) 1: syntax error\n4\n1\n(standard_in) 2: syntax error\n3\nFile nofile is unavailable.\n1\n7\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'scale; e(1); s(1); a(1)*4; l(10); c(0); 1/3; j(0,1)' | bc -l; echo 'e(-1);l(0);e(2.5);s(3.14159);c(10);a(100);e(0);l(1);s(0)' | bc -l; echo 'scale=50; 4*a(1); e(1)' | bc -l; echo 'scale=5; l(2); s(0.5); e(10); l(1000)/l(10); e(l(2)*0.5)' | bc -l",
+      "output": "20\n2.71828182845904523536\n.84147098480789650665\n3.14159265358979323844\n2.30258509299404568401\n1.00000000000000000000\n.33333333333333333333\n.76519768655796655144\n.36787944117144232159\n-99999999999999999999.00000000000000000000\n12.18249396070347343807\n.00000265358979323534\n-.83907152907645245225\n1.56079666010823138102\n1.00000000000000000000\n0\n0\n3.14159265358979323846264338327950288419716939937508\n2.71828182845904523536028747135266249775724709369995\n.69314\n.47942\n22026.46579\n3.00000\n1.41420\n",
+      "status": 0
+    },
+    {
+      "script": "echo '1/0' | bc 2>&1 | sed 's/adr=[0-9]*/adr/'; echo '5%0; 3' | bc 2>&1 | sed 's/adr=[0-9]*/adr/'; echo 's(1)' | bc 2>&1 | sed 's/adr=[0-9]*/adr/'; echo 'sqrt(-1)' | bc 2>&1 | sed 's/adr=[0-9]*/adr/'; echo '2^0.5' | bc 2>&1 | sed 's/adr=[0-9]*/adr/'",
+      "output": "Runtime error (func=(main), adr): Divide by zero\nRuntime error (func=(main), adr): Modulo by zero\nRuntime error (func=(main), adr): Function s not defined.\nRuntime error (func=(main), adr): Square root of a negative number\nRuntime warning (func=(main), adr): non-zero scale in exponent\n1\n",
+      "status": 0
+    },
+    {
+      "script": "bc <<'E'\n/* a\n comment */ 2 # x\ndefine s(a,b) {\n return a+b\n}\ns(1,2)\nif (1) {\n  3\n} else {\n  4\n}\nE",
+      "output": "2\n3\n3\n",
+      "status": 0
+    }
+  ]
+}

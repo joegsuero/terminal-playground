@@ -1,0 +1,134 @@
+{
+  "files": {
+    "users.json": "{\"users\":[{\"id\":1,\"name\":\"Ana\",\"age\":31,\"tags\":[\"admin\",\"dev\"],\"address\":{\"city\":\"Madrid\"}},{\"id\":2,\"name\":\"Luis\",\"age\":25,\"tags\":[],\"address\":{\"city\":\"Lima\"}},{\"id\":3,\"name\":\"Eva\",\"age\":42,\"tags\":[\"dev\"],\"address\":null}],\"total\":3}\n",
+    "nums.json": "[3,1,2,1]\n",
+    "lines.json": "{\"level\":\"info\",\"ms\":12}\n{\"level\":\"error\",\"ms\":340}\n{\"level\":\"info\",\"ms\":7}\n",
+    "price.json": "{\"price\": 10.50, \"big\": 12345678901234567890, \"e\": 1e3}\n",
+    "bad.json": "{\"a\": 1,\n \"b\": }\n",
+    "p.jq": "# names\n.users[]\n| .name\n",
+    "text.txt": "one\ntwo words\n",
+    "quote.json": "{\"msg\":\"say \\\"hi\\\"\\tñ\",\"path\":\"a/b\"}\n"
+  },
+  "cases": [
+    {
+      "script": "jq . users.json",
+      "output": "{\n  \"users\": [\n    {\n      \"id\": 1,\n      \"name\": \"Ana\",\n      \"age\": 31,\n      \"tags\": [\n        \"admin\",\n        \"dev\"\n      ],\n      \"address\": {\n        \"city\": \"Madrid\"\n      }\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Luis\",\n      \"age\": 25,\n      \"tags\": [],\n      \"address\": {\n        \"city\": \"Lima\"\n      }\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Eva\",\n      \"age\": 42,\n      \"tags\": [\n        \"dev\"\n      ],\n      \"address\": null\n    }\n  ],\n  \"total\": 3\n}\n",
+      "status": 0
+    },
+    {
+      "script": "jq '.users[0]' users.json; jq '.users[].name' users.json; jq -r '.users[].name' users.json; cat users.json | jq '.total'",
+      "output": "{\n  \"id\": 1,\n  \"name\": \"Ana\",\n  \"age\": 31,\n  \"tags\": [\n    \"admin\",\n    \"dev\"\n  ],\n  \"address\": {\n    \"city\": \"Madrid\"\n  }\n}\n\"Ana\"\n\"Luis\"\n\"Eva\"\nAna\nLuis\nEva\n3\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c '.users[] | {name, city: .address.city}' users.json; jq -c '.users | map(select(.age > 30)) | map(.name)' users.json; jq '.users | length' users.json",
+      "output": "{\"name\":\"Ana\",\"city\":\"Madrid\"}\n{\"name\":\"Luis\",\"city\":\"Lima\"}\n{\"name\":\"Eva\",\"city\":null}\n[\"Ana\",\"Eva\"]\n3\n",
+      "status": 0
+    },
+    {
+      "script": "jq -r '.users[] | \"\\(.id): \\(.name) (\\(.tags | join(\", \")))\"' users.json; jq -r '.users[] | [.id, .name, .age] | @tsv' users.json; jq -r '.users[] | [.id, .name] | @csv' users.json",
+      "output": "1: Ana (admin, dev)\n2: Luis ()\n3: Eva (dev)\n1\tAna\t31\n2\tLuis\t25\n3\tEva\t42\n1,\"Ana\"\n2,\"Luis\"\n3,\"Eva\"\n",
+      "status": 0
+    },
+    {
+      "script": "jq -s 'map(.ms) | add' lines.json; jq -c 'select(.level == \"error\")' lines.json; jq -sc 'group_by(.level) | map({level: .[0].level, n: length, ms: (map(.ms) | add)})' lines.json; jq -n '[inputs.ms] | max' lines.json; jq -n 'reduce inputs as $l (0; . + $l.ms)' lines.json",
+      "output": "359\n{\"level\":\"error\",\"ms\":340}\n[{\"level\":\"error\",\"n\":1,\"ms\":340},{\"level\":\"info\",\"n\":2,\"ms\":19}]\n340\n359\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c 'sort, unique, sort_by(-.), (map(. * 2)), min, max, add, (add / length)' nums.json; jq '.[1:3]' nums.json; jq --tab -S . users.json | head -8; jq --indent 4 . nums.json; jq --indent 0 . nums.json",
+      "output": "[1,1,2,3]\n[1,2,3]\n[3,2,1,1]\n[6,2,4,2]\n1\n3\n7\n1.75\n[\n  1,\n  2\n]\n{\n\t\"total\": 3,\n\t\"users\": [\n\t\t{\n\t\t\t\"address\": {\n\t\t\t\t\"city\": \"Madrid\"\n\t\t\t},\n\t\t\t\"age\": 31,\n[\n    3,\n    1,\n    2,\n    1\n]\n[3,1,2,1]\n",
+      "status": 0
+    },
+    {
+      "script": "jq . price.json; jq '.price * 2, .price' price.json; jq -c 'to_entries' price.json; jq -c 'keys, (map_values(tostring))' price.json",
+      "output": "{\n  \"price\": 10.50,\n  \"big\": 12345678901234567890,\n  \"e\": 1E+3\n}\n21\n10.50\n[{\"key\":\"price\",\"value\":10.50},{\"key\":\"big\",\"value\":12345678901234567890},{\"key\":\"e\",\"value\":1E+3}]\n[\"big\",\"e\",\"price\"]\n{\"price\":\"10.50\",\"big\":\"12345678901234567890\",\"e\":\"1E+3\"}\n",
+      "status": 0
+    },
+    {
+      "script": "jq --arg n Eva '.users[] | select(.name == $n) | .age' users.json; jq -n --arg a 1 --argjson b 2 '{$a, $b, sum: ($a|tonumber + $b)}'; jq -nc '$ARGS' --args x y; jq -nc --args '$ARGS.positional' 1 2; jq -nc --jsonargs '$ARGS.positional' 1 '{\"a\":2}'; jq -n '$ENV.USER, env.USER'",
+      "output": "42\n{\n  \"a\": \"1\",\n  \"b\": 2,\n  \"sum\": 3\n}\n{\"positional\":[\"x\",\"y\"],\"named\":{}}\n[\"1\",\"2\"]\n[1,{\"a\":2}]\n\"user\"\n\"user\"\n",
+      "status": 0
+    },
+    {
+      "script": "jq . bad.json; echo $?; jq .a nothing.json; echo $?; echo '[1,2' | jq .; echo $?; jq '.users.name' users.json; echo $?",
+      "output": "jq: parse error: Unmatched '}' at line 2, column 7\n5\njq: error: Could not open file nothing.json: No such file or directory\n2\njq: parse error: Unfinished JSON term at EOF at line 2, column 0\n5\njq: error (at users.json:1): Cannot index array with string \"name\"\n5\n",
+      "status": 0
+    },
+    {
+      "script": "jq -e '.nothing' users.json; echo $?; jq -e '.total' users.json; echo $?; jq -e 'empty' users.json; echo $?; jq -e '.users[0].tags | index(\"dev\") != null' users.json > /dev/null && echo dev",
+      "output": "null\n1\n3\n0\n4\ndev\n",
+      "status": 0
+    },
+    {
+      "script": "jq -r -f p.jq users.json; jq -R . text.txt; jq -Rs . text.txt; jq -Rc 'split(\" \")' text.txt; jq -rj '.users[].name' users.json; echo; jq -a .msg quote.json; jq -r .msg quote.json",
+      "output": "Ana\nLuis\nEva\n\"one\"\n\"two words\"\n\"one\\ntwo words\\n\"\n[\"one\"]\n[\"two\",\"words\"]\nAnaLuisEva\n\"say \\\"hi\\\"\\t\\u00f1\"\nsay \"hi\"\tñ\n",
+      "status": 0
+    },
+    {
+      "script": "jq '.users[0].age += 1 | .users[0].age, .total' users.json; jq -c 'del(.users[0].tags, .total) | .users[0]' users.json; jq -c '.users |= map(.name |= ascii_upcase | .name)' users.json; jq -c '.total = (.users | length + 1) | .total' users.json; jq -c '.users[1].tags[0] = \"new\" | .users[1]' users.json",
+      "output": "32\n3\n{\"id\":1,\"name\":\"Ana\",\"age\":31,\"address\":{\"city\":\"Madrid\"}}\n{\"users\":[\"ANA\",\"LUIS\",\"EVA\"],\"total\":3}\n4\n{\"id\":2,\"name\":\"Luis\",\"age\":25,\"tags\":[\"new\"],\"address\":{\"city\":\"Lima\"}}\n",
+      "status": 0
+    },
+    {
+      "script": "jq '.users[] | if .age >= 40 then \"senior\" elif .age >= 30 then \"mid\" else \"junior\" end' users.json; jq '.users[] | .address.city // \"unknown\"' users.json; jq '[.users[] | .address?.city?]' users.json; jq '[.users[].tags[]] | unique' users.json; jq 'any(.users[]; .age > 40), all(.users[]; .age > 40)' users.json",
+      "output": "\"mid\"\n\"junior\"\n\"senior\"\n\"Madrid\"\n\"Lima\"\n\"unknown\"\n[\n  \"Madrid\",\n  \"Lima\",\n  null\n]\n[\n  \"admin\",\n  \"dev\"\n]\ntrue\nfalse\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c '.users[] | with_entries(select(.key | test(\"^(id|name)$\")))' users.json; jq -c '[.users[] | {(.name): .age}] | add' users.json; jq -c '[.users[] | {key: .name, value: .id}] | from_entries' users.json; jq -c '[paths] | length' users.json; jq -c '[paths(type == \"number\")]' users.json",
+      "output": "{\"id\":1,\"name\":\"Ana\"}\n{\"id\":2,\"name\":\"Luis\"}\n{\"id\":3,\"name\":\"Eva\"}\n{\"Ana\":31,\"Luis\":25,\"Eva\":42}\n{\"Ana\":1,\"Luis\":2,\"Eva\":3}\n25\n[[\"users\",0,\"id\"],[\"users\",0,\"age\"],[\"users\",1,\"id\"],[\"users\",1,\"age\"],[\"users\",2,\"id\"],[\"users\",2,\"age\"],[\"total\"]]\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c '.users | group_by(.age > 30)[] | map(.name)' users.json; jq -c '.users | max_by(.age).name, (min_by(.age) | .name)' users.json; jq '.users | first.name, last.name' users.json; jq -c '[limit(2; .users[].id)], [first(.users[].id)], [range(0; 10; 3)]' users.json; jq -c '.users | INDEX(.id) | keys' users.json; jq -c '[.users[] | .name | ascii_downcase | explode | length]' users.json",
+      "output": "[\"Luis\"]\n[\"Ana\",\"Eva\"]\n\"Eva\"\n\"Luis\"\n\"Ana\"\n\"Eva\"\n[1,2]\n[1]\n[0,3,6,9]\n[\"1\",\"2\",\"3\"]\n[3,4,3]\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c 'def inc(f): f + 1; [.[] | inc(.)]' nums.json; jq -c 'def f($x; $y): $x * $y; f(2; 3), f(.[0]; .[1])' nums.json; jq -c '. as [$a, $b] | {a: $a, b: $b}' nums.json; jq -c '.users[0] as {name: $n, address: {city: $c}} | [$n, $c]' users.json; jq -nc '[1,2] | combinations(2)'; jq -c 'def fac: if . <= 1 then 1 else . * (. - 1 | fac) end; map(fac)' nums.json",
+      "output": "[4,2,3,2]\n6\n3\n{\"a\":3,\"b\":1}\n[\"Ana\",\"Madrid\"]\n[1,1]\n[1,2]\n[2,1]\n[2,2]\n[6,1,2,1]\n",
+      "status": 0
+    },
+    {
+      "script": "jq '.path | split(\"/\"), ltrimstr(\"a/\"), startswith(\"a\"), sub(\"/\"; \"-\"), length' quote.json; jq -c '.path | [match(\"[a-z]\"; \"g\").string], test(\"A\"; \"i\"), (capture(\"(?<x>.)/(?<y>.)\")), [scan(\".\")]' quote.json; jq -r '@base64 \"\\(.path)\", @uri \"?q=\\(.msg)\", @sh \"echo \\(.path)\", @html \"<b>\\(.msg)</b>\"' quote.json",
+      "output": "[\n  \"a\",\n  \"b\"\n]\n\"b\"\ntrue\n\"a-b\"\n3\n[\"a\",\"b\"]\ntrue\n{\"x\":\"a\",\"y\":\"b\"}\n[\"a\",\"/\",\"b\"]\nYS9i\n?q=say%20%22hi%22%09%C3%B1\necho 'a/b'\n<b>say &quot;hi&quot;\tñ</b>\n",
+      "status": 0
+    },
+    {
+      "script": "jq 'try error(\"bad\") catch \"caught: \" + .' nums.json; jq '.[] | try (if . == 1 then error(\"one\") else . end) catch \"x\"' nums.json; jq '.a' nums.json; jq '.[0] | keys' nums.json; jq '.[0] + \"a\"' nums.json; jq 'error' nums.json; jq -n '\"a\" | error'; jq '{} | .a.b |= 3' nums.json",
+      "output": "jq: error (at nums.json:1): string (\"caught: \") and array ([3,1,2,1]) cannot be added\n3\n\"x\"\n2\n\"x\"\njq: error (at nums.json:1): Cannot index array with string \"a\"\njq: error (at nums.json:1): number (3) has no keys\njq: error (at nums.json:1): number (3) and string (\"a\") cannot be added\njq: error (at nums.json:1) (not a string): [3,1,2,1]\njq: error (at <unknown>): a\n{\n  \"a\": {\n    \"b\": 3\n  }\n}\n",
+      "status": 0
+    },
+    {
+      "script": "jq -n '1, 2.50, 1e100, 0.1 + 0.2, 1/3, 10/2, 1e17+0, 1e-5+0, 3.0, -0, 100000000000000000000' ; jq -n '[.[]?], {}, [], [[]], {\"a\":{}}' ; jq -n '\"\\u00e1\\u0001\\u007f\\/\"'; jq -n '[1,[2,{\"a\":[3]}]]'",
+      "output": "1\n2.50\n1E+100\n0.30000000000000004\n0.3333333333333333\n5\n1e+17\n1e-05\n3.0\n-0\n100000000000000000000\n[]\n{}\n[]\n[\n  []\n]\n{\n  \"a\": {}\n}\n\"á\\u0001\\u007f/\"\n[\n  1,\n  [\n    2,\n    {\n      \"a\": [\n        3\n      ]\n    }\n  ]\n]\n",
+      "status": 0
+    },
+    {
+      "script": "jq; echo \"$?\" ; jq --foo . nums.json; echo $?; jq -n 'foo'; echo $?; jq -n '$x'; jq --arg x; echo $?",
+      "output": "0\njq: Unknown option --foo\nUse jq --help for help with command-line options,\nor see the jq manpage, or online docs  at https://jqlang.github.io/jq\n2\njq: error: foo/0 is not defined at <top-level>, line 1:\nfoo\njq: 1 compile error\n3\njq: error: $x is not defined at <top-level>, line 1:\n$x\njq: 1 compile error\njq: --arg takes two parameters (e.g. --arg varname value)\nUse jq --help for help with command-line options,\nor see the jq manpage, or online docs  at https://jqlang.github.io/jq\n2\n",
+      "status": 0
+    },
+    {
+      "script": "jq -n '[splits(\"a\";\"b\")]' 2>/dev/null; echo '\"2024-03-05T10:20:30Z\"' | jq 'fromdate, (fromdate | todate), (fromdate | strftime(\"%d/%m/%Y\")), (strptime(\"%Y-%m-%dT%H:%M:%SZ\") | mktime)'; jq -n '\"10:20\" | strptime(\"%H:%M\") | .[3:5]' -c; jq -nc '1700000000 | gmtime'",
+      "output": "1709634030\n\"2024-03-05T10:20:30Z\"\n\"05/03/2024\"\n1709634030\n[10,20]\n[2023,10,14,22,13,20,2,317]\n",
+      "status": 0
+    },
+    {
+      "script": "echo '{\"a\":1}{\"a\":2} 3 \"x\"' | jq -c .; echo '1 2' | jq '. + 1'; printf '' | jq .; echo $?; echo '{\"b\":1,\"a\":{\"d\":1,\"c\":2}}' | jq -cS .; echo '{\"a\":1,\"a\":2}' | jq -c .",
+      "output": "{\"a\":1}\n{\"a\":2}\n3\n\"x\"\n2\n3\n0\n{\"a\":{\"c\":2,\"d\":1},\"b\":1}\n{\"a\":2}\n",
+      "status": 0
+    },
+    {
+      "script": "jq -c 'tostream' nums.json; jq -c 'walk(if type == \"number\" then . + 1 else . end)' nums.json; jq -nc '[1 | while(. < 50; . * 2)], [1 | until(. > 50; . * 2)], [1|recurse(if . < 3 then . + 1 else empty end)]'; jq -nc 'input, [inputs]' lines.json; jq -n 'input' nums.json lines.json | head -4",
+      "output": "[[0],3]\n[[1],1]\n[[2],2]\n[[3],1]\n[[3]]\n[4,2,3,2]\n[1,2,4,8,16,32]\n[64]\n[1,2,3]\n{\"level\":\"info\",\"ms\":12}\n[{\"level\":\"error\",\"ms\":340},{\"level\":\"info\",\"ms\":7}]\n[\n  3,\n  1,\n  2,\n",
+      "status": 0
+    },
+    {
+      "script": "jq '.. | .city? // empty' users.json; jq '[.. | numbers] | add' users.json; jq -c '.users | map(.age) | sort | reverse, (length / 2 | floor), (add / length | . * 100 | round / 100)' users.json; jq '.users | map(has(\"name\")), (map(.tags | contains([\"dev\"])))' -c users.json; jq -r '.users | (map(keys) | add | unique) as $k | $k, map([.[$k[]] | tojson]) [] | @csv' users.json",
+      "output": "\"Madrid\"\n\"Lima\"\n107\n[42,31,25]\n1\n32.67\n[true,true,true]\n[true,false,true]\n\"address\",\"age\",\"id\",\"name\",\"tags\"\n\"{\"\"city\"\":\"\"Madrid\"\"}\",\"31\",\"1\",\"\"\"Ana\"\"\",\"[\"\"admin\"\",\"\"dev\"\"]\"\n\"{\"\"city\"\":\"\"Lima\"\"}\",\"25\",\"2\",\"\"\"Luis\"\"\",\"[]\"\n\"null\",\"42\",\"3\",\"\"\"Eva\"\"\",\"[\"\"dev\"\"]\"\n",
+      "status": 0
+    }
+  ]
+}
