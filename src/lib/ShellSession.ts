@@ -102,6 +102,10 @@ export class ShellSession implements ReplSession {
     return this.vfs.touch(this.resolvePath(path));
   }
 
+  setPermissions(path: string, permissions: string): boolean {
+    return this.vfs.chmod(this.resolvePath(path), permissions);
+  }
+
   removeItem(path: string, recursive = false): boolean {
     return this.vfs.remove(this.resolvePath(path), recursive);
   }
@@ -360,7 +364,7 @@ export class ShellSession implements ReplSession {
         if (live) {
           return {
             lines: live.lines,
-            success: !live.lines.some((l) => l.type === "error"),
+            success: !live.lines.some((l) => l.type === "error" && !l.info),
             stream: live.stream ?? undefined,
           };
         }
@@ -374,7 +378,7 @@ export class ShellSession implements ReplSession {
       let hadError = false;
       for (const line of result) {
         if (line.type === "error") {
-          hadError = true;
+          if (!line.info) hadError = true;
           if (mergeErr) stdoutParts.push(line.content);
           else errParts.push(line);
         } else {

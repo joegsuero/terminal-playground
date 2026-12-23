@@ -43,7 +43,7 @@ export const lessons: Lesson[] = [
       "Displays the file's content (currently empty)",
       "Creates a new directory named 'newfolder'",
       "Lists files and directories with detailed information (permissions, size, etc.)",
-      "Shows the file type (empty text in this case)",
+      "Shows what kind of file it is (empty, in this case)",
     ],
     expectedOutputs: [
       "No output on success (file created silently)",
@@ -51,7 +51,7 @@ export const lessons: Lesson[] = [
       "Empty output (since file is empty)",
       "No output on success (directory created silently)",
       "Detailed listing including permissions, owner, size and date for all files",
-      "myfile.txt: empty (or 'ASCII text' if not empty)",
+      "myfile.txt: empty (a file with text in it would say ASCII text)",
     ],
   },
   {
@@ -85,14 +85,14 @@ export const lessons: Lesson[] = [
     title: "Text Processing",
     description: "Search and process text content",
     commands: [
-      'echo "apple\nbanana\napple\ncherry" > fruits.txt',
+      'echo -e "apple\\nbanana\\napple\\ncherry" > fruits.txt',
       "cat fruits.txt",
       "grep apple fruits.txt",
       "sort fruits.txt",
       "head -n 2 fruits.txt",
     ],
     commandExplanations: [
-      "Creates a file with fruit names (each on a new line)",
+      "Creates a file with one fruit per line. -e makes echo turn each \\n into a line break",
       "Displays the entire content of fruits.txt",
       "Searches for lines containing 'apple' in fruits.txt",
       "Sorts the lines in fruits.txt alphabetically",
@@ -120,7 +120,7 @@ export const lessons: Lesson[] = [
     ],
     expectedOutputs: [
       "List of processes with PID, TTY, TIME, and CMD columns",
-      "Interactive process viewer (press q to quit)",
+      "Load, memory and one row per process. A real top keeps refreshing until you press q",
       "Filesystem size, used space, available space in human-readable units",
       "Memory totals in GB/MB showing used/free memory",
       "System kernel name, version, machine architecture, etc.",
@@ -165,14 +165,14 @@ export const lessons: Lesson[] = [
     commandExplanations: [
       "Sends 4 echo requests to your own machine and stops (-c sets how many)",
       "Shows the network path to google.com",
-      "Downloads a file from example.com",
+      "Downloads the home page of example.com and saves it as index.html",
       "Fetches JSON data from httpbin.org",
     ],
     expectedOutputs: [
       "Four replies from 127.0.0.1, one a second, then a summary. Without -c, ping keeps going until you press Ctrl+C",
       "List of network hops with response times to reach google.com",
-      "Download progress and saved file confirmation (index.html)",
-      "JSON response from httpbin.org with request details",
+      "The connection, then 'index.html' saved. ls shows the new file",
+      "A JSON document describing a slide show, printed straight to the screen",
     ],
   },
   {
@@ -180,13 +180,13 @@ export const lessons: Lesson[] = [
     title: "Text Analysis",
     description: "Advanced text processing and analysis",
     commands: [
-      'echo "one\ntwo\nthree\ntwo\none" > numbers.txt',
+      'echo -e "one\\ntwo\\nthree\\ntwo\\none" > numbers.txt',
       "cat numbers.txt",
       "sort numbers.txt",
       "tail -n 3 numbers.txt",
     ],
     commandExplanations: [
-      "Creates a file with number words (each on a new line)",
+      "Creates a file with one number word per line (-e turns \\n into a line break)",
       "Displays the entire content of numbers.txt",
       "Sorts the lines in numbers.txt alphabetically",
       "Displays only the last 3 lines of numbers.txt",
@@ -214,8 +214,8 @@ export const lessons: Lesson[] = [
       "Current date and time (e.g., 'Mon Jan 10 14:30:45 UTC 2023')",
       "System uptime, users, and load average (e.g., '14:30:45 up 2 days, 3 users')",
       "List of previously executed commands with line numbers",
-      "Path to ls binary (e.g., '/bin/ls')",
-      "Interactive grep manual page (press q to quit)",
+      "Path to the ls program: /usr/bin/ls",
+      "The grep manual page. In a real terminal it opens in a pager: q closes it",
     ],
   },
   {
@@ -233,15 +233,15 @@ export const lessons: Lesson[] = [
       "Lists files before cleanup",
       "Deletes fruits.txt (permanent deletion)",
       "Deletes numbers.txt (permanent deletion)",
-      "Creates a compressed archive of all .txt files",
+      "Packs every .txt file into one compressed archive (c create, z gzip, f file name)",
       "Lists all files (including hidden) with details to verify operations",
     ],
     expectedOutputs: [
       "List of current files including .txt files",
       "No output on success (file deleted silently)",
       "No output on success (file deleted silently)",
-      "No output on success (archive created silently)",
-      "Detailed listing showing backup.tar.gz and confirming txt files are gone",
+      "No output on success (add v, -czvf, to see each file go in)",
+      "backup.tar.gz is there, fruits.txt and numbers.txt are gone, and the files you packed are still in place",
     ],
   },
 ];

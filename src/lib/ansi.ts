@@ -46,7 +46,7 @@ export const lineToAnsi = (line: TerminalLine): string => {
       })
       .join("");
   }
-  if (line.type === "error") {
+  if (line.type === "error" && !line.info) {
     return ANSI.red + line.content + ANSI.reset;
   }
   return line.content;

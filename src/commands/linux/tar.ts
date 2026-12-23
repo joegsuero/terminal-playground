@@ -1,27 +1,124 @@
-import { Command } from "@/types/types";
+import { Command, TerminalLine } from "@/types/types";
+import { ArchiveEntry, archiveKind, contentSize, gunzip, gzip, packTar, unpackTar } from "@/lib/archive";
+import { formatDateForLs } from "@/lib/terminalUtils";
+import { CommandFs, err, info, joinPath, out, parseFlags } from "./util";
+
+/** Every file under `path`, directories first, as archive entries. */
+export const collectEntries = (fs: CommandFs, path: string): ArchiveEntry[] | null => {
+  const item = fs.getFile(path);
+  if (!item) return null;
+  const clean = path.replace(/\/+$/, "").replace(/^\/+/, "") || ".";
+  const meta = { permissions: item.permissions, owner: item.owner, group: item.group, modified: item.modified.toISOString() };
+  if (item.type === "file") return [{ path: clean, content: item.content ?? "", ...meta }];
+  return [
+    { path: `${clean}/`, ...meta },
+    ...fs.getDirectory(path).flatMap((child) => collectEntries(fs, joinPath(path, child.name)) ?? []),
+  ];
+};
+
+/** Write archive entries under `dir`, keeping their permissions. Returns the paths that failed. */
+export const extractEntries = (fs: CommandFs, entries: ArchiveEntry[], dir: string): string[] => {
+  const failed: string[] = [];
+  for (const e of entries) {
+    const target = joinPath(dir, e.path);
+    if (e.path.endsWith("/")) {
+      fs.createDirectory(target, true);
+      continue;
+    }
+    const parent = target.slice(0, target.lastIndexOf("/"));
+    if (parent) fs.createDirectory(parent, true);
+    if (fs.createFile(target, e.content ?? "")) fs.setPermissions(target, e.permissions);
+    else failed.push(e.path);
+  }
+  return failed;
+};
+
+const USAGE = "Try 'tar --help' or 'tar --usage' for more information.";
+const FAILED = "tar: Exiting with failure status due to previous errors";
 
 export const tar: Command = {
   name: "tar",
-  description: "Archive files",
-  execute: (args) => {
-    if (args.length === 0) {
-      return [
-        {
-          id: Date.now().toString(),
-          type: "error",
-          content: "tar: you must specify one of the options",
-          timestamp: new Date(),
-        },
-      ];
+  description: "Create, list and extract archives",
+  execute: (args, session, _history, stdin) => {
+    const fs = session as CommandFs;
+    // The old style without a dash is still what most tutorials use: tar czf x.tgz dir
+    const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJ]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
+    const o = parseFlags(argv, {
+      value: "fC",
+      long: ["create", "extract", "get", "list", "verbose", "gzip"],
+      longValue: ["file", "directory"],
+    });
+    const modes = [o.has("c", "create") && "c", o.has("x", "extract", "get") && "x", o.has("t", "list") && "t"].filter(Boolean);
+    if (modes.length === 0) return [err(`tar: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options\n${USAGE}`)];
+    if (modes.length > 1) return [err(`tar: You may not specify more than one '-Acdtrux', '--delete' or '--test-label' option\n${USAGE}`)];
+
+    const file = o.get("f", "file");
+    const dir = o.get("C", "directory") ?? ".";
+    const verbose = o.has("v", "verbose");
+    const lines: TerminalLine[] = [];
+
+    if (modes[0] === "c") {
+      if (o.operands.length === 0) return [err(`tar: Cowardly refusing to create an empty archive\n${USAGE}`)];
+      const entries: ArchiveEntry[] = [];
+      let failed = false;
+      for (const path of o.operands) {
+        const found = collectEntries(fs, dir === "." ? path : joinPath(dir, path));
+        if (!found) {
+          lines.push(err(`tar: ${path}: Cannot stat: No such file or directory`));
+          failed = true;
+          continue;
+        }
+        if (path.startsWith("/")) lines.push(info("tar: Removing leading `/' from member names"));
+        // With -C the archive holds paths relative to that directory.
+        const prefix = dir === "." ? "" : dir.replace(/^\/+|\/+$/g, "") + "/";
+        entries.push(...found.map((e) => ({ ...e, path: prefix && e.path.startsWith(prefix) ? e.path.slice(prefix.length) : e.path })));
+      }
+      // The archive itself is never part of the archive.
+      const own = file && entries.findIndex((e) => e.path === file);
+      if (typeof own === "number" && own >= 0) entries.splice(own, 1);
+      if (verbose) entries.forEach((e) => lines.push(out(e.path)));
+
+      const packed = packTar(entries);
+      const content = o.has("z", "gzip") ? gzip(packed) : packed;
+      if (!file || file === "-") lines.push(out(content));
+      else if (!fs.createFile(file, content)) {
+        return [...lines, err(`tar: ${file}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
+      }
+      if (failed) lines.push(err(FAILED));
+      return lines;
     }
 
-    return [
-      {
-        id: Date.now().toString(),
-        type: "output",
-        content: "tar: archive operation simulated successfully",
-        timestamp: new Date(),
-      },
-    ];
+    let content: string;
+    if (!file || file === "-") content = stdin ?? "";
+    else {
+      const item = fs.getFile(file);
+      if (!item) return [err(`tar: ${file}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
+      if (item.type === "directory") return [err(`tar: ${file}: Cannot read: Is a directory\ntar: Error is not recoverable: exiting now`)];
+      content = item.content ?? "";
+    }
+    // Real tar works out the compression by itself when reading, with or without -z.
+    const plain = archiveKind(content) === "gzip" ? gunzip(content) : content;
+    const entries = plain === null ? null : unpackTar(plain);
+    if (!entries) return [err(`tar: This does not look like a tar archive\n${FAILED}`)];
+
+    const wanted = o.operands.map((p) => p.replace(/\/+$/, ""));
+    const missing = wanted.filter((w) => !entries.some((e) => e.path.replace(/\/$/, "") === w || e.path.startsWith(`${w}/`)));
+    const chosen = wanted.length
+      ? entries.filter((e) => wanted.some((w) => e.path.replace(/\/$/, "") === w || e.path.startsWith(`${w}/`)))
+      : entries;
+
+    if (modes[0] === "t") {
+      for (const e of chosen) {
+        const size = e.content === undefined ? 0 : contentSize(e.content);
+        lines.push(out(verbose ? `${e.permissions} ${e.owner}/${e.group} ${String(size).padStart(9)} ${formatDateForLs(new Date(e.modified))} ${e.path}` : e.path));
+      }
+    } else {
+      if (!fs.isDirectory(dir)) return [err(`tar: ${dir}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now`)];
+      if (verbose) chosen.forEach((e) => lines.push(out(e.path)));
+      extractEntries(fs, chosen, dir).forEach((p) => lines.push(err(`tar: ${p}: Cannot open: Is a directory`)));
+    }
+    missing.forEach((m) => lines.push(err(`tar: ${m}: Not found in archive`)));
+    if (missing.length) lines.push(err(FAILED));
+    return lines;
   },
 };

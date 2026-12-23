@@ -7,6 +7,8 @@
  * caller's responsibility (see ShellSession.resolvePath).
  */
 
+import { contentSize } from "./archive";
+
 export interface FileSystemItem {
   name: string;
   type: "file" | "directory";
@@ -41,7 +43,7 @@ const fileItem = (name: string, content: string, owner = "user"): FileSystemItem
   permissions: "-rw-r--r--",
   owner,
   group: owner,
-  size: content.length,
+  size: contentSize(content),
   modified: new Date(),
 });
 
@@ -153,7 +155,7 @@ export class VirtualFileSystem {
     const idx = items.findIndex((i) => i.name === name);
     if (idx >= 0) {
       this.data[parent] = items.map((i, k) =>
-        k === idx ? { ...i, content, size: content.length, modified: new Date() } : i
+        k === idx ? { ...i, content, size: contentSize(content), modified: new Date() } : i
       );
     } else {
       this.data[parent] = [...items, fileItem(name, content)];
@@ -173,6 +175,15 @@ export class VirtualFileSystem {
     } else {
       this.data[parent] = [...items, fileItem(name, "")];
     }
+    return true;
+  }
+
+  /** Replace the permission string of an entry ("-rwxr-xr-x"). */
+  chmod(abs: string, permissions: string): boolean {
+    const parent = this.parentOf(abs);
+    const name = this.baseName(abs);
+    if (!this.getItem(abs) || abs === "/") return false;
+    this.data[parent] = this.data[parent].map((i) => (i.name === name ? { ...i, permissions } : i));
     return true;
   }
 
