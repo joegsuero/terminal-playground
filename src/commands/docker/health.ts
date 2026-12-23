@@ -38,6 +38,11 @@ export class HealthCheck {
     this.arm();
   }
 
+  /** Milliseconds between checks. */
+  get interval() {
+    return this.o.interval * 1000;
+  }
+
   private get container() {
     return this.engine.containers.find((c) => c.id === this.id);
   }
@@ -53,13 +58,23 @@ export class HealthCheck {
   private arm() {
     clearTimeout(this.timer);
     const wait = this.beginning && this.container?.health?.status === "starting" ? this.o.startInterval : this.o.interval;
-    this.timer = setTimeout(() => this.now(), Math.max(wait, 0.001) * 1000);
+    this.due = Date.now() + Math.max(wait, 0.001) * 1000;
+    this.timer = setTimeout(() => this.now(), this.due - Date.now());
   }
 
-  /** Ask now, without waiting for its turn. */
-  now(): void {
-    clearTimeout(this.timer);
+  /** Whether it is well already. When it is not, this does not count: its turn will come. */
+  peek(): void {
     if (this.probe) return;
+    this.early = true;
+    this.now();
+  }
+  private early = false;
+  /** When its turn is. */
+  private due = 0;
+
+  private now(): void {
+    if (this.probe) return;
+    clearTimeout(this.timer);
     const c = this.container;
     const main = this.engine.processes.get(this.id);
     if (!c || !main) return;
@@ -99,6 +114,12 @@ export class HealthCheck {
   private answer(entry: { start: string; end: string; code: number; output: string }) {
     const before = this.container?.health;
     if (!before) return;
+    const early = this.early;
+    this.early = false;
+    if (early && entry.code !== 0) {
+      this.timer = setTimeout(() => this.now(), Math.max(0, this.due - Date.now()));
+      return;
+    }
     const log = [...before.log, entry].slice(-KEPT);
     let { status, failing } = before;
     if (entry.code === 0) [status, failing] = ["healthy", 0];

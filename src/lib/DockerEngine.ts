@@ -134,6 +134,8 @@ export class DockerEngine implements Omit<DockerEngineData, "digests"> {
   readonly files = new Map<string, MountedFileSystem>();
   /** Steps of the builds since the page opened, by what they were made from. */
   readonly buildCache = new Map<string, CachedStep>();
+  /** Folders of RUN --mount=type=cache, by their id. */
+  readonly buildMounts = new Map<string, VirtualFileSystem>();
   /** Containers waiting to be started again (--restart). */
   readonly restarts = new Map<string, ReturnType<typeof setTimeout>>();
   /** Main process of each running container. */

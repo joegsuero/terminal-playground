@@ -55,6 +55,17 @@ describe("docker run: the process", () => {
   });
 });
 
+describe("the programs of an image", () => {
+  it("Alpine has BusyBox's ps and adduser", () => {
+    run("docker run -d --name one alpine sleep 100");
+    expect(run("docker exec one ps").out).toBe("PID   USER     TIME  COMMAND\n    1 root      0:00 sleep 100\n    7 root      0:00 ps");
+    expect(run("docker exec one sh -c 'addgroup -S web && adduser -S -D -H -u 1500 -G web app && id app'").out).toMatch(/^uid=1500\(app\).*web/);
+    const debian = run("docker run --rm debian sh -c 'adduser --disabled-password --gecos \"\" bob && ls -d /home/bob && adduser bob'");
+    expect(debian.out).toMatch(/^info: Adding user `bob' \.\.\.\n[^]*\n\/home\/bob$/);
+    expect(debian.err).toBe("fatal: The user `bob' already exists.");
+  });
+});
+
 describe("docker run: files", () => {
   it("--mount and -v do the same", () => {
     run("mkdir site && echo hi > site/a && docker volume create data");

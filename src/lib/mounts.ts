@@ -34,6 +34,11 @@ export class MountedFileSystem extends VirtualFileSystem {
     this.mounts = [...this.mounts.filter((o) => o.at !== m.at), m].sort((a, b) => b.at.length - a.at.length);
   }
 
+  /** Take a mount away, with the empty place that was made for it when there was nothing. */
+  unmount(at: string): void {
+    this.mounts = this.mounts.filter((m) => m.at !== at);
+  }
+
   private find(abs: string): Mount | undefined {
     return this.mounts.find((m) => abs === m.at || abs.startsWith(`${m.at}/`));
   }

@@ -30,6 +30,7 @@ import {
   noise,
   parseRef,
   parseSize,
+  publishedAt,
   pruneCommand,
   readOptions,
   refString,
@@ -39,7 +40,6 @@ import {
   stableId,
 } from "./util";
 
-const DAY = 86_400_000;
 const NEVER = "0001-01-01T00:00:00Z";
 const isNamed = (i: DockerImage) => i.repository !== "<none>";
 const daemon = (text: string) => fail(`Error response from daemon: ${text}`);
@@ -94,7 +94,7 @@ const download = (engine: DockerEngine, ref: string, platform?: string): { image
       repository,
       tag,
       size: spec.size,
-      created: new Date(Date.now() - (3 + Math.floor(noise(`${seed}/age`) * 30)) * DAY).toISOString(),
+      created: publishedAt(splitName(repository).path, tag),
     };
     if (local?.id !== image.id) engine.contents = { ...engine.contents, [image.id]: { base: spec.name, tag, changes: {}, ...(foreign && { platform: foreign }) } };
   }
@@ -347,7 +347,7 @@ export const load: DockerCommandFunction = (args, engine, { session, io }) => {
   return out.join("\n");
 };
 
-const entriesOf = (fs: Pick<VirtualFileSystem, "list">, dir = ""): ArchiveEntry[] =>
+export const entriesOf = (fs: Pick<VirtualFileSystem, "list">, dir = ""): ArchiveEntry[] =>
   fs.list(dir || "/").flatMap((i) => {
     const path = `${dir}/${i.name}`;
     const { permissions, owner, group } = i;

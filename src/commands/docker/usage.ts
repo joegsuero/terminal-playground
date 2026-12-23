@@ -3,6 +3,7 @@
  * also where a command's options are read from: `optionsOf` says which ones take
  * a value, and Tab offers them.
  */
+import { COMPOSE_USAGE } from "./composeUsage";
 import type { OptionSpec } from "./util";
 
 export interface Usage {
@@ -143,7 +144,7 @@ export const USAGE: Record<string, Usage> = {
   -t, --tag stringArray               Name and optionally a tag (format: "name:tag")
       --target string                 Set the target build stage to build
       --ulimit ulimit                 Ulimit options (default [])`,
-    missing: ["--add-host", "--build-context", "--builder", "--cache-to", "--ssh", "--shm-size", "--ulimit", "--allow", "--annotation", "--attest", "--cgroup-parent", "--metadata-file"],
+    missing: ["--add-host", "--build-context", "--builder", "--cache-from", "--cache-to", "--sbom", "--ssh", "--shm-size", "--ulimit", "--allow", "--annotation", "--attest", "--cgroup-parent", "--metadata-file"],
   }),
   commit: line("commit [OPTIONS] CONTAINER [REPOSITORY[:TAG]]", "Create a new image from a container's changes", {
     aliases: "docker container commit, docker commit",
@@ -405,6 +406,7 @@ ${FORMAT}
   "buildx use": line("buildx use [OPTIONS] NAME", "Set the current builder instance", { options: "      --default   Set builder as default for current context\n      --global    Builder persists context changes" }),
   "buildx version": line("buildx version", "Show buildx version information"),
 
+  ...COMPOSE_USAGE,
   "context inspect": line("context inspect [OPTIONS] [CONTEXT] [CONTEXT...]", "Display detailed information on one or more contexts", { options: INSPECT_FORMAT }),
   "context ls": line("context ls [OPTIONS]", "List contexts", { aliases: "docker context ls, docker context list", options: `${FORMAT}\n  -q, --quiet           Only show context names` }),
   "context show": line("context show", "Print the name of the current context"),

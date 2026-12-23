@@ -281,7 +281,8 @@ export const openSession = (engine: DockerEngine, c: DockerContainer, argv: stri
   });
   session.memoryLimit = () => (engine.containers.find((o) => o.id === c.id)?.host?.Memory as number | undefined) || undefined;
   session.process.memory = spec.os === "alpine" ? 700 : 1_900;
-  if (o.tty) session.size = o.size ?? { columns: 80, rows: 24 };
+  if (!o.tty) session.process.tty = "?";
+  else session.size = o.size ?? { columns: 80, rows: 24 };
   return session;
 };
 
@@ -292,7 +293,7 @@ export const cannotStart = (session: ContainerSession, [name]: string[]): { reas
   if (session.isProgram(name) || session.findBinary(name) || session.findCommand(name)) return null;
   if (file?.type === "file") return session.can(name, "x") ? null : { reason: `exec: "${name}": permission denied`, code: 126 };
   const base = name.match(/^\/(?:usr\/)?(?:local\/)?s?bin\/([^/]+)$/)?.[1];
-  if (base && session.isProgram(base)) return null;
+  if (base && base !== "sh" && base !== "bash" && session.isProgram(base)) return null;
   return { reason: name.includes("/") ? `exec: "${name}": stat ${name}: no such file or directory` : `exec: "${name}": executable file not found in $PATH`, code: 127 };
 };
 

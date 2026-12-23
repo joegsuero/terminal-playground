@@ -197,6 +197,9 @@ export const newId = () => Array.from({ length: 64 }, () => HEX[Math.floor(Math.
 export const stableId = (seed: string) =>
   Array.from({ length: 64 }, (_, i) => HEX[Math.floor(noise(`${seed}#${i}`) * 16)]).join("");
 
+/** When an image of the registry was made: some days ago, always the same for the same name. */
+export const publishedAt = (repository: string, tag: string): string => new Date(Date.now() - (3 + Math.floor(noise(`${repository}:${tag}/age`) * 30)) * 86_400_000).toISOString();
+
 /** bytes -> "187MB", the way Docker prints sizes. */
 export const formatSize = (bytes: number): string => {
   const unit = ["B", "kB", "MB", "GB", "TB"];

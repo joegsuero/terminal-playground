@@ -7,7 +7,7 @@ import type { DockerContainer, DockerImage } from "@/types/types";
 import { ImageConfig, ImageSpec, imageSpec, PATH } from "./catalog";
 import { emit } from "./events";
 import { buildRootfs } from "./rootfs";
-import { parseSize, stableId } from "./util";
+import { parseSize, publishedAt, stableId } from "./util";
 
 /** Docker writes these itself in every container. */
 const MANAGED = new Set(["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"]);
@@ -67,7 +67,7 @@ export const historyOf = (engine: DockerEngine, image: ImageDetails, id: string 
   const { config } = spec;
   const found = engine.images.find((i) => i.id === id);
   const total = parseSize(found?.size ?? spec.size);
-  const created = found?.created;
+  const created = found?.created ?? publishedAt(spec.name, image.tag);
   const layer = (command: string, size = 0): BuildLayer => ({ command, size, created, comment: "buildkit.dockerfile.v0" });
   if (spec.name === "scratch") return [];
   if (spec.name === "hello-world") return [layer("COPY hello / # buildkit", total), layer(`CMD ${list(config.cmd)}`)];

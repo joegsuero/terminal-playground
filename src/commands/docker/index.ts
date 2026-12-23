@@ -27,11 +27,12 @@ import {
   update,
   wait,
 } from "./containers";
-import { build, history } from "./build";
+import { build } from "./build";
 import { builderPrune, buildxCommands } from "./builder";
 import { compose } from "./compose";
 import { context } from "./context";
 import { events } from "./events";
+import { history } from "./history";
 import { exportContainer, imagePrune, images, importImage, load, pull, push, rmi, save, search, tag } from "./images";
 import { network, volume } from "./objects";
 import { login, logout, manifestInspect } from "./registry";

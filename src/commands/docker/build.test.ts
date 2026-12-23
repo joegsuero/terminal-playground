@@ -91,7 +91,7 @@ describe("docker build follows the Dockerfile", () => {
   it("history lists the steps", () => {
     run("docker build -t t .");
     const { out } = run("docker history t");
-    expect(out).toMatch(/CMD \["npm", "start"\]/);
+    expect(out).toContain('CMD ["npm" "start"]');
     expect(out).toContain("RUN /bin/sh -c npm install");
   });
 });
