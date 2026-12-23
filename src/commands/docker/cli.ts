@@ -40,6 +40,7 @@ export const docker: Command = {
     let reply: DockerOutput;
     try {
       const answer = handler(rest, session.engine, { session, io });
+      if (typeof answer === "object" && "next" in answer) return yield* answer;
       reply = typeof answer === "string" ? { out: answer } : answer;
     } catch (e) {
       if (!(e instanceof DockerError)) throw e;
@@ -50,6 +51,6 @@ export const docker: Command = {
     if (reply.out) io.write([out(reply.out)]);
     if (reply.err) io.write([err(reply.err)]);
     if (reply.note) io.write([note(reply.note)]);
-    if (reply.attach) session.attach(reply.attach);
+    return reply.code;
   },
 };

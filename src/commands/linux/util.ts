@@ -2,6 +2,7 @@
 import type { TerminalLine, TerminalSegment } from "@/types/types";
 import type { FileSystemItem } from "@/lib/vfs";
 import { rawText } from "@/lib/process";
+import type { ParsedUrl, WebResult } from "@/lib/web";
 import { generateId } from "@/lib/terminalUtils";
 
 const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
@@ -118,6 +119,10 @@ export interface CommandFs {
   readForRedirect(path: string): { content: string } | { error: string };
   /** Get a file ready to be written: null, or why it cannot be. */
   openForWrite(path: string, append: boolean): string | null;
+  /** Address of a host that only this computer knows, or null. */
+  lookup(host: string): string | null;
+  /** Ask a web server for something. */
+  request(url: ParsedUrl, method?: string, data?: string): WebResult;
   /** Width of the pane, when there is one. */
   columns?: number;
   /** Exit status, when it is not simply 1 after an error and 0 otherwise. */

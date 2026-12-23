@@ -1,5 +1,6 @@
 /** `docker volume …` and `docker network …`. */
 import type { DockerEngine, DockerNetwork, DockerVolume } from "@/lib/DockerEngine";
+import { createVolumeFiles, removeVolumeFiles, volumePath } from "./files";
 import {
   DockerCommandFunction,
   confirm,
@@ -26,7 +27,7 @@ export const volumeJson = (v: DockerVolume) => ({
   CreatedAt: v.createdAt,
   Driver: v.driver,
   Labels: null,
-  Mountpoint: `/var/lib/docker/volumes/${v.name}/_data`,
+  Mountpoint: volumePath(v.name),
   Name: v.name,
   Options: null,
   Scope: "local",
@@ -38,6 +39,7 @@ const volumeCmds: Record<string, DockerCommandFunction> = {
     const name = o.positional[0] ?? o.get("--name") ?? newId();
     if (!engine.volumes.some((v) => v.name === name)) {
       engine.volumes = [...engine.volumes, { name, driver: o.get("-d", "--driver") ?? "local", createdAt: now() }];
+      createVolumeFiles(engine, name);
     }
     return name;
   },
@@ -72,15 +74,18 @@ const volumeCmds: Record<string, DockerCommandFunction> = {
         continue;
       }
       engine.volumes = engine.volumes.filter((v) => v.name !== name);
+      removeVolumeFiles(engine, name);
       out.push(name);
     }
     return { out: out.join("\n") || undefined, err: err.join("\n") || undefined };
   },
   prune: (args, engine) => {
     const o = parseOptions("volume prune", args, { bool: ["-f", "--force", "-a", "--all"] });
-    const { prefix, note } = confirm(o.has("-f", "--force"), "WARNING! This will remove all local volumes not used by at least one container.");
-    const gone = engine.volumes.filter((v) => !volumeUsers(engine, v.name).length);
+    const { prefix, note } = confirm(o.has("-f", "--force"), `WARNING! This will remove ${o.has("-a", "--all") ? "all" : "anonymous"} local volumes not used by at least one container.`);
+    // Without -a only the ones Docker named itself go.
+    const gone = engine.volumes.filter((v) => !volumeUsers(engine, v.name).length && (o.has("-a", "--all") || /^[0-9a-f]{64}$/.test(v.name)));
     engine.volumes = engine.volumes.filter((v) => !gone.includes(v));
+    gone.forEach((v) => removeVolumeFiles(engine, v.name));
     const body = gone.length ? `Deleted Volumes:\n${gone.map((v) => v.name).join("\n")}\n\n` : "";
     return { out: `${prefix}${body}Total reclaimed space: 0B`, note };
   },

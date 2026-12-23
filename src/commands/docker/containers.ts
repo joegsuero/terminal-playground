@@ -1,13 +1,18 @@
 /**
- * Container commands: run, create, ps, start, stop, restart, kill, rm, logs,
- * exec, inspect, stats, commit, port and container prune.
+ * Container commands: run, create, attach, ps, start, stop, restart, kill, rm,
+ * logs, exec, inspect, stats, commit, port and container prune.
  */
 import type { DockerEngine } from "@/lib/DockerEngine";
-import type { DockerContainer, DockerImage } from "@/types/types";
-import { HELLO } from "./catalog";
-import { runInContainer, splitWords } from "./containerShell";
+import type { DockerContainer, DockerImage, LogEntry } from "@/types/types";
+import { Interpreter } from "@/lib/interpreter";
+import { Input, nowhere, rawText } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
+import { err, info, note, out } from "@/commands/linux/util";
+import { createVolumeFiles, detailsOf, filesOf, layerOf, parseMount, volumePath } from "./files";
 import { ensureImage } from "./images";
+import { argvOf, cannotStart, ContainerProcess, createProcess, forget, openSession, opensShell } from "./runtime";
 import {
+  Client,
   DockerCommandFunction,
   DockerOutput,
   ago,
@@ -15,8 +20,8 @@ import {
   containerIp,
   fail,
   findContainer,
+  freeIp,
   humanSince,
-  infoForImage,
   newId,
   noise,
   parseOptions,
@@ -31,12 +36,11 @@ import {
   table,
 } from "./util";
 
-const SHELLS = ["bash", "sh", "/bin/bash", "/bin/sh", "ash", "/bin/ash", "zsh"];
 const now = () => new Date().toISOString();
 
-const quoteWord = (w: string) => (/[\s"'$]/.test(w) ? `'${w}'` : w);
+const quoteWord = (w: string) => (/[\s"'$;&|<>()*?]/.test(w) || w === "" ? `'${w}'` : w);
 
-// ---- State changes ------------------------------------------------------------
+// ---- Starting and stopping ------------------------------------------------------
 
 /** "8080:80", "127.0.0.1:8080:80/tcp", "80" -> "HOST:CONTAINER". */
 const normalizePort = (spec: string, engine: DockerEngine): string => {
@@ -47,180 +51,189 @@ const normalizePort = (spec: string, engine: DockerEngine): string => {
   return `${host}:${container}`;
 };
 
-/** Start a container; returns the daemon's error when a host port is taken. */
-const startContainer = (engine: DockerEngine, c: DockerContainer): string | null => {
+interface Failure {
+  problem: string;
+  code: number;
+  note?: string;
+}
+
+/**
+ * Create the main process of a container and mark it as running. The caller
+ * takes the first step, so that whoever is watching sees it from the start.
+ */
+const startContainer = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; columns?: number } = {}): ContainerProcess | Failure => {
   for (const p of c.ports) {
     const host = p.split(":")[0];
     const taken = engine.containers.find((o) => o.id !== c.id && o.status === "running" && o.ports.some((q) => q.split(":")[0] === host));
     if (taken) {
-      return `Error response from daemon: driver failed programming external connectivity on endpoint ${c.name} (${shortId(c.id)}): Bind for 0.0.0.0:${host} failed: port is already allocated`;
+      return {
+        problem: `Error response from daemon: driver failed programming external connectivity on endpoint ${c.name} (${shortId(c.id)}): Bind for 0.0.0.0:${host} failed: port is already allocated`,
+        code: 125,
+      };
     }
   }
-  update(engine, c.id, { status: "running", startedAt: now(), exitCode: undefined });
-  return null;
-};
-
-const update = (engine: DockerEngine, id: string, patch: Partial<DockerContainer>) => {
-  engine.setContainers(engine.containers.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-};
-
-/** Stop (or let exit) a container; `--rm` containers disappear. */
-export const stopContainer = (engine: DockerEngine, id: string, exitCode = 0) => {
-  const c = engine.containers.find((o) => o.id === id);
-  if (!c) return;
-  if (c.autoRemove) {
-    engine.setContainers(engine.containers.filter((o) => o.id !== id));
-  } else {
-    update(engine, id, { status: "stopped", exitCode, finishedAt: now() });
+  engine.update(c.id, { ip: freeIp(engine, c.network ?? "bridge") });
+  const process = createProcess(engine, engine.containers.find((o) => o.id === c.id)!, options);
+  if ("reason" in process) {
+    return {
+      problem: `Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: ${process.reason}: unknown`,
+      code: process.code,
+      note: noShellNote(process.reason),
+    };
   }
+  engine.update(c.id, { status: "running", startedAt: now(), exitCode: undefined });
+  return process;
 };
 
-/** What `docker run`/`docker start` leaves the container doing. */
-const behaviour = (engine: DockerEngine, c: DockerContainer, command: string[]) => {
-  const info = infoForImage(engine, c.image, c.imageId);
-  const cmd = command.length ? command : info.cmd.split(" ");
-  const isShell = SHELLS.includes(cmd[0]);
-  if (command.length && !isShell) return "oneshot" as const;
-  if (isShell || info.kind === "shell") return "shell" as const;
-  return info.kind === "task" ? ("task" as const) : ("service" as const);
-};
+const noShellNote = (reason: string) => (/exec: "(\/bin\/)?bash"/.test(reason) ? "(alpine and busybox images have no bash: use sh instead)" : undefined);
 
-/** The command the learner gave `docker run`, or [] when it uses the image default. */
-const userCommand = (engine: DockerEngine, c: DockerContainer) => {
-  const fallback = infoForImage(engine, c.image, c.imageId).cmd;
-  return c.command && c.command !== fallback ? splitWords(c.command) : [];
+/** Stop a container. Returns whether its program ended by itself when asked to. */
+export const stopContainer = (engine: DockerEngine, id: string, signal = "TERM"): boolean => {
+  const process = engine.processes.get(id);
+  if (process) return process.stop(signal);
+  engine.update(id, { status: "stopped", exitCode: 137, finishedAt: now() });
+  return true;
 };
-
-const missingShell = (engine: DockerEngine, c: DockerContainer, cmd: string) =>
-  infoForImage(engine, c.image, c.imageId).os === "alpine" && /bash$/.test(cmd);
 
 // ---- run / create -----------------------------------------------------------
 
 const RUN_SPEC = {
-  bool: ["-d", "--detach", "-i", "--interactive", "-t", "--tty", "--rm", "-P", "--publish-all", "--privileged", "--init"],
+  bool: ["-d", "--detach", "-i", "--interactive", "-t", "--tty", "--rm", "-P", "--publish-all", "--privileged", "--init", "--read-only"],
   value: [
     "--name", "-p", "--publish", "-e", "--env", "-v", "--volume", "--network", "--net", "--link",
     "-w", "--workdir", "--restart", "-h", "--hostname", "--entrypoint", "-m", "--memory", "--cpus",
-    "-u", "--user", "--env-file", "--platform", "-l", "--label", "--mount",
+    "-u", "--user", "--env-file", "--platform", "-l", "--label", "--mount", "--pull", "--network-alias",
   ],
   stopAtPositional: true,
 };
 
-const createFrom = (cmd: "run" | "create", args: string[], engine: DockerEngine) => {
+/** -v and --mount, as "SOURCE:TARGET[:ro]". Volumes that do not exist are created. */
+const readMounts = (volumes: string[], mounts: string[], engine: DockerEngine, session: ShellSession): string[] => {
+  const all = volumes.map((v) => {
+    const parts = v.split(":");
+    // -v /data alone: a volume with no name.
+    const [source, target, mode] = parts.length === 1 ? [newId(), parts[0]] : parts;
+    if (!target?.startsWith("/")) fail(`docker: Error response from daemon: invalid volume specification: '${v}': invalid mount config for type "volume": invalid mount path: '${target ?? ""}' mount path must be absolute.\nSee 'docker run --help'.`);
+    if (mode !== undefined && !/^(ro|rw|z|Z)(,(ro|rw|z|Z))*$/.test(mode)) fail(`docker: Error response from daemon: invalid mode: ${mode}.\nSee 'docker run --help'.`);
+    return { source, target, readOnly: (mode ?? "").includes("ro") };
+  });
+  for (const m of mounts) {
+    const o = Object.fromEntries(m.split(",").map((kv) => kv.split("=")));
+    const source = o.source ?? o.src ?? newId();
+    const target = o.target ?? o.destination ?? o.dst;
+    if (!target) fail(`docker: invalid argument "${m}" for "--mount" flag: target is required.\nSee 'docker run --help'.`);
+    if (o.type === "bind" && !session.vfs.exists(source)) fail(`docker: Error response from daemon: invalid mount config for type "bind": bind source path does not exist: ${source}.\nSee 'docker run --help'.`);
+    all.push({ source, target, readOnly: "readonly" in o || "ro" in o });
+  }
+  return all.map(({ source, target, readOnly }) => {
+    let from = source;
+    if (/^[/.~]/.test(source)) from = session.resolvePath(source);
+    else {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(source)) fail(`docker: Error response from daemon: create ${source}: "${source}" includes invalid characters for a local volume name, only "[a-zA-Z0-9][a-zA-Z0-9_.-]" are allowed. If you intended to pass a host directory, use absolute path.\nSee 'docker run --help'.`);
+      if (!engine.volumes.some((x) => x.name === source)) engine.volumes = [...engine.volumes, { name: source, driver: "local", createdAt: now() }];
+      createVolumeFiles(engine, source);
+    }
+    return `${from}:${target.length > 1 ? target.replace(/\/+$/, "") : target}${readOnly ? ":ro" : ""}`;
+  });
+};
+
+/** -e NAME=value, -e NAME (the shell's own value) and --env-file. */
+const readEnv = (list: string[], files: string[], session: ShellSession): string[] => {
+  const given = (e: string) => (e.includes("=") ? [e] : session.envVars[e] !== undefined ? [`${e}=${session.envVars[e]}`] : []);
+  const fromFiles = files.flatMap((f) => {
+    const text = session.readForRedirect(f);
+    if ("error" in text) return fail(`docker: open ${f}: ${text.error.toLowerCase()}.\nSee 'docker run --help'.`);
+    return text.content.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).flatMap(given);
+  });
+  return [...fromFiles, ...list.flatMap(given)];
+};
+
+const createFrom = (cmd: "run" | "create", args: string[], engine: DockerEngine, { session, io }: Client) => {
   const o = parseOptions(cmd, args, RUN_SPEC);
   requireArgs(cmd, o.positional, 1, `docker ${cmd} [OPTIONS] IMAGE [COMMAND] [ARG...]`);
   const [ref, ...command] = o.positional;
+  const daemon = (text: string) => fail(`docker: Error response from daemon: ${text}`);
+
+  const pulled = ensureImage(engine, ref);
+  if (pulled.out.length > 0) io.write([info(pulled.out.join("\n"))]);
+  const image: DockerImage = pulled.image ?? fail(pulled.err ?? "");
+  const { config } = detailsOf(engine, image.id, ref);
 
   const name = o.get("--name");
   if (name) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) fail(`docker: Error response from daemon: Invalid container name (${name}), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed.`);
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) daemon(`Invalid container name (${name}), only [a-zA-Z0-9][a-zA-Z0-9_.-] are allowed.`);
     const clash = engine.containers.find((c) => c.name === name);
-    if (clash) {
-      fail(`docker: Error response from daemon: Conflict. The container name "/${name}" is already in use by container "${clash.id}". You have to remove (or rename) that container to be able to reuse that name.\nSee 'docker ${cmd} --help'.`);
-    }
+    if (clash) daemon(`Conflict. The container name "/${name}" is already in use by container "${clash.id}". You have to remove (or rename) that container to be able to reuse that name.\nSee 'docker ${cmd} --help'.`);
   }
   const network = o.get("--network", "--net") ?? "bridge";
-  if (!engine.networks.some((n) => n.name === network)) fail(`docker: Error response from daemon: network ${network} not found.`);
+  if (!engine.networks.some((n) => n.name === network)) daemon(`network ${network} not found.`);
   const links = o.all("--link");
   for (const l of links) {
-    const target = findContainer(engine, l.split(":")[0]);
-    if (!target) fail(`docker: Error response from daemon: could not get container for ${l.split(":")[0]}: No such container: ${l.split(":")[0]}.`);
-    if (target!.status !== "running") fail(`docker: Error response from daemon: Cannot link to a non running container: /${target!.name} AS /${name ?? "container"}/${l.split(":")[1] ?? target!.name}.`);
+    const [ref, alias] = l.split(":");
+    const target = findContainer(engine, ref) ?? daemon(`could not get container for ${ref}: No such container: ${ref}.`);
+    if (target.status !== "running") daemon(`Cannot link to a non running container: /${target.name} AS /${name ?? "container"}/${alias ?? target.name}.`);
   }
-  const mounts = o.all("-v", "--volume").map((v) => {
-    const [src, dst] = v.split(":");
-    if (!dst || !dst.startsWith("/")) fail(`docker: Error response from daemon: invalid volume specification: '${v}'.`);
-    const named = !src.startsWith("/") && !src.startsWith(".") && !src.startsWith("~");
-    if (named && !engine.volumes.some((x) => x.name === src)) {
-      engine.volumes = [...engine.volumes, { name: src, driver: "local", createdAt: now() }];
-    }
-    return `${src}:${dst}`;
-  });
 
-  const pulled = ensureImage(engine, ref);
-  if (!pulled.image) return { out: pulled.out.join("\n"), err: pulled.err };
-  const image: DockerImage = pulled.image;
-  const info = infoForImage(engine, ref, image.id);
-  const ports = [
-    ...o.all("-p", "--publish").map((p) => normalizePort(p, engine)),
-    ...(o.has("-P", "--publish-all") && info.port ? [normalizePort(String(info.port), engine)] : []),
-  ];
-
+  const entry = o.get("--entrypoint");
+  // A command, or another entrypoint, replaces the image's own command.
+  const argv = [...(entry === undefined ? config.entrypoint : entry === "" ? [] : [entry]), ...(command.length > 0 ? command : entry === undefined ? config.cmd : [])];
+  if (argv.length === 0) daemon("No command specified.");
   const c: DockerContainer = {
     id: newId(),
     name: name ?? randomName(engine),
     image: ref,
     imageId: image.id,
     status: "created",
-    ports,
+    ports: [
+      ...o.all("-p", "--publish").map((p) => normalizePort(p, engine)),
+      ...(o.has("-P", "--publish-all") ? config.ports.map((p) => normalizePort(String(p), engine)) : []),
+    ],
     created: now(),
-    command: command.length ? command.map(quoteWord).join(" ") : info.cmd,
-    env: o.all("-e", "--env"),
-    mounts,
+    command: argv.map(quoteWord).join(" "),
+    argv,
+    env: readEnv(o.all("-e", "--env"), o.all("--env-file"), session),
+    mounts: readMounts([...config.volumes, ...o.all("-v", "--volume")], o.all("--mount"), engine, session),
     network,
     links,
+    workdir: o.get("-w", "--workdir"),
+    user: o.get("-u", "--user"),
+    hostname: o.get("-h", "--hostname"),
+    tty: o.has("-t", "--tty") || undefined,
+    stdin: o.has("-i", "--interactive") || undefined,
     autoRemove: o.has("--rm") || undefined,
   };
   engine.setContainers([...engine.containers, c]);
-  return { c, command, o, pulled: pulled.out };
+  return { c, detached: o.has("-d", "--detach") };
 };
 
-export const create: DockerCommandFunction = (args, engine) => {
-  const made = createFrom("create", args, engine);
-  if (!("c" in made)) return made;
-  return [...made.pulled, made.c.id].join("\n");
-};
+export const create: DockerCommandFunction = (args, engine, client) => createFrom("create", args, engine, client).c.id;
 
-export const run: DockerCommandFunction = (args, engine): DockerOutput => {
-  const made = createFrom("run", args, engine);
-  if (!("c" in made)) return made;
-  const { c, command, o, pulled } = made;
-  const head = pulled.length ? pulled.join("\n") + "\n" : "";
-  const detached = o.has("-d", "--detach");
-  const interactive = o.has("-i", "--interactive");
-  const kind = behaviour(engine, c, command);
-
-  if (kind === "shell" && interactive && !detached && missingShell(engine, c, command[0] ?? "")) {
-    engine.setContainers(engine.containers.filter((x) => x.id !== c.id || !c.autoRemove));
-    return {
-      out: head.trimEnd() || undefined,
-      err: `docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "${command[0]}": executable file not found in $PATH: unknown.`,
-      note: "(alpine and busybox images have no bash: use sh instead)",
-    };
+export const run: DockerCommandFunction = function* (args, engine, client) {
+  const { io, session } = client;
+  const { c, detached } = createFrom("run", args, engine, client);
+  if (c.tty && !detached && io.in) fail("the input device is not a TTY");
+  const process = startContainer(engine, c, { stdin: c.stdin ? io.in : null, columns: session.columns });
+  if ("problem" in process) {
+    if (detached) io.write([out(c.id)]);
+    if (c.autoRemove) forget(engine, c.id);
+    io.write([err(`docker: ${process.problem}.`), ...(process.note ? [note(process.note)] : [])]);
+    return process.code;
   }
-
-  const portError = startContainer(engine, c);
-  if (portError) {
-    return { out: (head + c.id).trim(), err: `docker: ${portError}.` };
-  }
-
   if (detached) {
-    if (kind !== "service") stopContainer(engine, c.id);
-    return { out: head + c.id };
+    process.step();
+    io.write([out(c.id)]);
+    return 0;
   }
+  return yield* process.watch(io, { keyboard: !!c.stdin && !io.in, signal: true });
+};
 
-  switch (kind) {
-    case "shell":
-      if (interactive) return { out: head.trimEnd() || undefined, attach: { containerId: c.id, stopOnExit: true } };
-      // No terminal attached: the shell reads nothing and exits at once.
-      stopContainer(engine, c.id);
-      return { out: head.trimEnd() || undefined };
-    case "task":
-      stopContainer(engine, c.id);
-      return { out: head + HELLO };
-    case "oneshot": {
-      const reply = runInContainer(engine, c, command.map(quoteWord).join(" "), "/");
-      stopContainer(engine, c.id, reply.err ? 127 : 0);
-      return { out: (head + (reply.out ?? "")).trimEnd() || undefined, err: reply.err, note: reply.note };
-    }
-    default: {
-      const info = infoForImage(engine, c.image, c.imageId);
-      return {
-        out: head + info.logs(c).join("\n"),
-        note: "(simulated: a real foreground container keeps this terminal busy until Ctrl+C. Here it keeps running in the background — use -d to do that on purpose)",
-      };
-    }
-  }
+/** Put this terminal in front of a container that is running. */
+export const attach: DockerCommandFunction = function* (args, engine, { io }) {
+  const o = parseOptions("attach", args, { bool: ["--no-stdin"], value: ["--detach-keys"] });
+  requireArgs("attach", o.positional, 1, "docker attach [OPTIONS] CONTAINER", true);
+  const c = requireContainer(engine, o.positional[0]);
+  const process = engine.processes.get(c.id) ?? fail("You cannot attach to a stopped container, start it first");
+  return yield* process.watch(io, { keyboard: !!c.stdin && !o.has("--no-stdin"), signal: true });
 };
 
 // ---- ps -----------------------------------------------------------------------
@@ -301,35 +314,59 @@ const eachContainer = (
   return { out: out.join("\n") || undefined, err: err.join("\n") || undefined };
 };
 
-export const start: DockerCommandFunction = (args, engine) =>
-  eachContainer("start", "docker start [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { bool: ["-a", "--attach", "-i", "--interactive"] }, (c) => {
-    if (c.status === "running") return null;
-    const problem = startContainer(engine, c);
-    if (problem) return problem;
-    // A container whose command finishes exits again right away.
-    if (behaviour(engine, c, userCommand(engine, c)) !== "service") {
-      stopContainer(engine, c.id);
+export const start: DockerCommandFunction = function* (args, engine, client) {
+  const { io, session } = client;
+  const o = parseOptions("start", args, { bool: ["-a", "--attach", "-i", "--interactive"] });
+  requireArgs("start", o.positional, 1, "docker start [OPTIONS] CONTAINER [CONTAINER...]");
+  const watching = o.has("-a", "--attach", "-i", "--interactive");
+  const failed: string[] = [];
+  let status = 0;
+  for (const ref of o.positional) {
+    const c = findContainer(engine, ref);
+    const running = c && engine.processes.get(c.id);
+    const process = running ?? (c ? startContainer(engine, c, { columns: session.columns }) : { problem: `Error response from daemon: No such container: ${ref}`, code: 1 });
+    if ("problem" in process) {
+      io.write([err(process.problem)]);
+      failed.push(ref);
+    } else if (watching) status = yield* process.watch(io, { keyboard: o.has("-i", "--interactive"), signal: true });
+    else {
+      if (!running) process.step();
+      io.write([out(ref)]);
     }
-    return null;
-  });
+  }
+  if (failed.length === 0) return status;
+  io.write([err(`Error: failed to start containers: ${failed.join(", ")}`)]);
+  return 1;
+};
 
-export const stop: DockerCommandFunction = (args, engine) =>
-  eachContainer("stop", "docker stop [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { value: ["-t", "--time", "-s", "--signal"] }, (c) => {
-    if (c.status === "running") stopContainer(engine, c.id, 0);
+const DEAF = "(this program does not listen to the stop signal, so a real Docker waits 10 seconds here and then kills it: exit code 137)";
+
+export const stop: DockerCommandFunction = (args, engine) => {
+  let deaf = false;
+  const reply = eachContainer("stop", "docker stop [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { value: ["-t", "--time", "-s", "--signal"] }, (c) => {
+    if (c.status === "running" && !stopContainer(engine, c.id)) deaf = true;
     return null;
   });
+  return { ...reply, note: deaf ? DEAF : undefined };
+};
 
 export const kill: DockerCommandFunction = (args, engine) =>
-  eachContainer("kill", "docker kill [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { value: ["-s", "--signal"] }, (c) => {
+  eachContainer("kill", "docker kill [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { value: ["-s", "--signal"] }, (c, o) => {
     if (c.status !== "running") return `Error response from daemon: cannot kill container: ${c.name}: container ${c.id} is not running`;
-    stopContainer(engine, c.id, 137);
+    stopContainer(engine, c.id, (o.get("-s", "--signal") ?? "KILL").toUpperCase().replace(/^SIG/, "").replace(/^9$/, "KILL"));
     return null;
   });
 
 export const restart: DockerCommandFunction = (args, engine) =>
   eachContainer("restart", "docker restart [OPTIONS] CONTAINER [CONTAINER...]", args, engine, { value: ["-t", "--time", "-s", "--signal"] }, (c) => {
-    if (c.status === "running") update(engine, c.id, { status: "stopped" });
-    return startContainer(engine, engine.containers.find((o) => o.id === c.id)!);
+    // --rm must not take it away in between.
+    engine.update(c.id, { autoRemove: undefined });
+    if (c.status === "running") stopContainer(engine, c.id);
+    engine.update(c.id, { autoRemove: c.autoRemove });
+    const process = startContainer(engine, engine.containers.find((o) => o.id === c.id)!);
+    if ("problem" in process) return process.problem;
+    process.step();
+    return null;
   });
 
 export const rm: DockerCommandFunction = (args, engine) =>
@@ -337,7 +374,8 @@ export const rm: DockerCommandFunction = (args, engine) =>
     if (c.status === "running" && !o.has("-f", "--force")) {
       return `Error response from daemon: cannot remove container "/${c.name}": container is running: stop the container before removing or force remove`;
     }
-    engine.setContainers(engine.containers.filter((x) => x.id !== c.id));
+    forget(engine, c.id);
+    if (o.has("-v", "--volumes")) engine.removeAnonymousVolumes(c);
     return null;
   });
 
@@ -345,62 +383,91 @@ export const containerPrune: DockerCommandFunction = (args, engine) => {
   const o = parseOptions("container prune", args, { bool: ["-f", "--force"] });
   const { prefix, note } = confirm(o.has("-f", "--force"), "WARNING! This will remove all stopped containers.");
   const gone = engine.containers.filter((c) => c.status !== "running");
-  engine.setContainers(engine.containers.filter((c) => c.status === "running"));
+  gone.forEach((c) => forget(engine, c.id));
   const body = gone.length ? `Deleted Containers:\n${gone.map((c) => c.id).join("\n")}\n\n` : "";
   return { out: `${prefix}${body}Total reclaimed space: ${gone.length ? `${gone.length * 1093}B` : "0B"}`, note };
 };
 
 // ---- logs / exec ----------------------------------------------------------------
 
-export const logs: DockerCommandFunction = (args, engine) => {
+export const logs: DockerCommandFunction = function* (args, engine, { io }) {
   const o = parseOptions("logs", args, { bool: ["-f", "--follow", "-t", "--timestamps", "--details"], value: ["-n", "--tail", "--since", "--until"] });
   requireArgs("logs", o.positional, 1, "docker logs [OPTIONS] CONTAINER", true);
   const c = requireContainer(engine, o.positional[0]);
-  const info = infoForImage(engine, c.image, c.imageId);
-  const kind = behaviour(engine, c, userCommand(engine, c));
-  let lines = c.status === "created" ? [] : kind === "task" ? HELLO.split("\n") : kind === "service" ? info.logs(c) : [];
-  const tail = o.get("-n", "--tail");
-  if (tail && tail !== "all" && Number(tail) >= 0) lines = lines.slice(Math.max(0, lines.length - Number(tail)));
-  if (o.has("-t", "--timestamps")) {
-    const t0 = Date.parse(c.startedAt ?? c.created) || Date.now();
-    lines = lines.map((l, i) => `${new Date(t0 + i * 37).toISOString().replace("Z", "000000Z")} ${l}`);
-  }
-  const follow = o.has("-f", "--follow");
-  return {
-    out: lines.join("\n") || undefined,
-    note: follow ? "(simulated: -f would keep printing new lines until Ctrl+C)" : undefined,
+  const show = (list: LogEntry[]) => {
+    for (const l of list) {
+      const time = o.has("-t", "--timestamps") ? `${new Date(l.at).toISOString().replace("Z", "000000Z")} ` : "";
+      const line = rawText(time + l.text, "output");
+      if (l.err) io.err.write({ ...line, info: true });
+      else io.out.write(line);
+    }
   };
+  // The list changes while we look at it: old lines leave it, and the last one can grow.
+  const all = c.logs ?? [];
+  const tail = o.get("-n", "--tail");
+  const wanted = tail === undefined || tail === "all" ? all.length : Number(tail);
+  if (!(wanted >= 0)) fail(`Error response from daemon: invalid tail: ${tail}`);
+  show(all.slice(Math.max(0, all.length - wanted)));
+  if (!o.has("-f", "--follow")) return 0;
+  let last = all[all.length - 1];
+  while (engine.processes.has(c.id)) {
+    yield { wait: 200 };
+    const now = engine.containers.find((x) => x.id === c.id)?.logs ?? all;
+    const fresh = now.slice(last ? now.indexOf(last) + 1 : 0);
+    show(fresh);
+    last = now[now.length - 1] ?? last;
+  }
+  return 0;
 };
 
-export const exec: DockerCommandFunction = (args, engine) => {
+export const exec: DockerCommandFunction = function* (args, engine, { io, session: client }) {
   const o = parseOptions("exec", args, {
     bool: ["-i", "--interactive", "-t", "--tty", "-d", "--detach", "--privileged"],
     value: ["-e", "--env", "-u", "--user", "-w", "--workdir", "--env-file"],
     stopAtPositional: true,
   });
   requireArgs("exec", o.positional, 2, "docker exec [OPTIONS] CONTAINER COMMAND [ARG...]");
-  const [ref, ...command] = o.positional;
+  const [ref, ...argv] = o.positional;
   const c = requireContainer(engine, ref);
-  if (c.status !== "running") fail(`Error response from daemon: container ${c.id} is not running`);
-  if (missingShell(engine, c, command[0])) {
-    return {
-      err: `OCI runtime exec failed: exec failed: unable to start container process: exec: "${command[0]}": executable file not found in $PATH: unknown`,
-      note: "(alpine and busybox images have no bash: use sh instead)",
-    };
+  const main = engine.processes.get(c.id) ?? fail(`Error response from daemon: container ${c.id} is not running`);
+  const keyboard = o.has("-i", "--interactive");
+  const tty = o.has("-t", "--tty");
+  if (tty && io.in) fail("the input device is not a TTY");
+  const cwd = o.get("-w", "--workdir");
+  if (cwd && !main.session.isDirectory(cwd)) fail(`OCI runtime exec failed: exec failed: unable to start container process: chdir to cwd ("${cwd}") set in config.json failed: no such file or directory: unknown`);
+  const session = openSession(engine, c, argv, main.session.machine, { user: o.get("-u", "--user"), env: readEnv(o.all("-e", "--env"), o.all("--env-file"), client), cwd, tty, columns: client.columns });
+  main.guests.add(session);
+  try {
+    const problem = cannotStart(session, argv);
+    if (problem) {
+      const hint = noShellNote(problem.reason) ?? session.hintFor(argv[0]);
+      io.write([err(`OCI runtime exec failed: exec failed: unable to start container process: ${problem.reason}: unknown`), ...(hint ? [note(hint)] : [])]);
+      return problem.code;
+    }
+    if (opensShell(argv) && tty && keyboard && !o.has("-d", "--detach")) {
+      yield { attach: session };
+      return session.lastExit;
+    }
+    const detached = o.has("-d", "--detach");
+    const shell = new Interpreter(session, detached ? nowhere : io.interpreter.screen);
+    const inner = detached ? { in: new Input(""), out: nowhere, err: nowhere } : { in: keyboard ? io.in : new Input(""), out: io.out, err: io.err };
+    const body = shell.isolated(() => shell.call(argv, inner, { functions: false }), inner);
+    if (!detached) return yield* body;
+    main.session.startJob(argv.join(" "), body);
+    main.session.jobs.arm();
+    return 0;
+  } finally {
+    main.guests.delete(session);
+    session.close();
   }
-  if (SHELLS.includes(command[0])) {
-    if (o.has("-i", "--interactive")) return { attach: { containerId: c.id, stopOnExit: false } };
-    return {};
-  }
-  const reply = runInContainer(engine, c, command.map(quoteWord).join(" "), o.get("-w", "--workdir") ?? "/");
-  return { out: reply.out, err: reply.err, note: reply.note };
 };
 
 // ---- inspect / stats / port / commit -----------------------------------------
 
 export const containerJson = (engine: DockerEngine, c: DockerContainer) => {
-  const info = infoForImage(engine, c.image, c.imageId);
-  const [path, ...cmdArgs] = (c.command ?? info.cmd).split(" ");
+  const { config } = detailsOf(engine, c.imageId, c.image);
+  const argv = argvOf(engine, c);
+  const [path, ...cmdArgs] = argv;
   const ip = containerIp(engine, c);
   const net = c.network ?? "bridge";
   const subnet = subnetOf(engine, net);
@@ -430,18 +497,21 @@ export const containerJson = (engine: DockerEngine, c: DockerContainer) => {
       AutoRemove: !!c.autoRemove,
       Links: c.links?.length ? c.links.map((l) => `/${l.split(":")[0]}:/${c.name}/${l.split(":")[1] ?? l.split(":")[0]}`) : null,
     },
-    Mounts: (c.mounts ?? []).map((m) => {
-      const [src, dst] = m.split(":");
-      const named = !src.startsWith("/") && !src.startsWith(".");
-      return named
-        ? { Type: "volume", Name: src, Source: `/var/lib/docker/volumes/${src}/_data`, Destination: dst, Driver: "local", RW: true }
-        : { Type: "bind", Source: src, Destination: dst, RW: true };
-    }),
+    Mounts: (c.mounts ?? []).map(parseMount).map(({ source, target, readOnly, isVolume }) =>
+      isVolume
+        ? { Type: "volume", Name: source, Source: volumePath(source), Destination: target, Driver: "local", RW: !readOnly }
+        : { Type: "bind", Source: source, Destination: target, RW: !readOnly }
+    ),
     Config: {
-      Hostname: shortId(c.id),
-      Env: [...(c.env ?? []), "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
-      Cmd: (c.command ?? info.cmd).split(" "),
+      Hostname: c.hostname ?? shortId(c.id),
+      User: c.user ?? config.user,
+      Tty: !!c.tty,
+      OpenStdin: !!c.stdin,
+      Env: [...(c.env ?? []), ...config.env],
+      Cmd: argv.slice(config.entrypoint.length),
       Image: c.image,
+      WorkingDir: c.workdir ?? config.workdir,
+      Entrypoint: config.entrypoint.length > 0 ? config.entrypoint : null,
     },
     NetworkSettings: {
       Ports: ports,
@@ -502,15 +572,15 @@ export const commit: DockerCommandFunction = (args, engine) => {
   const o = parseOptions("commit", args, { bool: ["-p", "--pause"], value: ["-a", "--author", "-m", "--message", "-c", "--change"] });
   requireArgs("commit", o.positional, 1, "docker commit [OPTIONS] CONTAINER [REPOSITORY[:TAG]]");
   const c = requireContainer(engine, o.positional[0]);
-  const source = engine.images.find((i) => i.id === c.imageId);
-  const target = o.positional[1];
-  const r = target ? parseRef(target) : { repository: "<none>", tag: "<none>" };
+  const image = detailsOf(engine, c.imageId, c.image);
+  const r = o.positional[1] ? parseRef(o.positional[1]) : { repository: "<none>", tag: "<none>" };
   const id = `sha256:${stableId(c.id + now())}`;
-  const base = source?.base ?? source?.repository ?? c.image.split(":")[0];
+  const config = { ...image.config, env: [...image.config.env, ...(c.env ?? [])], workdir: c.workdir ?? image.config.workdir, user: c.user ?? image.config.user };
+  if (c.argv) Object.assign(config, { cmd: c.argv.slice(image.config.entrypoint.length) });
+  engine.contents = { ...engine.contents, [id]: { base: image.base, tag: image.tag, changes: layerOf(image, filesOf(engine, c)), config } };
   engine.setImages([
     ...engine.images.filter((i) => !(i.repository === r.repository && i.tag === r.tag && r.repository !== "<none>")),
-    { id, ...r, base, size: source?.size ?? "128MB", created: now() },
+    { id, ...r, size: engine.images.find((i) => i.id === c.imageId)?.size ?? image.spec.size, created: now() },
   ]);
   return id;
 };
-

@@ -17,6 +17,7 @@ import {
   IO,
   isNote,
   LoopControl,
+  noteLine,
   nowhere,
   rawText,
   Return,
@@ -25,6 +26,7 @@ import {
   Sink,
 } from "./process";
 import type { ShellSession } from "./ShellSession";
+import { BINARY } from "./vfs";
 import { itemAt, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
 import { Assignment, List, literal, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
 
@@ -59,7 +61,7 @@ export class Interpreter {
 
   /** "bash: " at the prompt, "script.sh: line 3: " in a script. */
   where(): string {
-    return this.sh.script ? `${this.sh.script}: line ${this.sh.lineNumber}: ` : "bash: ";
+    return this.sh.script ? `${this.sh.script}: line ${this.sh.lineNumber}: ` : `${this.sh.shellName}: `;
   }
 
   error(io: IO, message: string) {
@@ -344,7 +346,7 @@ export class Interpreter {
     if (Object.hasOwn(builtins, name)) return ((yield* builtins[name](args, this, io)) as number | undefined) ?? 0;
 
     const known = name.match(BIN)?.[3] ?? name;
-    const command = !name.includes("/") || (known !== name && !this.sh.getFile(name)) ? this.sh.findCommand(known) : undefined;
+    const command = this.sh.findCommand(name) ?? (known !== name && (this.sh.getFile(name)?.content ?? BINARY).startsWith(BINARY) ? this.sh.findCommand(known) : undefined);
     if (command) {
       this.sh.status = undefined;
       let failed = false;
@@ -438,7 +440,9 @@ export class Interpreter {
     if (!name.includes("/")) {
       const found = this.sh.findProgram(name);
       if (!found) {
-        this.error(io, `${this.sh.script ? this.where() : ""}${name}: command not found`);
+        this.error(io, `${this.sh.script || this.sh.shellName !== "bash" ? this.where() : ""}${name}: ${this.sh.shellName === "bash" ? "command not found" : "not found"}`);
+        const hint = this.sh.hintFor(name);
+        if (hint) this.screen.write(noteLine(hint));
         return 127;
       }
       path = found;
@@ -452,6 +456,10 @@ export class Interpreter {
     if (file.type === "directory") return refuse("Is a directory", 126);
     if (!this.sh.can(path, "x")) return refuse("Permission denied", 126);
 
+    if (file.content?.startsWith(BINARY)) {
+      this.screen.write(noteLine(`(${name.split("/").pop()} is installed, but this playground cannot run it)`));
+      return 0;
+    }
     const shebang = (file.content ?? "").match(/^#!\s*(\S+)(?:[ \t]+(\S+))?/);
     const program = shebang ? (shebang[1].endsWith("/env") ? shebang[2] : shebang[1]) : "bash";
     if (program && !SHELLS.has(program)) {

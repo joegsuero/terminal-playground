@@ -9,8 +9,13 @@
  */
 import { DockerContainer, DockerImage } from "@/types/types";
 import { APP_DIR, createDockerHost } from "./dockerHost";
+import type { Changes } from "./fsChanges";
 import { packImages } from "./imageArchive";
+import type { MountedFileSystem } from "./mounts";
 import { VirtualFileSystem } from "./vfs";
+import type { ImageConfig } from "@/commands/docker/catalog";
+import { changesOf, removeVolumeFiles } from "@/commands/docker/files";
+import type { ContainerProcess } from "@/commands/docker/runtime";
 
 export interface DockerVolume {
   name: string;
@@ -27,6 +32,17 @@ export interface DockerNetwork {
   builtin?: boolean;
 }
 
+/** What is in an image, however many names it has. */
+export interface ImageContent {
+  /** Image of the catalog it is built on, and its tag. */
+  base: string;
+  tag: string;
+  /** What was added to, changed in and removed from the files of the base. */
+  changes: Changes;
+  /** When it differs from the base's. */
+  config?: ImageConfig;
+}
+
 export interface DockerEngineData {
   containers: DockerContainer[];
   images: DockerImage[];
@@ -34,7 +50,12 @@ export interface DockerEngineData {
   networks: DockerNetwork[];
   /** The files of the computer Docker runs on. */
   host: VirtualFileSystem;
+  /** Image id -> what is in it. */
+  contents: Record<string, ImageContent>;
 }
+
+/** Lines of its log a container keeps between visits. */
+const SAVED_LOGS = 200;
 
 const BOOT = "2026-01-01T00:00:00.000Z";
 
@@ -50,12 +71,18 @@ export class DockerEngine implements DockerEngineData {
   volumes: DockerVolume[];
   networks: DockerNetwork[];
   readonly host: VirtualFileSystem;
+  contents: Record<string, ImageContent>;
+  /** Files of the containers used since the page opened. */
+  readonly files = new Map<string, MountedFileSystem>();
+  /** Main process of each running container. */
+  readonly processes = new Map<string, ContainerProcess>();
 
   constructor(data?: Partial<DockerEngineData>) {
     this.containers = data?.containers ?? [];
     this.images = data?.images ?? [];
     this.volumes = data?.volumes ?? [];
     this.host = data?.host ?? createDockerHost();
+    this.contents = data?.contents ?? {};
     // Saves from before networks existed get the built-in ones.
     const nets = data?.networks ?? [];
     const missing = builtinNetworks().filter((b) => !nets.some((n) => n.name === b.name));
@@ -66,17 +93,30 @@ export class DockerEngine implements DockerEngineData {
     this.containers = next;
   }
 
+  update(id: string, patch: Partial<DockerContainer>): void {
+    this.containers = this.containers.map((c) => (c.id === id ? { ...c, ...patch } : c));
+  }
+
+  /** Volumes made for a container without a name of their own. */
+  removeAnonymousVolumes(c: DockerContainer): void {
+    const names = (c.mounts ?? []).map((m) => m.split(":")[0]).filter((n) => /^[0-9a-f]{64}$/.test(n));
+    this.volumes = this.volumes.filter((v) => !names.includes(v.name));
+    names.forEach((n) => removeVolumeFiles(this, n));
+  }
+
   setImages(next: DockerImage[]): void {
     this.images = next;
   }
 
   serialize(): string {
+    const used = new Set([...this.images.map((i) => i.id), ...this.containers.map((c) => c.imageId)]);
     return JSON.stringify({
-      containers: this.containers,
+      containers: this.containers.map((c) => ({ ...c, changes: changesOf(this, c), logs: c.logs?.slice(-SAVED_LOGS) })),
       images: this.images,
       volumes: this.volumes,
       networks: this.networks,
       host: this.host.save(),
+      contents: Object.fromEntries(Object.entries(this.contents).filter(([id]) => used.has(id))),
     });
   }
 

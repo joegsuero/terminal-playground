@@ -4,7 +4,7 @@ import { SUBCOMMANDS } from ".";
 import { refString } from "./util";
 
 /** Subcommands whose next word is a container. */
-const CONTAINER_ARG = ["start", "stop", "restart", "kill", "rm", "logs", "exec", "inspect", "stats", "port", "commit"];
+const CONTAINER_ARG = ["attach", "start", "stop", "restart", "kill", "rm", "logs", "exec", "inspect", "stats", "port", "commit"];
 /** Subcommands whose next word is an image. */
 const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save"];
 

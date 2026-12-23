@@ -1,5 +1,6 @@
 /** Images as the tar archives `docker save` writes and `docker load` reads. */
 import type { DockerImage } from "@/types/types";
+import type { ImageContent } from "./DockerEngine";
 import { packTar, unpackTar } from "./archive";
 
 const UNITS: Record<string, number> = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9 };
@@ -12,7 +13,10 @@ export const parseSize = (size: string): number => {
 
 const isNamed = (i: DockerImage) => i.repository !== "<none>";
 
-export const packImages = (images: DockerImage[]): string => {
+/** An image as it travels: with what is in it. */
+export type PackedImage = DockerImage & { content?: ImageContent };
+
+export const packImages = (images: DockerImage[], contentOf: (id: string) => ImageContent | undefined = () => undefined): string => {
   const meta = { permissions: "-rw-r--r--", owner: "root", group: "root", modified: new Date().toISOString() };
   const byId = [...new Map(images.map((i) => [i.id, i])).values()];
   const configOf = (id: string) => `${id.replace("sha256:", "")}.json`;
@@ -22,7 +26,7 @@ export const packImages = (images: DockerImage[]): string => {
   }));
   return packTar(
     [
-      ...byId.map((image) => ({ path: configOf(image.id), content: JSON.stringify(image), ...meta })),
+      ...byId.map((image) => ({ path: configOf(image.id), content: JSON.stringify({ ...image, content: contentOf(image.id) }), ...meta })),
       { path: "manifest.json", content: JSON.stringify(manifest), ...meta },
     ],
     byId.reduce((n, i) => n + parseSize(i.size), 0)
@@ -30,12 +34,12 @@ export const packImages = (images: DockerImage[]): string => {
 };
 
 /** The images in an archive, one per name; null if `docker save` did not make it. */
-export const unpackImages = (content: string): DockerImage[] | null => {
+export const unpackImages = (content: string): PackedImage[] | null => {
   const files = new Map(unpackTar(content)?.map((e) => [e.path, e.content ?? ""]));
   const manifest = files.get("manifest.json");
   if (manifest === undefined) return null;
   return (JSON.parse(manifest) as { Config: string; RepoTags: string[] }[]).flatMap(({ Config, RepoTags }) => {
-    const image = JSON.parse(files.get(Config)!) as DockerImage;
+    const image = JSON.parse(files.get(Config)!) as PackedImage;
     const names = RepoTags.map((ref) => ({ repository: ref.slice(0, ref.lastIndexOf(":")), tag: ref.slice(ref.lastIndexOf(":") + 1) }));
     return names.length > 0 ? names.map((n) => ({ ...image, ...n })) : [{ ...image, repository: "<none>", tag: "<none>" }];
   });

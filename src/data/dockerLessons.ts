@@ -189,24 +189,24 @@ export const dockerLessons: Lesson[] = [
   {
     id: "10",
     title: "Multi-container Applications",
-    description: "Run an app and its database side by side",
+    description: "Run a database and a cache side by side",
     commands: [
       "docker run -d --name db -e POSTGRES_PASSWORD=secret postgres",
-      "docker run -d --name app --link db:database node:16-alpine",
+      "docker run -d --name cache redis",
       "docker ps",
-      "docker logs app",
+      "docker logs db",
     ],
     commandExplanations: [
       "Runs PostgreSQL. -e sets an environment variable: postgres refuses to start without a password",
-      "Runs a Node.js container that can reach db under the name 'database' (--link is the old way; lesson 9's networks are the modern one)",
+      "Runs Redis next to it. Each container does one job, and they start and stop on their own",
       "Lists running containers",
-      "Shows the app's output",
+      "Shows what the database printed while it started",
     ],
     expectedOutputs: [
       "The container ID (postgres is pulled first)",
       "The container ID",
-      "db and app, both Up",
-      "'Connecting to postgres at database:5432…' then 'Connected to database'",
+      "db and cache, both Up",
+      "'PostgreSQL init process complete' and, at the end, 'database system is ready to accept connections'",
     ],
   },
   {

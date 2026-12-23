@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Changes } from "@/lib/fsChanges";
 import type { ProcessIO, Running } from "@/lib/process";
 
 export type TrainingMode = "linux" | "docker";
@@ -16,10 +17,25 @@ export interface DockerContainer {
   /** ISO time for containers made by the current engine; older saves hold a label. */
   created: string;
   // Optional so containers saved by older versions still load.
+  /** Entrypoint and command, as `docker ps` shows them. */
   command?: string;
+  /** The same, in words. */
+  argv?: string[];
   env?: string[];
-  /** "SOURCE:TARGET" mounts, e.g. "my_volume:/data". */
+  workdir?: string;
+  user?: string;
+  hostname?: string;
+  /** Address on its network, from when it starts. */
+  ip?: string;
+  /** `-t` and `-i`: it has a terminal, and its input stays open. */
+  tty?: boolean;
+  stdin?: boolean;
+  /** "SOURCE:TARGET" or "SOURCE:TARGET:ro" mounts, e.g. "my_volume:/data". */
   mounts?: string[];
+  /** What it changed in the files of its image. Kept up to date when saving. */
+  changes?: Changes;
+  /** What its main process printed. */
+  logs?: LogEntry[];
   network?: string;
   links?: string[];
   exitCode?: number;
@@ -27,6 +43,14 @@ export interface DockerContainer {
   autoRemove?: boolean;
   startedAt?: string;
   finishedAt?: string;
+}
+
+export interface LogEntry {
+  /** Milliseconds since 1970. */
+  at: number;
+  text: string;
+  /** From standard error. */
+  err?: boolean;
 }
 
 export interface DockerImage {
