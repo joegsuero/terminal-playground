@@ -11,6 +11,9 @@ const SYSTEM: Record<string, [cpu: number, memory: number]> = { "kube-apiserver"
 
 /** Processor time one request takes. */
 const PER_REQUEST = 0.018;
+/** The one made to try the autoscaler with: it adds up square roots before it answers. */
+const BUSY_IMAGE = /\/hpa-example(:|$)/;
+const PER_BUSY_REQUEST = 0.09;
 
 export interface Usage {
   name: string;
@@ -33,6 +36,6 @@ export const podUsage = (cluster: Cluster, pod: Pod): Usage[] => {
     if (own) return { name: c.name, cpu: own[0] * (0.8 + moving(c.name) * 0.4), memory: own[1] * 1024 ** 2 * (0.97 + moving(`${c.name}m`) * 0.06) };
     const busy = process.session.machine.list().reduce((n, p) => n + (p.busy ?? 0), 0);
     const limit = amount(c.resources?.limits?.cpu) || 4;
-    return { name: c.name, cpu: Math.min(limit, busy + (i === 0 ? lately * PER_REQUEST : 0) + moving(c.name) * 0.0009), memory: memoryOf(process.session) * (1 + moving(`${c.name}m`) * 0.02) };
+    return { name: c.name, cpu: Math.min(limit, busy + (i === 0 ? lately * (BUSY_IMAGE.test(c.image ?? "") ? PER_BUSY_REQUEST : PER_REQUEST) : 0) + moving(c.name) * 0.0009), memory: memoryOf(process.session) * (1 + moving(`${c.name}m`) * 0.02) };
   });
 };

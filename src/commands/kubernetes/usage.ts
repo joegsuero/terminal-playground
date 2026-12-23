@@ -1,4 +1,5 @@
 /** What each kubectl command takes and what its --help says. */
+import type { Manual } from "@/commands/linux/manual";
 import { Flag, GLOBAL, readFlags } from "./flags";
 
 export interface Usage {
@@ -8,6 +9,9 @@ export interface Usage {
   usage: string;
   flags: Flag[];
 }
+
+/** The page of `man kubectl`. */
+export const MANUAL: Manual = { synopsis: "kubectl COMMAND [TYPE [NAME]] [OPTION]...", options: [["get TYPE", "a table of the pods, deployments, services..."], ["describe TYPE NAME", "everything about one, with what happened to it"], ["apply -f FILE", "make the cluster be as a manifest says"], ["create, run, expose", "make something without a manifest; -o yaml --dry-run=client writes it for you"], ["logs POD", "what its program printed; -f follows, -p is the one before"], ["exec -it POD -- sh", "a shell inside"], ["scale, set, rollout", "change a deployment, and go back"], ["delete TYPE NAME", "take it away"], ["explain TYPE.FIELD", "what can go in a manifest"], ["-n NAMESPACE, -A", "in another namespace, in all"], ["-l KEY=VALUE", "only what has that label"], ["-o wide, yaml, name, jsonpath=...", "another format"], ["-w", "go on and print the changes; Ctrl+C stops"]], examples: [["kubectl get pods", "what is running"], ["kubectl describe pod web", "why is it not?"], ["kubectl create deployment web --image=nginx --replicas=3", "three copies of a program"], ["kubectl get all -A | less", "the whole cluster"], ["kubectl get --help", "every command has its own page"]] };
 
 const FILES = "f/filename= The files that contain the configurations.\nR/recursive Process the directory used in -f, --filename recursively.\nk/kustomize= Process the kustomization directory. This flag can't be used together with -f or -R.";
 const OUTPUT = "o/output= Output format. One of: (json, yaml, name, jsonpath, jsonpath-file, custom-columns, custom-columns-file, wide).";

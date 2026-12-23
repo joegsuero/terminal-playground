@@ -111,10 +111,12 @@ const wordpress = (session: ContainerSession, request: WebRequest, complain: (te
 const apache2 = program("apache2-foreground", "Apache web server with PHP", function* (_args, session, io) {
   const php = session.envVars.PHP_VERSION ?? "8.2.14";
   // Other images of PHP start it too, and only wordpress has a site.
+  /** A page that does its sums and always says the same, like the one of registry.k8s.io/hpa-example. */
+  const same = () => session.vfs.getItem(`${SITE}/index.php`)?.content?.match(/echo "([^"$\\]*)";\s*\?>\s*$/)?.[1];
   const isSite = session.vfs.exists(`${SITE}/wp-login.php`);
   return yield* runApache(session, io, {
     name: "apache2", product: `Apache/2.4.57 (Debian) PHP/${php}`, command: "apache2 -D FOREGROUND", port: 80, named: false,
-    answer: (request) => (isSite ? wordpress(session, request, (text) => say(io.err, `${errorLine(session, "php", "warn")} [client ${request.from}:51234] ${text}`)) : notFound()),
+    answer: (request) => (isSite ? wordpress(session, request, (text) => say(io.err, `${errorLine(session, "php", "warn")} [client ${request.from}:51234] ${text}`)) : request.path.split("?")[0] === "/" && same() !== undefined ? reply(200, "text/html; charset=UTF-8", same()!) : notFound()),
   });
 });
 

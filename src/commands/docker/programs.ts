@@ -18,6 +18,7 @@ import { postgresPrograms, preparePostgres } from "./postgres";
 import { rabbitmqPrograms } from "./rabbitmq";
 import { redisPrograms } from "./redis";
 import { parseBytes } from "./util";
+import { samplePrograms } from "./samples";
 import { say, serve, takes } from "./serve";
 import { prepareWordpress, webAppPrograms } from "./webApps";
 
@@ -135,6 +136,7 @@ export const programs: Record<string, Command> = {
   ...apachePrograms,
   ...caddyPrograms,
   ...webAppPrograms,
+  ...samplePrograms,
   "docker-entrypoint.sh": entrypoint,
   "entrypoint.sh": registryScript,
   hello,

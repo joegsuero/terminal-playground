@@ -71,6 +71,15 @@ describe("the session", () => {
   });
 });
 
+describe("its pages", () => {
+  it("man, help and whatis know kubectl", () => {
+    expect(run("man kubectl | head -4").out).toMatch(/^kubectl: control the Kubernetes cluster\n\nUSAGE\n {4}kubectl COMMAND/);
+    expect(run("help kubectl").out).toContain("describe TYPE NAME");
+    expect(run("whatis kubectl").out).toContain("kubectl (1)");
+    expect(run("help").out).toContain("cordon          Mark node as unschedulable");
+  });
+});
+
 describe("kubectl get", () => {
   it("lists in every format", () => {
     web();

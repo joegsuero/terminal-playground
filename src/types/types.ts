@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Manual } from "@/commands/linux/manual";
 import type { Changes } from "@/lib/fsChanges";
 import type { ProcessIO, Running } from "@/lib/process";
 
@@ -175,6 +176,8 @@ export interface Command {
   readsKeyboard?: (args: string[]) => boolean;
   /** It answers --help itself. */
   ownHelp?: boolean;
+  /** Its page for `man`, when it is not one of commands/linux/manual.ts. */
+  manual?: Manual;
 }
 
 export interface Lesson {
