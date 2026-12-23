@@ -156,7 +156,7 @@ const parseScript = (src: string, extended: boolean): Step[] => {
           const body = src.slice(i).match(/^(?:\\[^]|[^\n])*/)![0];
           if (body === "") fail(`expected \\ after \`a', \`c' or \`i'`);
           i += body.length;
-          step.text = body.replace(/\\([^])/g, "$1");
+          step.text = body.replace(/\\([^])/g, (_, c) => ({ n: "\n", t: "\t" })[c as string] ?? c);
           break;
         }
         case "p": case "d": case "q": case "=": case "n": case "N": case "G": case "g": case "h": case "H": case "x": case "P":

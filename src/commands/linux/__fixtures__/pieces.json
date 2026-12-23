@@ -1,0 +1,65 @@
+{
+  "files": {
+    "a.txt": "one\ntwo\nthree\nfour\nfive\nsix\nseven\n",
+    "book": "intro\nChapter 1\naaa\nChapter 2\nbbb\nbbb\nChapter 3\nccc\n",
+    "deps": "shoes jacket\nsocks shoes\npants shoes\npants belt\nbelt jacket\n",
+    "loop": "a b\nb c\nc a\nd e\n"
+  },
+  "cases": [
+    {
+      "script": "split -l 3 a.txt; ls; cat xaa; split -l 2 -d a.txt p_; ls p_*; cat p_03",
+      "output": "a.txt\nbook\ncase.sh\ndeps\nloop\nxaa\nxab\nxac\none\ntwo\nthree\np_00\np_01\np_02\np_03\nseven\n",
+      "status": 0
+    },
+    {
+      "script": "split -b 10 a.txt part- --additional-suffix=.txt; ls part*; cat part*.txt | cmp - a.txt && echo same; split -n 3 a.txt n; wc -c n*; split -n l/3 a.txt m; head -50 m*",
+      "output": "part-aa.txt\npart-ab.txt\npart-ac.txt\npart-ad.txt\nsame\n12 naa\n11 nab\n11 nac\n34 total\n==> maa <==\none\ntwo\nthree\n\n==> mab <==\nfour\nfive\n\n==> mac <==\nsix\nseven\n",
+      "status": 0
+    },
+    {
+      "script": "split --verbose -l 4 a.txt; seq 1 60 | split -l 2 - z; ls z* | tail -3; split -C 12 a.txt c; wc -c c?? ; split -a 3 -l 5 a.txt q; ls q*; split -x -l1 a.txt h; ls h* | head -3",
+      "output": "creating file 'xaa'\ncreating file 'xab'\nzbb\nzbc\nzbd\n 8 caa\n11 cab\n 9 cac\n 6 cad\n34 total\nqaaa\nqaab\nh00\nh01\nh02\n",
+      "status": 0
+    },
+    {
+      "script": "split nope; echo $?; split -l x a.txt; split -b 0 a.txt; split -n q a.txt; split -a 1 -d -l 1 a.txt y; seq 12 | split -a 1 -d -l 1 - w; echo $?; split a b c; split -l1 -b1 a.txt; split --numeric-suffixes=5 -l 4 a.txt k; ls k*",
+      "output": "split: cannot open 'nope' for reading: No such file or directory\n1\nsplit: invalid number of lines: ‘x’\nsplit: invalid number of bytes: ‘0’\nsplit: invalid number of chunks: ‘q’\nsplit: output file suffixes exhausted\n1\nsplit: extra operand ‘c’\nTry 'split --help' for more information.\nsplit: cannot split in more than one way\nTry 'split --help' for more information.\nk05\nk06\n",
+      "status": 0
+    },
+    {
+      "script": "seq 1 1400 | split -l 2 - L; ls L* | sed -n '640,660p'",
+      "output": "Lyp\nLyq\nLyr\nLys\nLyt\nLyu\nLyv\nLyw\nLyx\nLyy\nLyz\nLzaaa\nLzaab\nLzaac\nLzaad\nLzaae\nLzaaf\nLzaag\nLzaah\nLzaai\nLzaaj\n",
+      "status": 0
+    },
+    {
+      "script": "csplit book '/Chapter/' '{*}'; ls xx*; cat xx02; csplit -s -f ch -n 3 book /Chapter/ '{1}'; ls ch*; cat ch002",
+      "output": "6\n14\n18\n14\nxx00\nxx01\nxx02\nxx03\nChapter 2\nbbb\nbbb\nch000\nch001\nch002\nChapter 2\nbbb\nbbb\nChapter 3\nccc\n",
+      "status": 0
+    },
+    {
+      "script": "csplit book 3 6; csplit book '/Chapter 2/+1'; cat xx00; csplit -z book '%Chapter 2%' /bbb/ ; cat xx00; csplit -s book /nope/; echo $?; ls xx*; csplit -s book /Chapter/ '{7}'; csplit -s -k book /nope/; ls xx*",
+      "output": "16\n18\n18\n30\n22\nintro\nChapter 1\naaa\nChapter 2\n10\n22\nChapter 2\ncsplit: ‘/nope/’: match not found\n1\nxx01\nxx02\ncsplit: ‘/Chapter/’: match not found on repetition 3\ncsplit: ‘/nope/’: match not found\nxx00\n",
+      "status": 0
+    },
+    {
+      "script": "csplit -s book 99; csplit book; csplit nope /a/; csplit book x; csplit book '/a'; csplit -f p -b '%02d.txt' book 4; ls p*",
+      "output": "csplit: ‘99’: line number out of range\ncsplit: missing operand after ‘book’\nTry 'csplit --help' for more information.\ncsplit: cannot open 'nope' for reading: No such file or directory\ncsplit: ‘x’: invalid pattern\ncsplit: /a: closing delimiter '/' missing\n20\n32\np00.txt\np01.txt\n",
+      "status": 0
+    },
+    {
+      "script": "sort a.txt > s; shuf a.txt | sort | cmp - s && echo same; shuf -i 1-10 | sort -n | tr '\\n' ' '; shuf -n 2 a.txt | wc -l; shuf -e x | cat; shuf -r -n 5 -e z | tr -d '\\n'; shuf -i 5-5",
+      "output": "same\n1 2 3 4 5 6 7 8 9 10 2\nx\nzzzzz5\n",
+      "status": 0
+    },
+    {
+      "script": "shuf nope; echo $?; shuf -i 9-1; shuf -n x a.txt; shuf a b; shuf -o out -i 1-3; sort out",
+      "output": "shuf: nope: No such file or directory\n1\nshuf: invalid input range: ‘9-1’\nshuf: invalid line count: ‘x’\nshuf: extra operand ‘b’\nTry 'shuf --help' for more information.\n1\n2\n3\n",
+      "status": 0
+    },
+    {
+      "script": "tsort deps; echo $?; tsort loop; echo $?; echo a b c | tsort; echo $?; echo a a b b | tsort; tsort nope",
+      "output": "pants\nsocks\nbelt\nshoes\njacket\n0\nd\ne\ntsort: loop: input contains a loop:\ntsort: a\ntsort: b\ntsort: c\na\nb\nc\n1\ntsort: -: input contains an odd number of tokens\n1\na\nb\ntsort: nope: No such file or directory\n",
+      "status": 1
+    }
+  ]
+}

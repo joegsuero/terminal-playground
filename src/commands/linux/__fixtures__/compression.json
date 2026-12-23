@@ -1,0 +1,46 @@
+{
+  "files": {
+    "a": "one\ntwo\nthree\n",
+    "d/x": "x\n",
+    "n.gz": "hi\n",
+    "n.bz2": "hi\n",
+    "n.xz": "hi\n"
+  },
+  "cases": [
+    {
+      "script": "gzip nope; gunzip n.gz; gzip d; gzip -k a; gzip -k a; echo $?; gzip -t a.gz; echo $?; gzip -tv a.gz; gzip a.gz; echo $?; ls",
+      "output": "gzip: nope: No such file or directory\n\ngzip: n.gz: not in gzip format\ngzip: d is a directory -- ignored\ngzip: a.gz already exists;\tnot overwritten\n2\n0\na.gz:\t OK\ngzip: a.gz already has .gz suffix -- unchanged\n0\na\na.gz\ncase.sh\nd\nn.bz2\nn.gz\nn.xz\n",
+      "status": 0
+    },
+    {
+      "script": "gzip a; zcat a | tail -1; zcat nope; echo $?; zcat n.gz; echo $?; gunzip a.gz; cat a; gunzip a; echo $?",
+      "output": "three\ngzip: nope.gz: No such file or directory\n1\n\ngzip: n.gz: not in gzip format\n1\none\ntwo\nthree\ngzip: a: unknown suffix -- ignored\n2\n",
+      "status": 0
+    },
+    {
+      "script": "gzip -c a | gunzip -c | tail -1; echo hi | gunzip; echo $?; cat a | gzip | zcat; gzip a; echo b > a; gunzip -f a.gz; cat a; gzip -r d; ls d",
+      "output": "three\n\ngzip: stdin: not in gzip format\n1\none\ntwo\nthree\none\ntwo\nthree\nx.gz\n",
+      "status": 0
+    },
+    {
+      "script": "gzip a; zgrep -n two a.gz; zgrep -c nope a.gz; echo $?; zcat a.gz | wc -l; file a.gz | cut -d, -f1",
+      "output": "2:two\n0\n1\n3\na.gz: gzip compressed data\n",
+      "status": 0
+    },
+    {
+      "script": "bzip2 nope; bunzip2 n.bz2; echo $?; bzip2 d; bzip2 -k a; bzip2 -k a; echo $?; bzcat a.bz2; bzip2 a.bz2; bzcat a; echo $?; echo hi | bunzip2; ls; bunzip2 a.bz2",
+      "output": "bzip2: Can't open input file nope: No such file or directory.\nbunzip2: n.bz2 is not a bzip2 file.\n2\nbzip2: Input file d is a directory.\nbzip2: Output file a.bz2 already exists.\n1\none\ntwo\nthree\nbzip2: Input file a.bz2 already has .bz2 suffix.\nbzcat: a is not a bzip2 file.\n2\nbunzip2: (stdin) is not a bzip2 file.\na\na.bz2\ncase.sh\nd\nn.bz2\nn.gz\nn.xz\nbunzip2: Output file a already exists.\n",
+      "status": 1
+    },
+    {
+      "script": "xz nope; unxz n.xz; echo $?; xz d; echo $?; xz a; ls; xzcat a.xz; unxz a.xz; cat a; unxz a; echo $?; xz -k a; xz -k a; echo hi | xz | unxz; echo hi | unxz; xz a.xz; echo $?",
+      "output": "xz: nope: No such file or directory\nunxz: n.xz: File format not recognized\n1\nxz: d: Is a directory, skipping\n2\na.xz\ncase.sh\nd\nn.bz2\nn.gz\nn.xz\none\ntwo\nthree\none\ntwo\nthree\nunxz: a: File format not recognized\n1\nxz: a.xz: File exists\nhi\nunxz: (stdin): File format not recognized\nxz: a.xz: File already has `.xz' suffix, skipping\n2\n",
+      "status": 0
+    },
+    {
+      "script": "tar czf t.tgz a d; gunzip t.tgz; ls; tar tf t.tar",
+      "output": "a\ncase.sh\nd\nn.bz2\nn.gz\nn.xz\nt.tar\na\nd/\nd/x\n",
+      "status": 0
+    }
+  ]
+}

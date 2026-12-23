@@ -7,8 +7,11 @@
  * tool would have produced travels in the header: base64 is bigger than what it
  * encodes, and an archive larger than its files would teach the wrong thing.
  */
+import { byteLength, fromBytes, isZeros, toBytes } from "./bytes";
 
-export type ArchiveKind = "gzip" | "tar" | "zip";
+/** What squeezes one file. */
+export type Compression = "gzip" | "bzip2" | "xz";
+export type ArchiveKind = Compression | "tar" | "zip";
 
 export interface ArchiveEntry {
   /** Path inside the archive, without a leading "/". Directories end in "/". */
@@ -23,18 +26,17 @@ export interface ArchiveEntry {
 
 const MAGIC: Record<ArchiveKind, string> = {
   gzip: "\u001f\u008b\u0008",
+  bzip2: "BZh91AY&SY",
+  xz: "\udcfd7zXZ\u0000",
   tar: "ustar\u0000",
   zip: "PK\u0003\u0004",
 };
 
-/** Bytes the text takes in UTF-8. */
-const utf8Length = (text: string) => new TextEncoder().encode(text).length;
-
 const encode = (text: string) =>
-  btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join(""));
+  btoa(Array.from(isZeros(text) ? new TextEncoder().encode(text) : toBytes(text), (b) => String.fromCharCode(b)).join(""));
 
 const decode = (packed: string) =>
-  new TextDecoder().decode(Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)));
+  fromBytes(Uint8Array.from(atob(packed), (c) => c.charCodeAt(0)));
 
 const seal = (kind: ArchiveKind, payload: string, size: number) =>
   `${MAGIC[kind]}${size.toString(36)}\u0000${encode(payload)}`;
@@ -58,14 +60,29 @@ const open = (kind: ArchiveKind, content: string): { size: number; payload: stri
 /** Size in bytes a file with this content has on disk. */
 export const contentSize = (content: string): number => {
   const kind = archiveKind(content);
-  return (kind && open(kind, content)?.size) || utf8Length(content);
+  return (kind && open(kind, content)?.size) || byteLength(content);
 };
 
-/** Text shrinks to a bit under half; tiny files grow, as they do with real gzip. */
-const deflated = (bytes: number) => Math.round(bytes < 100 ? bytes : 60 + bytes * 0.42);
+/** How far text shrinks, and what the smallest file of the format takes. */
+const SHRINK: Record<Compression, { ratio: number; empty: number }> = {
+  gzip: { ratio: 0.42, empty: 24 },
+  bzip2: { ratio: 0.36, empty: 40 },
+  xz: { ratio: 0.38, empty: 56 },
+};
+/** Tiny files grow, as they do with the real programs. */
+const shrunk = (content: string, ratio = SHRINK.gzip.ratio) => {
+  const bytes = contentSize(content);
+  if (isZeros(content)) return Math.round(bytes / 1000);
+  // What is packed already does not shrink again.
+  const packed = archiveKind(content);
+  return Math.round(bytes < 100 || (packed && packed !== "tar") ? bytes : 60 + bytes * ratio);
+};
 
-export const gzip = (content: string) => seal("gzip", content, 24 + deflated(contentSize(content)));
-export const gunzip = (content: string): string | null => open("gzip", content)?.payload ?? null;
+export const compress = (kind: Compression, content: string) => seal(kind, content, SHRINK[kind].empty + shrunk(content, SHRINK[kind].ratio));
+/** What the file held, or null when it is not in that format. */
+export const decompress = (kind: Compression, content: string): string | null => open(kind, content)?.payload ?? null;
+export const gzip = (content: string) => compress("gzip", content);
+export const gunzip = (content: string) => decompress("gzip", content);
 
 const parseEntries = (payload: string | undefined): ArchiveEntry[] | null =>
   payload === undefined ? null : (JSON.parse(payload) as ArchiveEntry[]);
@@ -79,5 +96,5 @@ export const packTar = (entries: ArchiveEntry[], size?: number) => {
 export const unpackTar = (content: string) => parseEntries(open("tar", content)?.payload);
 
 export const packZip = (entries: ArchiveEntry[]) =>
-  seal("zip", JSON.stringify(entries), entries.reduce((n, e) => n + 130 + deflated(contentSize(e.content ?? "")), 22));
+  seal("zip", JSON.stringify(entries), entries.reduce((n, e) => n + 130 + shrunk(e.content ?? ""), 22));
 export const unpackZip = (content: string) => parseEntries(open("zip", content)?.payload);

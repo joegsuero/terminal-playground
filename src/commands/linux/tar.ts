@@ -1,5 +1,5 @@
 import { Command, TerminalLine } from "@/types/types";
-import { ArchiveEntry, archiveKind, contentSize, gunzip, gzip, packTar, unpackTar } from "@/lib/archive";
+import { ArchiveEntry, archiveKind, compress, Compression, contentSize, decompress, packTar, unpackTar } from "@/lib/archive";
 import { formatDateForLs } from "@/lib/terminalUtils";
 import { CommandFs, err, info, joinPath, out, parseFlags, text } from "./util";
 
@@ -37,6 +37,9 @@ export const extractEntries = (fs: CommandFs, entries: ArchiveEntry[], dir: stri
   return failed;
 };
 
+/** What -a makes of the name of the archive. */
+const BY_NAME: Record<string, Compression> = { ".gz": "gzip", ".tgz": "gzip", ".bz2": "bzip2", ".tbz2": "bzip2", ".xz": "xz", ".txz": "xz" };
+
 const USAGE = "Try 'tar --help' or 'tar --usage' for more information.";
 const FAILED = "tar: Exiting with failure status due to previous errors";
 
@@ -46,7 +49,7 @@ export const tar: Command = {
   execute: (args, session, _history, stdin) => {
     const fs = session as CommandFs;
     // The old style without a dash is still what most tutorials use: tar czf x.tgz dir
-    const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJ]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
+    const argv = args[0] && !args[0].startsWith("-") && /^[cxtzvfjJaprk]+$/.test(args[0]) ? [`-${args[0]}`, ...args.slice(1)] : args;
     const o = parseFlags(argv, {
       value: "fC",
       long: ["create", "extract", "get", "list", "verbose", "gzip"],
@@ -86,7 +89,9 @@ export const tar: Command = {
       if (verbose) entries.forEach((e) => lines.push(out(e.path)));
 
       const packed = packTar(entries);
-      const content = o.has("z", "gzip") ? gzip(packed) : packed;
+      const byName = o.has("a", "auto-compress") ? Object.entries(BY_NAME).find(([ending]) => file?.endsWith(ending))?.[1] : undefined;
+      const squeeze = o.has("z", "gzip") ? "gzip" : o.has("j", "bzip2") ? "bzip2" : o.has("J", "xz") ? "xz" : byName;
+      const content = squeeze ? compress(squeeze, packed) : packed;
       if (!file || file === "-") lines.push(...text(content));
       else if (!fs.createFile(file, content)) {
         return [...lines, err(`tar: ${file}: Cannot open: ${fs.problem}\ntar: Error is not recoverable: exiting now`)];
@@ -103,7 +108,8 @@ export const tar: Command = {
       content = archive.content;
     }
     // Real tar works out the compression by itself when reading, with or without -z.
-    const plain = archiveKind(content) === "gzip" ? gunzip(content) : content;
+    const kind = archiveKind(content);
+    const plain = kind === "gzip" || kind === "bzip2" || kind === "xz" ? decompress(kind, content) : content;
     const entries = plain === null ? null : unpackTar(plain);
     if (!entries) return [err(`tar: This does not look like a tar archive\n${FAILED}`)];
 

@@ -1,13 +1,18 @@
 import { Command } from "@/types/types";
 import { archiveKind } from "@/lib/archive";
+import { isZeros } from "@/lib/bytes";
 import { CommandFs, err, out } from "./util";
 
 const describe = (content: string): string => {
   if (content === "") return "empty";
   const kind = archiveKind(content);
   if (kind === "gzip") return "gzip compressed data, from Unix";
+  if (kind === "bzip2") return "bzip2 compressed data, block size = 900k";
+  if (kind === "xz") return "XZ compressed data, checksum CRC64";
   if (kind === "tar") return "POSIX tar archive (GNU)";
   if (kind === "zip") return "Zip archive data, at least v1.0 to extract";
+  // eslint-disable-next-line no-control-regex
+  if (isZeros(content) || /\u0000|(?<![\ud800-\udbff])[\udc80-\udcff]/.test(content)) return "data";
   const shebang = content.match(/^#!\s*(\S*\/)?(env\s+)?(\S+)/);
   if (shebang) {
     const name = shebang[3];
@@ -23,7 +28,7 @@ const describe = (content: string): string => {
     }
   }
   // eslint-disable-next-line no-control-regex
-  return /[^\x00-\x7f]/.test(content) ? "Unicode text, UTF-8 text" : "ASCII text";
+  return (/[^\x00-\x7f]/.test(content) ? "Unicode text, UTF-8 text" : "ASCII text") + (/\r\n/.test(content) ? ", with CRLF line terminators" : content.includes("\n") ? "" : ", with no line terminators");
 };
 
 export const file: Command = {

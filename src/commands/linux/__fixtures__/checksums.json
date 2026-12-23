@@ -1,0 +1,85 @@
+{
+  "files": {
+    "a.txt": "one\ntwo\nthree\n",
+    "b.txt": "beta two\n",
+    "empty.txt": "",
+    "d/c.txt": "gamma\n"
+  },
+  "cases": [
+    {
+      "script": "md5sum a.txt b.txt; sha1sum a.txt; sha224sum b.txt; sha256sum a.txt empty.txt; sha384sum b.txt; sha512sum b.txt; b2sum a.txt",
+      "output": "deed54b823522e0525693b090363f9df  a.txt\n06ce6bbffaef04812634a2396a315797  b.txt\n98ce56098daf1a2ffe03a0d108ea841f1e4e6c69  a.txt\nffd055e88dd01a4a4fc14f7f19c54645b9136214749d8088b2f22b37  b.txt\nb6285c57e8797db5d4c51c80d6f11938afda9b11c6a003549709189e9b4b92a2  a.txt\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty.txt\nca7ff907071ac32992d1c9d825a988648d92baaa2c1a068973c36d06463bd78c671d27e5575a204c9b0d416fccef9552  b.txt\nce65c7268b9c1aaedf32c315c4bdf4d5bd2196cae8b81b389aae56f6ae1f6bcf729678fc34a0bf60f0bb55166bc492f6264c0189593fff1b773e88419908eae5  b.txt\ndc95ce6fe6b573b607deda3d7cad9d54ac650f9522319b137e22c682aed1934928ecc62f4f4d039b9d6be1f867dc1f1ba4e69888e7564c9f2ec321b1091beb1a  a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "echo hello | md5sum; echo hello | sha256sum -; printf '' | sha1sum",
+      "output": "b1946ac92492d2347c6235b4d2611184  -\n5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  -\nda39a3ee5e6b4b0d3255bfef95601890afd80709  -\n",
+      "status": 0
+    },
+    {
+      "script": "sha256sum a.txt b.txt > SUMS; sha256sum -c SUMS; echo $?",
+      "output": "a.txt: OK\nb.txt: OK\n0\n",
+      "status": 0
+    },
+    {
+      "script": "sha256sum a.txt b.txt > SUMS; echo x >> b.txt; sha256sum -c SUMS 2>&1; echo $?",
+      "output": "a.txt: OK\nb.txt: FAILED\nsha256sum: WARNING: 1 computed checksum did NOT match\n1\n",
+      "status": 0
+    },
+    {
+      "script": "md5sum a.txt b.txt > S; rm b.txt; md5sum -c S 2>&1; echo $?",
+      "output": "a.txt: OK\nmd5sum: b.txt: No such file or directory\nb.txt: FAILED open or read\nmd5sum: WARNING: 1 listed file could not be read\n1\n",
+      "status": 0
+    },
+    {
+      "script": "md5sum a.txt b.txt > S; rm b.txt; md5sum --ignore-missing -c S 2>&1; echo $?; md5sum --quiet -c S 2>&1; echo $?; md5sum --status -c S 2>&1; echo $?",
+      "output": "a.txt: OK\n0\nmd5sum: b.txt: No such file or directory\nb.txt: FAILED open or read\nmd5sum: WARNING: 1 listed file could not be read\n1\nmd5sum: b.txt: No such file or directory\n1\n",
+      "status": 0
+    },
+    {
+      "script": "md5sum -c a.txt 2>&1; echo $?",
+      "output": "md5sum: a.txt: no properly formatted checksum lines found\n1\n",
+      "status": 0
+    },
+    {
+      "script": "(md5sum a.txt; echo nonsense) > S; md5sum -c S 2>&1; echo $?; md5sum --strict -w -c S 2>&1; echo $?",
+      "output": "a.txt: OK\nmd5sum: WARNING: 1 line is improperly formatted\n0\na.txt: OK\nmd5sum: S: 2: improperly formatted MD5 checksum line\nmd5sum: WARNING: 1 line is improperly formatted\n1\n",
+      "status": 0
+    },
+    {
+      "script": "md5sum nope a.txt d 2>&1; echo $?",
+      "output": "md5sum: nope: No such file or directory\ndeed54b823522e0525693b090363f9df  a.txt\nmd5sum: d: Is a directory\n1\n",
+      "status": 0
+    },
+    {
+      "script": "sha256sum --tag a.txt; sha256sum -b a.txt; sha256sum --tag a.txt | sha256sum -c",
+      "output": "SHA256 (a.txt) = b6285c57e8797db5d4c51c80d6f11938afda9b11c6a003549709189e9b4b92a2\nb6285c57e8797db5d4c51c80d6f11938afda9b11c6a003549709189e9b4b92a2 *a.txt\na.txt: OK\n",
+      "status": 0
+    },
+    {
+      "script": "cksum a.txt b.txt; echo hi | cksum; cksum -a sha256 a.txt; cksum -a md5 --untagged a.txt; cksum -a sha1 a.txt b.txt | cksum -c",
+      "output": "3358846701 14 a.txt\n455034667 9 b.txt\n1479881546 3\nSHA256 (a.txt) = b6285c57e8797db5d4c51c80d6f11938afda9b11c6a003549709189e9b4b92a2\ndeed54b823522e0525693b090363f9df  a.txt\na.txt: OK\nb.txt: OK\n",
+      "status": 0
+    },
+    {
+      "script": "md5sum -q a.txt 2>&1; echo $?",
+      "output": "md5sum: invalid option -- 'q'\nTry 'md5sum --help' for more information.\n1\n",
+      "status": 0
+    },
+    {
+      "script": "find . -name '*.txt' -exec md5sum {} + | sort -k2 | awk '{print $1}'",
+      "output": "deed54b823522e0525693b090363f9df\n06ce6bbffaef04812634a2396a315797\n303febb9068384eca46b5b6516843b35\nd41d8cd98f00b204e9800998ecf8427e\n",
+      "status": 0
+    },
+    {
+      "script": "cksum -a foo a.txt 2>&1 | head -2",
+      "output": "cksum: invalid argument ‘foo’ for ‘--algorithm’\nValid arguments are:\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"$(sha256sum < a.txt | cut -d' ' -f1)  a.txt\" | sha256sum --check",
+      "output": "a.txt: OK\n",
+      "status": 0
+    }
+  ]
+}

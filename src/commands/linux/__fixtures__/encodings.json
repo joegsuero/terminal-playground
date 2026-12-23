@@ -1,0 +1,81 @@
+{
+  "files": {
+    "a.txt": "one\ntwo\nthree\n",
+    "b.txt": "one\ntwO\nthree\nfour\n",
+    "bin.txt": "tab\there é ñ 漢\nend\n",
+    "long.txt": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog again and again.\n",
+    "dir/x": "x\n"
+  },
+  "cases": [
+    {
+      "script": "echo hello | base64; echo aGVsbG8K | base64 -d; base64 long.txt; base64 -w 20 long.txt; base64 -w0 a.txt; echo",
+      "output": "aGVsbG8K\nhello\nVGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZy4gVGhlIHF1aWNrIGJy\nb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZyBhZ2FpbiBhbmQgYWdhaW4uCg==\nVGhlIHF1aWNrIGJyb3du\nIGZveCBqdW1wcyBvdmVy\nIHRoZSBsYXp5IGRvZy4g\nVGhlIHF1aWNrIGJyb3du\nIGZveCBqdW1wcyBvdmVy\nIHRoZSBsYXp5IGRvZyBh\nZ2FpbiBhbmQgYWdhaW4u\nCg==\nb25lCnR3bwp0aHJlZQo=\n",
+      "status": 0
+    },
+    {
+      "script": "base64 nope 2>&1; echo $?; echo 'aGVs!bG8K' | base64 -d 2>&1; echo $?; echo 'aGVs!bG8K' | base64 -di; echo aGVsbG8 | base64 -d; echo $?",
+      "output": "base64: nope: No such file or directory\n1\nhelbase64: invalid input\n1\nhello\nhellobase64: invalid input\n1\n",
+      "status": 0
+    },
+    {
+      "script": "echo -n fo | base64; echo -n f | base32; base32 a.txt; base32 a.txt | base32 -d; base64 a b 2>&1; echo $?",
+      "output": "Zm8=\nMY======\nN5XGKCTUO5XQU5DIOJSWKCQ=\none\ntwo\nthree\nbase64: extra operand ‘b’\nTry 'base64 --help' for more information.\n1\n",
+      "status": 0
+    },
+    {
+      "script": "base64 dir 2>&1; echo $?; base64 -w x a.txt 2>&1; echo $?; base64 -w 2>&1; echo $?",
+      "output": "base64: read error: Is a directory\n1\nbase64: invalid wrap size: ‘x’\n1\nbase64: option requires an argument -- 'w'\nTry 'base64 --help' for more information.\n1\n",
+      "status": 0
+    },
+    {
+      "script": "od a.txt; od -c a.txt; od -An -tx1 a.txt; od -t x1z a.txt; od -A x -t x1 bin.txt; od -A d -c bin.txt",
+      "output": "0000000 067157 005145 073564 005157 064164 062562 005145\n0000016\n0000000   o   n   e  \\n   t   w   o  \\n   t   h   r   e   e  \\n\n0000016\n 6f 6e 65 0a 74 77 6f 0a 74 68 72 65 65 0a\n0000000 6f 6e 65 0a 74 77 6f 0a 74 68 72 65 65 0a        >one.two.three.<\n0000016\n000000 74 61 62 09 68 65 72 65 20 c3 a9 20 c3 b1 20 e6\n000010 bc a2 0a 65 6e 64 0a\n000017\n0000000   t   a   b  \\t   h   e   r   e     303 251     303 261     346\n0000016 274 242  \\n   e   n   d  \\n\n0000023\n",
+      "status": 0
+    },
+    {
+      "script": "od -b a.txt; od -x a.txt; od -d a.txt; od -t d1 a.txt; od -t u4 a.txt; od -a a.txt; od -tx4 -N 8 a.txt; od -j 4 -N 3 -c a.txt",
+      "output": "0000000 157 156 145 012 164 167 157 012 164 150 162 145 145 012\n0000016\n0000000 6e6f 0a65 7774 0a6f 6874 6572 0a65\n0000016\n0000000 28271  2661 30580  2671 26740 25970  2661\n0000016\n0000000  111  110  101   10  116  119  111   10  116  104  114  101  101   10\n0000016\n0000000  174419567  175077236 1701996660       2661\n0000016\n0000000   o   n   e  nl   t   w   o  nl   t   h   r   e   e  nl\n0000016\n0000000 0a656e6f 0a6f7774\n0000010\n0000004   t   w   o\n0000007\n",
+      "status": 0
+    },
+    {
+      "script": "od -c -t x1 a.txt; od -w8 -c a.txt; od -t o1 -N 5 a.txt; od -tx8 a.txt; od -i a.txt; od -l a.txt",
+      "output": "0000000   o   n   e  \\n   t   w   o  \\n   t   h   r   e   e  \\n\n         6f  6e  65  0a  74  77  6f  0a  74  68  72  65  65  0a\n0000016\n0000000   o   n   e  \\n   t   w   o  \\n\n0000010   t   h   r   e   e  \\n\n0000016\n0000000 157 156 145 012 164\n0000005\n0000000 0a6f77740a656e6f 00000a6565726874\n0000016\n0000000   174419567   175077236  1701996660        2661\n0000016\n0000000   751951003068493423       11430609971316\n0000016\n",
+      "status": 0
+    },
+    {
+      "script": "printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab' | od -c; printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' | od -v -An -c",
+      "output": "0000000   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a\n*\n0000100   a   b\n0000102\n   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a\n   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a\n   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a\n   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a   a\n",
+      "status": 0
+    },
+    {
+      "script": "od nope 2>&1; echo $?; od -A q a.txt 2>&1; echo $?",
+      "output": "od: nope: No such file or directory\n1\nod: invalid output address radix 'q'; it must be one character from [doxn]\n1\n",
+      "status": 0
+    },
+    {
+      "script": "printf '\\xff\\x00\\x01' | od -tx1; printf '\\303\\251' ; printf '\\xff' | wc -c",
+      "output": "0000000 ff 00 01\n0000003\né1\n",
+      "status": 0
+    },
+    {
+      "script": "strings bin.txt; strings -n 2 bin.txt; strings -t d a.txt; strings -t x -n 3 a.txt; strings -3 a.txt; strings nope 2>&1; echo $?",
+      "output": "tab\there \ntab\there \nend\n      8 three\n      0 one\n      4 two\n      8 three\none\ntwo\nthree\nstrings: 'nope': No such file\n1\n",
+      "status": 0
+    },
+    {
+      "script": "cmp a.txt b.txt; echo $?; cmp a.txt a.txt; echo $?; cmp -l a.txt b.txt 2>/dev/null; cmp -s a.txt b.txt; echo $?; cmp -b a.txt b.txt",
+      "output": "a.txt b.txt differ: byte 7, line 2\n1\n0\n 7 157 117\n1\na.txt b.txt differ: byte 7, line 2 is 157 o 117 O\n",
+      "status": 1
+    },
+    {
+      "script": "head -3 b.txt | cmp - b.txt 2>&1; echo $?; cmp a.txt nope 2>&1; echo $?; cmp -n 5 a.txt b.txt; echo $?; cmp 2>&1; echo $?; cmp -bl a.txt b.txt 2>/dev/null",
+      "output": "cmp: EOF on - after byte 14, line 3\n1\ncmp: nope: No such file or directory\n2\n0\ncmp: missing operand after 'cmp'\ncmp: Try 'cmp --help' for more information.\n2\n 7 157 o    117 O\n",
+      "status": 1
+    },
+    {
+      "script": "printf 'ab' > s; printf 'abc' > t; cmp s t 2>&1; printf '' > e; cmp e t 2>&1; printf 'a\\nb' > u; printf 'a\\nbc' > v; cmp u v 2>&1",
+      "output": "cmp: EOF on s after byte 2, in line 1\ncmp: EOF on e which is empty\ncmp: EOF on u after byte 3, in line 2\n",
+      "status": 1
+    }
+  ]
+}

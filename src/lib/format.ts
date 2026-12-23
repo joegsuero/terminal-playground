@@ -1,17 +1,19 @@
 /** printf: used by the command and by awk. */
+import { byteText, rejoin } from "./bytes";
 
 const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", f: "\f", v: "\v", e: "\x1b", E: "\x1b", "\\": "\\", '"': '"', "'": "'" };
 
 /** \n, \t, \033, \x41, \u00e9... A lone backslash stays. */
 export const unescape = (text: string, zeroOctal = false): string =>
-  text.replace(
+  rejoin(text.replace(
     zeroOctal ? /\\(0[0-7]{0,3}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|[\s\S])/g : /\\([0-7]{1,3}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|[\s\S])/g,
     (whole, code: string) => {
-      if (/^[0-7]/.test(code)) return String.fromCharCode(parseInt(code, 8));
-      if (/^[xu]./.test(code)) return String.fromCharCode(parseInt(code.slice(1), 16));
+      if (/^[0-7]/.test(code)) return byteText(parseInt(code, 8) & 0xff);
+      if (/^x./.test(code)) return byteText(parseInt(code.slice(1), 16));
+      if (/^u./.test(code)) return String.fromCharCode(parseInt(code.slice(1), 16));
       return ESCAPES[code] ?? whole;
     }
-  );
+  ));
 
 const SPEC = /%([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+)?)?([a-zA-Z%])/g;
 

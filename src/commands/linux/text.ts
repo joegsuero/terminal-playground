@@ -1,21 +1,31 @@
 /** Filters: they read files or standard input and write text. */
 import { Command, TerminalLine } from "@/types/types";
+import { contentSize } from "@/lib/archive";
+import { toBytes } from "@/lib/bytes";
 import { unescape } from "@/lib/format";
-import { badFlag, CommandFs, err, lines, linesOf, parseFlags, readSources, text } from "./util";
-
-const named = (cmd: string) => (name: string, reason: string) => `${cmd}: ${name}: ${reason}`;
+import { badFlag, CommandFs, err, lines, linesOf, named, parseFlags, readSources, text } from "./util";
 
 /** True when no operand names a file, so the text comes from the keyboard. */
 const fromKeyboard = (value: string) => (args: string[]) => parseFlags(args, { value }).operands.every((f) => f === "-");
 
 // ---- cat, tac, nl, rev -----------------------------------------------------------
 
+/** How -v shows a byte that is not text: ^M, ^[, M-C. */
+const visible = (line: string) =>
+  // eslint-disable-next-line no-control-regex
+  line.replace(/[\x00-\x08\x0b-\x1f\x7f]|[^\x00-\x7f]+/g, (c) =>
+    Array.from(toBytes(c), (b) => {
+      const low = b & 0x7f;
+      return (b > 127 ? "M-" : "") + (low < 32 ? `^${String.fromCharCode(low + 64)}` : low === 127 ? "^?" : String.fromCharCode(low));
+    }).join("")
+  );
+
 export const cat: Command = {
   name: "cat",
   description: "Print files, one after another",
   readsKeyboard: fromKeyboard(""),
   execute: (args, fs: CommandFs, _history, stdin) => {
-    const f = parseFlags(args, { bool: "nbsEATvetu", long: ["number", "number-nonblank", "squeeze-blank", "show-ends", "show-tabs", "show-all"] });
+    const f = parseFlags(args, { bool: "nbsEATvetu", long: ["number", "number-nonblank", "squeeze-blank", "show-ends", "show-tabs", "show-all", "show-nonprinting"] });
     if (f.unknown) return [badFlag("cat", f.unknown)];
     const { sources, problems } = readSources(fs, f.operands, stdin, named("cat"));
     let content = sources.map((s) => s.content).join("");
@@ -28,7 +38,8 @@ export const cat: Command = {
       if (f.has("s", "squeeze-blank")) rows = rows.filter((l, i) => l !== "" || rows[i - 1] !== "");
       let n = 0;
       rows = rows.map((l, i) => {
-        const shown = f.has("T", "A", "t", "show-tabs", "show-all") ? l.replace(/\t/g, "^I") : l;
+        const seen = f.has("v", "A", "e", "t", "show-nonprinting", "show-all") ? visible(l) : l;
+        const shown = f.has("T", "A", "t", "show-tabs", "show-all") ? seen.replace(/\t/g, "^I") : seen;
         const end = ends && (i < rows.length - 1 || complete) ? "$" : "";
         return (number && !(nonBlank && l === "") ? `${String(++n).padStart(6)}\t` : "") + shown + end;
       });
@@ -125,7 +136,7 @@ export const wc: Command = {
         ...(all || f.has("l", "lines") ? [s.content.split("\n").length - 1] : []),
         ...(all || f.has("w", "words") ? [(s.content.match(/\S+/g) ?? []).length] : []),
         ...(f.has("m", "chars") ? [[...s.content].length] : []),
-        ...(all || f.has("c", "bytes") ? [new TextEncoder().encode(s.content).length] : []),
+        ...(all || f.has("c", "bytes") ? [contentSize(s.content)] : []),
         ...(f.has("L", "max-line-length") ? [Math.max(0, ...linesOf(s.content).map((l) => l.length))] : []),
       ],
     }));
@@ -134,7 +145,7 @@ export const wc: Command = {
     if (f.operands.length > 1 && rows.length > 0) rows.push({ name: "total", counts: total });
 
     // Columns are as wide as the largest size; text from a pipe gets a width of 7.
-    const sizes = sources.reduce((n, s) => n + new TextEncoder().encode(s.content).length, 0);
+    const sizes = sources.reduce((n, s) => n + contentSize(s.content), 0);
     const single = rows.length === 1 && rows[0].counts.length === 1;
     const width = single ? 1 : f.operands.length === 0 || f.operands.includes("-") ? 7 : String(sizes).length;
     return [...problems, ...lines(rows.map((r) => r.counts.map((n) => String(n).padStart(width)).join(" ") + (r.name ? ` ${r.name}` : "")))];
@@ -156,7 +167,7 @@ const sizeOf = (s: string) => {
 };
 const MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
 
-const byText = (a: string, b: string) => {
+export const byText = (a: string, b: string) => {
   // Like a UTF-8 locale: letters first by themselves, then by case.
   const plain = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, "");
   return plain(a).localeCompare(plain(b), "en") || a.localeCompare(b, "en");

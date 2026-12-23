@@ -15,7 +15,7 @@ import { wget } from "./wget";
 import { curl } from "./curl";
 import { file } from "./file";
 import { tar } from "./tar";
-import { gunzip, gzip, unzip, zip } from "./compress";
+import { compressors, unzip, zip } from "./compress";
 import { getent, hostname, netstat, nslookup, ss } from "./net";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
@@ -35,6 +35,13 @@ import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
 import { basename, dirname, stat, sleep } from "./misc";
+import { checksums } from "./checksums";
+import { patch } from "./patch";
+import { pieces } from "./pieces";
+import { columns } from "./columns";
+import { encoders } from "./encode";
+import { fileops } from "./fileops";
+import { numbers } from "./numbers";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
@@ -84,8 +91,7 @@ export const commands: Record<string, Command> = {
   which: which,
   file: file,
   tar: tar,
-  gzip: gzip,
-  gunzip: gunzip,
+  ...compressors,
   zip: zip,
   unzip: unzip,
   sort: sort,
@@ -133,4 +139,11 @@ export const commands: Record<string, Command> = {
   stat: stat,
   diff: diff,
   sleep: sleep,
+  ...checksums,
+  patch,
+  ...pieces,
+  ...columns,
+  ...encoders,
+  ...fileops,
+  ...numbers,
 };

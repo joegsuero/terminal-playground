@@ -1,4 +1,6 @@
 /** What `man`, `--help` and `help NAME` say about each command. */
+import { bytesPages } from "./pages/bytes";
+import { textPages } from "./pages/text";
 
 export interface Manual {
   synopsis: string;
@@ -87,4 +89,6 @@ export const manual: Record<string, Manual> = {
   which: { synopsis: "which NAME...", examples: [["which ls", "where a program is"]] },
   sleep: { synopsis: "sleep NUMBER[s|m|h]", examples: [["sleep 2 && echo done", "wait two seconds"]] },
   bash: { synopsis: "bash [-x] [-c COMMAND] [SCRIPT [ARGUMENT]...]", options: [["-x", "show each command before it runs"], ["-c COMMAND", "run this text"]], examples: [["bash script.sh one two", "run a script with arguments"]] },
+  ...bytesPages,
+  ...textPages,
 };

@@ -1,80 +1,193 @@
-/** gzip, gunzip, zip and unzip, on the formats of lib/archive. */
+/** gzip, bzip2, xz, zip and their opposites, on the formats of lib/archive. */
 import { Command, TerminalLine } from "@/types/types";
-import { archiveKind, contentSize, gunzip as inflate, gzip as deflate, packZip, unpackZip } from "@/lib/archive";
-import { CommandFs, err, out, parseFlags, text } from "./util";
+import { compress, Compression, contentSize, decompress, packZip, unpackZip } from "@/lib/archive";
+import type { ProcessIO, Running } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
+import { grep } from "./grep";
+import { less } from "./pagers";
+import { badFlag, CommandFs, err, info, joinPath, lines, out, parseFlags, text } from "./util";
 import { collectEntries, extractEntries } from "./tar";
 
-const runGzip = (cmd: "gzip" | "gunzip", args: string[], fs: CommandFs, stdin?: string): TerminalLine[] => {
-  const o = parseFlags(args, { long: ["decompress", "keep", "stdout", "force", "list"] });
-  const unpack = cmd === "gunzip" || o.has("d", "decompress");
-  const keep = o.has("k", "keep");
-  const toStdout = o.has("c", "stdout");
+interface Format {
+  suffix: string;
+  /** Other endings it knows, and what they become: .tgz is a .tar. */
+  short: [suffix: string, plain: string][];
+  /** What it says when something is wrong: `cmd` is the name it was called by. */
+  missing: (cmd: string, name: string, reason: string) => string;
+  notPacked: (cmd: string, name: string) => string;
+  directory: (cmd: string, name: string) => string;
+  already: (cmd: string, name: string) => string;
+  noSuffix: (cmd: string, name: string) => string;
+  exists: (cmd: string, name: string) => string;
+  /** Exit statuses of a file that is not packed, and of one it leaves alone. */
+  bad: number;
+  skipped: number;
+  /** What -v says of a file. */
+  report: (name: string, before: number, after: number, target: string, unpack: boolean, keep: boolean) => string;
+}
 
-  if (o.operands.length === 0) {
-    if (stdin === undefined) return [err(`${cmd}: compressed data not written to a terminal. Use -f to force compression.\nFor help, type: ${cmd} -h`)];
-    if (!unpack) return text(deflate(stdin));
-    const plain = inflate(stdin);
-    return plain === null ? [err(`${cmd}: stdin: not in gzip format`)] : text(plain);
-  }
+const percent = (before: number, after: number) => `${(before === 0 ? 0 : (1 - after / before) * 100).toFixed(1)}%`.padStart(6);
 
-  const lines: TerminalLine[] = [];
-  for (const name of o.operands) {
-    const item = fs.getFile(name);
-    if (!item) {
-      lines.push(err(`${cmd}: ${name}: ${fs.whyMissing(name)}`));
-      continue;
-    }
-    if (item.type === "directory") {
-      lines.push(err(`${cmd}: ${name} is a directory -- ignored`));
-      continue;
-    }
-    if (!fs.can(name, "r")) {
-      lines.push(err(`${cmd}: ${name}: Permission denied`));
-      continue;
-    }
-    const content = item.content ?? "";
-    if (!unpack && name.endsWith(".gz")) {
-      lines.push(err(`${cmd}: ${name} already has .gz suffix -- unchanged`));
-      continue;
-    }
-    if (unpack && archiveKind(content) !== "gzip") {
-      lines.push(err(`${cmd}: ${name}: not in gzip format`));
-      continue;
-    }
-    const result = unpack ? inflate(content)! : deflate(content);
-    if (toStdout) {
-      lines.push(...text(result));
-      continue;
-    }
-    const target = unpack ? name.replace(/\.tgz$/, ".tar").replace(/\.gz$/, "") : `${name}.gz`;
-    if (target === name) {
-      lines.push(err(`${cmd}: ${name}: unknown suffix -- ignored`));
-      continue;
-    }
-    if (fs.pathExists(target) && !o.has("f", "force")) {
-      lines.push(err(`${cmd}: ${target} already exists;\tnot overwritten`));
-      continue;
-    }
-    if (!fs.createFile(target, result)) {
-      lines.push(err(`${cmd}: ${target}: ${fs.problem}`));
-      continue;
-    }
-    fs.setPermissions(target, item.permissions);
-    if (!keep) fs.removeItem(name);
-  }
-  return lines;
+const FORMATS: Record<Compression, Format> = {
+  gzip: {
+    suffix: ".gz",
+    short: [[".tgz", ".tar"], [".taz", ".tar"]],
+    missing: (_, name, why) => `gzip: ${name}: ${why}`,
+    notPacked: (_, name) => `\ngzip: ${name}: not in gzip format`,
+    directory: (_, name) => `gzip: ${name} is a directory -- ignored`,
+    already: (_, name) => `gzip: ${name} already has .gz suffix -- unchanged`,
+    noSuffix: (_, name) => `gzip: ${name}: unknown suffix -- ignored`,
+    exists: (_, name) => `gzip: ${name} already exists;\tnot overwritten`,
+    bad: 1,
+    skipped: 2,
+    report: (name, before, after, target, _, keep) => `${name}:\t${percent(Math.max(before, after), Math.min(before, after))} -- ${keep ? "created" : "replaced with"} ${target}`,
+  },
+  bzip2: {
+    suffix: ".bz2",
+    short: [[".bz", ""], [".tbz2", ".tar"], [".tbz", ".tar"]],
+    missing: (cmd, name, why) => `${cmd}: Can't open input file ${name}: ${why}.`,
+    notPacked: (cmd, name) => `${cmd}: ${name} is not a bzip2 file.`,
+    directory: (cmd, name) => `${cmd}: Input file ${name} is a directory.`,
+    already: (cmd, name) => `${cmd}: Input file ${name} already has .bz2 suffix.`,
+    noSuffix: (cmd, name) => `${cmd}: Can't guess original name for ${name} -- using ${name}.out`,
+    exists: (cmd, name) => `${cmd}: Output file ${name} already exists.`,
+    bad: 2,
+    skipped: 1,
+    report: (name, before, after, _, unpack) => (unpack ? `  ${name}:   done` : `  ${name}:      ${(before / after).toFixed(3)}:1, ${((after * 8) / before).toFixed(3).padStart(6)} bits/byte, ${((1 - after / before) * 100).toFixed(2)}% saved, ${before} in, ${after} out.`),
+  },
+  xz: {
+    suffix: ".xz",
+    short: [[".txz", ".tar"]],
+    missing: (cmd, name, why) => `${cmd}: ${name}: ${why}`,
+    notPacked: (cmd, name) => `${cmd}: ${name}: File format not recognized`,
+    directory: (cmd, name) => `${cmd}: ${name}: Is a directory, skipping`,
+    already: (cmd, name) => `${cmd}: ${name}: File already has \`.xz' suffix, skipping`,
+    noSuffix: (cmd, name) => `${cmd}: ${name}: Filename has an unknown suffix, skipping`,
+    exists: (cmd, name) => `${cmd}: ${name}: File exists`,
+    bad: 1,
+    skipped: 2,
+    report: (name, before, after, _, unpack) => `${name}: ${unpack ? `${before} B / ${after} B` : `${after} B / ${before} B`} = ${(Math.min(before, after) / Math.max(before, after)).toFixed(3)}`,
+  },
 };
 
-export const gzip: Command = {
-  name: "gzip",
-  description: "Compress files (replaces file with file.gz)",
-  execute: (args, fs, _history, stdin) => runGzip("gzip", args, fs, stdin),
-};
+/** What `gzip -l` and `xz -l` print: how big each file was and is. */
+const listing = (kind: Compression, rows: { name: string; packed: number; plain: number }[]): TerminalLine[] =>
+  kind === "gzip"
+    ? lines(["         compressed        uncompressed  ratio uncompressed_name", ...rows.map((r) => `${String(r.packed).padStart(19)} ${String(r.plain).padStart(19)} ${percent(r.plain, r.packed)} ${r.name.replace(/\.gz$/, "")}`)])
+    : lines(["Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename", ...rows.map((r) => `    1       1 ${`${r.packed} B`.padStart(12)} ${`${r.plain} B`.padStart(12)}  ${(r.packed / r.plain).toFixed(3)}  CRC64   ${r.name}`)]);
 
-export const gunzip: Command = {
-  name: "gunzip",
-  description: "Decompress .gz files",
-  execute: (args, fs, _history, stdin) => runGzip("gunzip", args, fs, stdin),
+/** One of the programs that squeeze files: `unpack` and `toOutput` are what its name already says. */
+const squeezer = (cmd: string, kind: Compression, { unpack: opens = false, toOutput = false } = {}): Command => ({
+  name: cmd,
+  description: toOutput ? `Print what is inside ${FORMATS[kind].suffix} files` : opens ? `Decompress ${FORMATS[kind].suffix} files` : `Compress files: each becomes FILE${FORMATS[kind].suffix}`,
+  execute: () => [],
+  *run(args: string[], fs: ShellSession, io: ProcessIO): Running<number | void> {
+    const format = FORMATS[kind];
+    const o = parseFlags(args, { bool: "0123456789cdfhklnNqrtvze", long: ["decompress", "uncompress", "keep", "stdout", "to-stdout", "force", "list", "recursive", "test", "verbose", "quiet", "fast", "best", "compress", "no-name", "extreme"] });
+    if (o.unknown) {
+      io.write([badFlag(cmd, o.unknown)]);
+      return 1;
+    }
+    const unpack = opens || o.has("d", "decompress", "uncompress");
+    const print = toOutput || o.has("c", "stdout", "to-stdout");
+    const list = o.has("l", "list");
+    const test = o.has("t", "test");
+    const keep = o.has("k", "keep");
+    let status = 0;
+    const fail = (message: string, code = 1) => {
+      status = status || code;
+      io.write([err(message)]);
+    };
+
+    if (o.operands.length === 0 || (o.operands.length === 1 && o.operands[0] === "-")) {
+      if (!io.in || (!unpack && !test && io.interpreter.isLive(io))) {
+        const what = unpack ? "read from" : "written to";
+        fail(kind === "gzip" ? `gzip: compressed data not ${what} a terminal. Use -f to force ${unpack ? "de" : ""}compression.\nFor help, type: gzip -h` : `${cmd}: Compressed data cannot be ${what} a terminal\n${cmd}: Try \`${cmd} --help' for more information.`);
+        return status;
+      }
+      const input = io.in.rest();
+      const plain = unpack || test ? decompress(kind, input) : compress(kind, input);
+      if (plain === null) fail(format.notPacked(cmd, kind === "gzip" ? "stdin" : "(stdin)"), format.bad);
+      else if (!test) io.write(text(plain));
+      return status;
+    }
+
+    const rows: { name: string; packed: number; plain: number }[] = [];
+    const visit = function* (name: string): Running<void> {
+      // gzip looks for name.gz too when it is asked to open "name".
+      if (unpack && !fs.pathExists(name) && !name.endsWith(format.suffix) && kind === "gzip") name += format.suffix;
+      const item = fs.getFile(name);
+      if (!item) return fail(format.missing(cmd, name, fs.whyMissing(name)));
+      if (item.type === "directory") {
+        if (!o.has("r", "recursive")) return fail(format.directory(cmd, name), format.skipped);
+        for (const child of fs.getDirectory(name)) yield* visit(joinPath(name, child.name));
+        return;
+      }
+      if (!fs.can(name, "r")) return fail(format.missing(cmd, name, "Permission denied"));
+      const content = item.content ?? "";
+      if (list || test || unpack) {
+        const plain = decompress(kind, content);
+        if (plain !== null && list) return void rows.push({ name, packed: item.size, plain: contentSize(plain) });
+        if (plain === null && !(unpack && !print && !test && !list && kind === "gzip" && !name.endsWith(format.suffix) && !format.short.some(([s]) => name.endsWith(s)))) return fail(format.notPacked(cmd, name), format.bad);
+        if (test) return o.has("v", "verbose") ? io.write([info(`${name}:\t OK`)]) : undefined;
+      } else if (name.endsWith(format.suffix) && !print) return fail(format.already(cmd, name), kind === "gzip" ? 0 : format.skipped);
+      if (print) return io.write(text(unpack ? decompress(kind, content)! : compress(kind, content)));
+
+      const ending = [[format.suffix, ""] as const, ...format.short].find(([s]) => name.endsWith(s));
+      if (unpack && !ending) {
+        fail(format.noSuffix(cmd, name), format.skipped);
+        if (kind !== "bzip2") return;
+        status = 0;
+      }
+      const target = !unpack ? name + format.suffix : ending ? name.slice(0, -ending[0].length) + ending[1] : `${name}.out`;
+      if (fs.pathExists(target) && !o.has("f", "force")) {
+        const reply = kind === "gzip" && fs.interactive && !io.in ? yield { ask: { prompt: `gzip: ${target} already exists; do you wish to overwrite (y or n)? ` } } : undefined;
+        if (!/^\s*y/i.test(reply ?? "")) return fail(reply === undefined ? format.exists(cmd, target) : "\tnot overwritten", kind === "gzip" ? 2 : 1);
+      }
+      const result = unpack ? decompress(kind, content)! : compress(kind, content);
+      if (!fs.createFile(target, result)) return fail(`${cmd}: ${target}: ${fs.problem}`);
+      fs.setPermissions(target, item.permissions);
+      if (o.has("v", "verbose")) io.write([info(format.report(name, item.size, contentSize(result), target, unpack, keep))]);
+      if (!keep) fs.removeItem(name);
+    };
+    for (const name of o.operands) yield* visit(name);
+    if (list && rows.length > 0) io.write(listing(kind, rows));
+    return status;
+  },
+});
+
+/** The files of the session, with what is compressed already open. */
+const opened = (fs: ShellSession): ShellSession =>
+  Object.create(fs, {
+    readForRedirect: {
+      value: (path: string) => {
+        const file = fs.readForRedirect(path);
+        return "error" in file ? file : { content: decompress("gzip", file.content) ?? file.content };
+      },
+    },
+    status: { get: () => fs.status, set: (n?: number) => (fs.status = n) },
+  });
+/** A program that reads plain files, taught to read .gz files as what they hold. */
+const throughGzip = ({ execute, run, ...command }: Command, name: string, description: string): Command => ({
+  ...command,
+  name,
+  description,
+  execute: (args, fs: ShellSession, history, stdin) => execute(args, opened(fs), history, stdin === undefined ? undefined : decompress("gzip", stdin) ?? stdin),
+  ...(run && { run: (args: string[], fs: ShellSession, io: ProcessIO) => run(args, opened(fs), io) }),
+});
+
+export const compressors: Record<string, Command> = {
+  gzip: squeezer("gzip", "gzip"),
+  gunzip: squeezer("gunzip", "gzip", { unpack: true }),
+  zcat: squeezer("zcat", "gzip", { unpack: true, toOutput: true }),
+  bzip2: squeezer("bzip2", "bzip2"),
+  bunzip2: squeezer("bunzip2", "bzip2", { unpack: true }),
+  bzcat: squeezer("bzcat", "bzip2", { unpack: true, toOutput: true }),
+  xz: squeezer("xz", "xz"),
+  unxz: squeezer("unxz", "xz", { unpack: true }),
+  xzcat: squeezer("xzcat", "xz", { unpack: true, toOutput: true }),
+  zgrep: throughGzip(grep, "zgrep", "Find lines in compressed files"),
+  zless: throughGzip(less, "zless", "Read a compressed text a screen at a time"),
 };
 
 export const zip: Command = {

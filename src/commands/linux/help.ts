@@ -8,14 +8,15 @@ import { manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
-  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find stat file du df basename dirname"],
+  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find stat file du df basename dirname truncate mktemp dd install shred"],
   ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
-  ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs"],
+  ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look"],
   ["Editors", "nano vim"],
-  ["Archives", "tar gzip gunzip zip unzip"],
+  ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
+  ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos"],
   ["Processes", "ps top htop watch kill pgrep pkill jobs fg bg wait sleep free uptime uname"],
   ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
-  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq date man help clear exit"],
+  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr factor numfmt yes date man help clear exit"],
 ];
 
 const SHELL_HELP = `The shell:

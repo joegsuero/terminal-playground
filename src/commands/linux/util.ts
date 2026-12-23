@@ -1,7 +1,8 @@
 /** Small helpers shared by the Linux command modules. */
-import type { TerminalLine, TerminalSegment } from "@/types/types";
+import type { Command, TerminalLine, TerminalSegment } from "@/types/types";
 import type { FileSystemItem } from "@/lib/vfs";
 import { rawText } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
 import type { Host, ParsedUrl, WebResult } from "@/lib/web";
 import { generateId } from "@/lib/terminalUtils";
 
@@ -34,8 +35,12 @@ export interface ParsedFlags {
   /** Every value given for any of the names. */
   all: (...names: string[]) => string[];
   operands: string[];
+  /** The flags in the order they were given, for commands where it matters. */
+  given: [name: string, value: string | true][];
   /** The first flag that is neither in `bool` nor in `value`, if any. */
   unknown?: string;
+  /** The first flag that wants a value and did not get one, if any. */
+  lacks?: string;
 }
 
 export interface FlagSpec {
@@ -49,20 +54,29 @@ export interface FlagSpec {
   longValue?: string[];
 }
 
-/** getopt-style parsing: `-la`, `-n 5`, `-n5`, `--long`, `--long=value`, `--`. */
+/** getopt-style parsing: `-la`, `-n 5`, `-n5`, `--long`, `--long=value`, `--lon`, `--`. */
 export const parseFlags = (args: string[], spec: FlagSpec = {}): ParsedFlags => {
   const seen: [string, string | true][] = [];
   const operands: string[] = [];
   let unknown: string | undefined;
+  let lacks: string | undefined;
+  const known = [...(spec.long ?? []), ...(spec.longValue ?? [])];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
+    const next = () => {
+      if (i + 1 >= args.length) lacks ??= a.startsWith("--") ? a : a[a.length - 1];
+      return args[++i] ?? "";
+    };
     if (a === "--") {
       operands.push(...args.slice(i + 1));
       break;
     }
     if (a.startsWith("--")) {
-      const [name, value] = a.slice(2).split(/=(.*)/s);
-      if (spec.longValue?.includes(name)) seen.push([name, value ?? args[++i] ?? ""]);
+      const [typed, value] = a.slice(2).split(/=(.*)/s);
+      // A long flag may be cut short, as long as only one starts like that.
+      const like = known.includes(typed) ? [typed] : known.filter((n) => n.startsWith(typed));
+      const name = like.length === 1 ? like[0] : typed;
+      if (spec.longValue?.includes(name)) seen.push([name, value ?? next()]);
       else {
         if (spec.long && !spec.long.includes(name)) unknown ??= a;
         seen.push([name, value ?? true]);
@@ -71,7 +85,7 @@ export const parseFlags = (args: string[], spec: FlagSpec = {}): ParsedFlags => 
       for (let j = 1; j < a.length; j++) {
         const c = a[j];
         if (spec.value?.includes(c)) {
-          seen.push([c, a.slice(j + 1) || (args[++i] ?? "")]);
+          seen.push([c, a.slice(j + 1) || next()]);
           break;
         }
         if (spec.bool !== undefined && !spec.bool.includes(c)) unknown ??= c;
@@ -87,7 +101,9 @@ export const parseFlags = (args: string[], spec: FlagSpec = {}): ParsedFlags => 
     get: (...names) => values(names).pop(),
     all: (...names) => values(names),
     operands,
+    given: seen,
     unknown,
+    lacks,
   };
 };
 
@@ -96,6 +112,14 @@ export const badFlag = (cmd: string, flag: string): TerminalLine =>
   err(
     `${cmd}: ${flag.startsWith("--") ? `unrecognized option '${flag}'` : `invalid option -- '${flag}'`}\nTry '${cmd} --help' for more information.`
   );
+
+/** What is wrong with the flags, in the words of coreutils, or null. */
+export const flagProblem = (cmd: string, f: ParsedFlags): TerminalLine | null =>
+  f.unknown
+    ? badFlag(cmd, f.unknown)
+    : f.lacks
+      ? err(`${cmd}: option ${f.lacks.startsWith("--") ? `'${f.lacks}' requires an argument` : `requires an argument -- '${f.lacks}'`}\nTry '${cmd} --help' for more information.`)
+      : null;
 
 /** The part of the session most commands use. */
 export interface CommandFs {
@@ -151,24 +175,61 @@ export interface Source {
 
 /**
  * Read the files a filter was given, or standard input when there are none.
- * `complain` words the message for a file that cannot be read.
+ * `complain` words the message for a file that cannot be read. `inOrder` prints
+ * something about each, with the problems where they came up.
  */
 export const readSources = (
   fs: CommandFs,
   files: string[],
   stdin: string | undefined,
   complain: (name: string, reason: string) => string
-): { sources: Source[]; problems: TerminalLine[] } => {
+): { sources: Source[]; problems: TerminalLine[]; inOrder: (print: (s: Source, i: number) => TerminalLine[]) => TerminalLine[] } => {
   const sources: Source[] = [];
   const problems: TerminalLine[] = [];
+  const all: (Source | TerminalLine)[] = [];
   for (const name of files.length > 0 ? files : ["-"]) {
     if (name === "-" || name === "/dev/stdin") {
       sources.push({ name: "-", content: stdin ?? "" });
+      all.push(sources[sources.length - 1]);
       continue;
     }
     const file = fs.readForRedirect(name);
     if ("error" in file) problems.push(err(complain(name, file.error)));
     else sources.push({ name, content: file.content });
+    all.push("error" in file ? problems[problems.length - 1] : sources[sources.length - 1]);
   }
-  return { sources, problems };
+  let n = 0;
+  return { sources, problems, inOrder: (print) => all.flatMap((x) => ("type" in x ? [x] : print(x, n++))) };
+};
+
+/** "cmd: name: reason", what most programs say about a file they cannot read. */
+export const named = (cmd: string) => (name: string, reason: string) => `${cmd}: ${name}: ${reason}`;
+
+type Body = (f: ParsedFlags, fs: ShellSession, stdin: string | undefined) => TerminalLine[];
+interface Extra {
+  /** Exit status after a flag it does not know. */
+  badStatus?: number;
+  /** Operands that are not files: with only these it reads the keyboard. false: it never does. */
+  before?: number | false;
+}
+
+/** A command that reads files or its input and prints: the flags are checked before `body` runs. */
+export const filter = (name: string, description: string, spec: FlagSpec, body: Body, { badStatus = 1, before = 0 }: Extra = {}): Command => ({
+  name,
+  description,
+  ...(before !== false && { readsKeyboard: (args: string[]) => parseFlags(args, spec).operands.slice(before).every((f) => f === "-") }),
+  execute: (args, session: ShellSession, _history, stdin) => {
+    const f = parseFlags(args, { bool: "", long: [], ...spec });
+    const problem = flagProblem(name, f);
+    if (!problem) return body(f, session, stdin);
+    session.status = badStatus;
+    return [problem];
+  },
+});
+
+/** Write a file, or say why not. */
+export const save = (fs: CommandFs, path: string, content: string): string | null => {
+  const problem = fs.openForWrite(path, false);
+  if (problem) return problem;
+  return fs.createFile(path, content) ? null : fs.problem;
 };
