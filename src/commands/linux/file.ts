@@ -3,7 +3,7 @@ import { archiveKind } from "@/lib/archive";
 import { isZeros } from "@/lib/bytes";
 import { deviceNumbers } from "@/lib/devices";
 import { BINARY } from "@/lib/vfs";
-import { CommandFs, err, out } from "./util";
+import { CommandFs, err, out, parseFlags } from "./util";
 
 const describe = (content: string): string => {
   if (content === "") return "empty";
@@ -39,15 +39,18 @@ export const file: Command = {
   description: "Determine file type",
   execute: (args, session) => {
     const fs = session as CommandFs;
-    const names = args.filter((a) => !a.startsWith("-"));
-    const follow = args.some((a) => /^-[A-Za-z]*L/.test(a));
-    if (names.length === 0) return [err("Usage: file [-bLz] file ...")];
+    const f = parseFlags(args, { bool: "bLh", long: ["brief", "dereference", "no-dereference"] });
+    const names = f.operands;
+    const follow = f.has("L", "dereference");
+    const usage = "Usage: file [-bLh] file ...";
+    if (f.unknown) return [err(`file: ${f.unknown.startsWith("--") ? `unrecognized option '${f.unknown}'` : `invalid option -- '${f.unknown}'`}\n${usage}`)];
+    if (names.length === 0) return [err(usage)];
     const width = Math.max(...names.map((n) => n.length)) + 1;
     return names.map((name) => {
       const link = fs.getEntry(name);
       const item = fs.getFile(name);
       const what = link?.type === "link" && !(follow && item) ? `${item ? "" : "broken "}symbolic link to ${link.target}` : !item ? `cannot open \`${name}' (${fs.whyMissing(name)})` : item.type === "directory" ? (item.permissions.endsWith("t") ? "sticky, directory" : "directory") : item.device ? `${item.permissions[0] === "b" ? "block" : "character"} special (${deviceNumbers(item.device).replace(", ", "/")})` : !fs.can(name, "r") ? "regular file, no read permission" : describe(item.content ?? "");
-      return out(`${`${name}:`.padEnd(width)} ${what}`);
+      return out(f.has("b", "brief") ? what : `${`${name}:`.padEnd(width)} ${what}`);
     });
   },
 };

@@ -206,7 +206,8 @@ export const zip: Command = {
   description: "Package and compress files",
   execute: (args, session) => {
     const fs = session as CommandFs;
-    const o = parseFlags(args);
+    const o = parseFlags(args, { bool: "0123456789ryq" });
+    if (o.unknown) return [err(`\nzip error: Invalid command arguments (short option '${o.unknown.replace(/^-+/, "")}' not supported)`)];
     const [name, ...paths] = o.operands;
     if (!name || paths.length === 0) return [err("zip error: Nothing to do! (try: zip -r archive.zip folder)")];
     const target = name.endsWith(".zip") ? name : `${name}.zip`;
@@ -219,7 +220,7 @@ export const zip: Command = {
     });
     if (entries.length === 0) return [...lines, err(`\nzip error: Nothing to do! (${target})`)];
     if (!fs.createFile(target, packZip(entries))) return [err(`zip I/O error: ${fs.problem}\nzip error: Could not create output file (${target})`)];
-    for (const e of entries) {
+    for (const e of o.has("q") ? [] : entries) {
       const size = e.content === undefined ? 0 : contentSize(e.content);
       lines.push(out(`  adding: ${e.path} (${size < 100 ? "stored 0%" : `deflated ${Math.max(1, 58 - Math.round(6000 / size))}%`})`));
     }
@@ -232,7 +233,8 @@ export const unzip: Command = {
   description: "Extract files from a zip archive",
   execute: (args, session) => {
     const fs = session as CommandFs;
-    const o = parseFlags(args, { value: "d" });
+    const o = parseFlags(args, { bool: "loq", value: "d" });
+    if (o.unknown) return [err(`error:  invalid option: -${o.unknown.replace(/^-+/, "")}`)];
     const name = o.operands[0];
     if (!name) return [err("Usage: unzip [-l] [-o] file[.zip] [-d exdir]")];
     const path = fs.pathExists(name) ? name : `${name}.zip`;
@@ -262,6 +264,6 @@ export const unzip: Command = {
       else lines.push(out(e.path.endsWith("/") ? `   creating: ${at(e.path)}` : `  inflating: ${at(e.path)}`));
     }
     extractEntries(fs, entries.filter((e) => !taken.includes(e)), dir);
-    return lines;
+    return o.has("q") ? lines.filter((l) => l.type === "error") : lines;
   },
 };
