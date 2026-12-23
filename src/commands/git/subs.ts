@@ -9,6 +9,7 @@ import { log, reflog, revList, shortlog, show } from "./log";
 import { merge } from "./merge";
 import { blame, describe, grep } from "./inspect";
 import { stash } from "./stash";
+import { clone, fetch, lsRemote, pull, push, remote } from "./remote";
 import { rebase } from "./rebase";
 import { config, init } from "./setup";
 import { add, checkIgnore, mv, rm, status } from "./work";
@@ -17,6 +18,7 @@ const all: Sub[] = [
   { ...add, name: "stage", hidden: true },
   init, config, status, add, rm, mv, checkIgnore, commit, log, show, diff, reflog, shortlog,
   branch, switchTo, checkout, tag, restore, reset, clean, merge, cherryPick, revert, rebase, stash,
+  clone, remote, fetch, pull, push, lsRemote,
   blame, describe, grep,
   forEachRef, revList, showRef,
 ];
