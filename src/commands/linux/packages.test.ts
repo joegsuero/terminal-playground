@@ -31,7 +31,7 @@ describe("apt", () => {
   it("removes, and what needs it too", () => {
     expect(run("sudo apt-get remove -y tree | grep Removing; tree; ls /usr/bin/tree")).toBe("Removing tree (2.1.1-2ubuntu3) ...\nCommand 'tree' not found, but can be installed with:\nsudo apt install tree\nls: cannot access '/usr/bin/tree': No such file or directory");
     install("cowsay");
-    expect(run("sudo apt-get remove -s perl | grep -A1 REMOVED")).toBe("The following packages will be REMOVED:\n  cowsay perl rename");
+    expect(run("sudo apt-get remove -s perl | grep -A1 REMOVED")).toBe("The following packages will be REMOVED:\n  cowsay git perl rename");
     expect(run("(sudo apt-get remove -y coreutils; echo $?) 2>&1 | cat")).toContain("E: Removing essential system-critical packages is not permitted. This might break the system.\n100");
     expect(run("sudo apt-get remove -y sl | cat")).toContain("Package 'sl' is not installed, so not removed");
   });

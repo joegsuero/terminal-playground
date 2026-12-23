@@ -60,6 +60,8 @@ import { cowsay, cowthink, figlet, fortune, lolcat, sl } from "./games";
 import { nginx } from "@/commands/docker/nginx";
 import { Command } from "@/types/types";
 
+import { git } from "../git";
+
 export const commands: Record<string, Command> = {
   help: help,
   clear: clear,
@@ -208,4 +210,5 @@ export const commands: Record<string, Command> = {
   sl,
   egrep,
   fgrep,
+  git: git,
 };

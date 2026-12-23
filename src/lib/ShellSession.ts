@@ -340,7 +340,7 @@ export class ShellSession implements ReplSession {
   resolvePath(path: string, current: string = this.cwd): string {
     if (!path) return current;
     path = this.expandHome(path);
-    let at = path.startsWith("/") || current === "/" ? "" : current;
+    let at = path.startsWith("/") ? "" : current.replace(/\/$/, "");
     for (const part of path.split("/")) {
       if (part === "..") {
         const real = this.vfs.resolve(at || "/") ?? at;
