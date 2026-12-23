@@ -76,7 +76,7 @@ export class PsqlRepl implements Attachable {
     const { done, next, ...first } = step(() => body.next());
     if (done) return first;
     const signal = () => step(() => body.throw(new Interrupt()));
-    const stream: LiveRun = { delay: next ?? 0, tick: (answer) => step(() => body.next(answer)), interrupt: () => signal().lines, signal };
+    const stream: LiveRun = { delay: next, tick: (answer) => step(() => body.next(answer)), interrupt: () => signal().lines, signal };
     return { ...first, stream };
   }
 

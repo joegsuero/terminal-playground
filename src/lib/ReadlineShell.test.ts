@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { ReadlineShell } from "./ReadlineShell";
 import { ShellSession } from "./ShellSession";
@@ -247,6 +247,26 @@ describe("history", () => {
     const { screen } = open(80);
     screen.type("echo 1\r\x12ec\x01X");
     expect(line({ screen })).toBe("me$ Xecho 1");
+  });
+});
+
+describe("a command that asks for a line", () => {
+  it.each(["cat", "read x; echo $x", "read -t 5 x; echo $x"])("%s waits for it as long as it takes", (command) => {
+    vi.useFakeTimers();
+    try {
+      const { screen, session } = open(80);
+      screen.type(`clear; ${command}\r`);
+      vi.advanceTimersByTime(3000);
+      for (const key of "hola") {
+        screen.type(key);
+        vi.advanceTimersByTime(300);
+      }
+      screen.type("\r");
+      expect(screen.text.slice(0, 2)).toEqual(["hola", "hola"]);
+      expect(session.commandHistory).toEqual([`clear; ${command}`]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

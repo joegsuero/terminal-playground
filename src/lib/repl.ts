@@ -36,7 +36,8 @@ export interface LiveStep {
 
 /** A command line that is still running. */
 export interface LiveRun {
-  delay: number;
+  /** Milliseconds to the first tick; null when it waits for a line, a key or a promise. */
+  delay: number | null;
   tick(answer?: string | null): LiveStep;
   /** Ctrl+C: stops everything and returns the last lines to print. */
   interrupt(): TerminalLine[];

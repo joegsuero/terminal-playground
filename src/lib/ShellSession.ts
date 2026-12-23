@@ -1040,7 +1040,7 @@ export class ShellSession implements ReplSession {
     const { next, done, ...first } = pass({ next: stream?.delay ?? null, done: !stream, ...result });
     // Leaving is not a failure, whatever the last command in there ended with.
     if (done) return run === guest.opener ? { ...first, code: 0 } : first;
-    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), signal: () => {
+    return { ...first, stream: { delay: next, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), signal: () => {
           const step = run!.signal ? run!.signal() : { lines: run!.interrupt(), next: null, done: true };
           return step && pass(step);
         }, suspend: () => run!.suspend?.() ?? [] } };
@@ -1147,7 +1147,7 @@ export class ShellSession implements ReplSession {
       },
     };
     const { next, done, ...first } = step(() => running.next());
-    return done ? first : { ...first, stream: { ...stream, delay: next ?? 0 } };
+    return done ? first : { ...first, stream: { ...stream, delay: next } };
   }
 
   /** Whether a signal does nothing here: `trap '' INT`. */
