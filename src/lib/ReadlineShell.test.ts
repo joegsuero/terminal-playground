@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { ReadlineShell } from "./ReadlineShell";
 import { ShellSession } from "./ShellSession";
+import { ProcessIO, Running, settled } from "./process";
 import { VirtualFileSystem } from "./vfs";
 
 /** Just enough of a terminal to see what the user would see. */
@@ -313,5 +314,72 @@ describe("full-screen programs", () => {
     screen.type("sleep 50\r\x1a");
     expect(screen.text).toEqual(["me$ sleep 50", "^Z", "[1]+  Stopped                 sleep 50", "me$"]);
     screen.type("kill %1\r");
+  });
+});
+
+describe("commands that wait for a promise", () => {
+  /** A session whose `slow` command waits for `promise`. */
+  const open = (promise: Promise<string>, startWith?: string) => {
+    class Slow extends ShellSession {
+      startWith = startWith;
+      protected programCode(name: string) {
+        if (name !== "slow") return super.programCode(name);
+        return {
+          name,
+          description: "",
+          execute: () => [],
+          *run(_args: string[], _session: unknown, io: ProcessIO): Running<number> {
+            const text = yield* settled(promise);
+            io.write([{ id: "1", type: text === "bad" ? "error" : "output", content: text, timestamp: new Date() }]);
+            return text === "bad" ? 1 : 0;
+          },
+        };
+      }
+      protected programNames() {
+        return ["slow", ...super.programNames()];
+      }
+    }
+    const screen = new Screen(60);
+    const reports: [string, boolean][] = [];
+    new ReadlineShell(screen as unknown as Terminal, new Slow(new VirtualFileSystem()), { onExit() {}, onUpdate() {}, onCommand: (line, ok) => reports.push([line, ok]) }).start(false);
+    const text = () => screen.cells.map((row) => row.join("").trimEnd()).join("\n");
+    return { screen, reports, text };
+  };
+  const turn = () => new Promise((done) => setTimeout(done));
+
+  it("go on when it settles, and say then how it went", async () => {
+    let settle: (text: string) => void = () => {};
+    const { screen, reports, text } = open(new Promise((done) => (settle = done)));
+    screen.type("slow && echo next\r");
+    screen.type("echo ahead");
+    await turn();
+    expect(reports).toEqual([]);
+    settle("bad");
+    await turn();
+    expect(reports).toEqual([["slow && echo next", false]]);
+    expect(text()).toContain("bad\nuser@linux-playground:~$ echo ahead");
+  });
+
+  it("stop with Ctrl+C", async () => {
+    const { screen, text } = open(new Promise(() => {}));
+    screen.type("slow\r");
+    screen.type("\x03");
+    expect(text()).toMatch(/slow\n\^C\n.*\$$/);
+  });
+
+  it("work in a pipe, and in the background", async () => {
+    const { screen, text } = open(Promise.resolve("good"));
+    screen.type("slow | tr o 0\r");
+    await turn();
+    screen.type("slow > f & wait; cat f\r");
+    await new Promise((done) => setTimeout(done, 60));
+    expect(text()).toMatch(/g00d\n[^]*\ngood\n/);
+  });
+
+  it("can be the first thing a pane does", async () => {
+    const { reports, text } = open(Promise.resolve("ready"), "slow");
+    await turn();
+    expect(text()).toMatch(/^\S+ slow\nready\n\S+$/);
+    expect(reports).toEqual([]);
   });
 });

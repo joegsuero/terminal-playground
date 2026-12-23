@@ -55,7 +55,9 @@ export class ReadlineShell {
   private disposed = false;
 
   /** A command still running (ping, sleep, read): Ctrl+C stops it. */
-  private live: { run: LiveRun; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  private live: { run: LiveRun; timer: ReturnType<typeof setTimeout> | null; step?: LiveStep } | null = null;
+  /** The line whose end is not known yet: it waits for a promise. */
+  private unreported: string | null = null;
   /** The running command wants a line: what is typed goes to it, not to the shell. */
   private question: Question | null = null;
 
@@ -113,6 +115,11 @@ export class ReadlineShell {
     this.subscriptions.push(typed);
     this.term.write(PASTE.on);
     this.prompt();
+    const { startWith } = this.session;
+    if (!startWith) return;
+    this.buffer = startWith;
+    this.moveTo(startWith.length);
+    this.acceptLine(false);
   }
 
   dispose() {
@@ -679,7 +686,8 @@ export class ReadlineShell {
 
   // ---- Command execution --------------------------------------------------
 
-  private acceptLine() {
+  /** @param typed false for a line nobody typed: the page does not hear of it. */
+  private acceptLine(typed = true) {
     const line = this.buffer;
     this.newLine();
     this.clearLine();
@@ -692,11 +700,8 @@ export class ReadlineShell {
     const res = this.session.execute(line);
     if (res.echo && res.echo !== line) this.term.write(res.echo.replace(/\n/g, "\r\n") + "\r\n");
 
-    if (line.trim() !== "" && !res.more) {
-      const failed = res.code !== undefined ? res.code !== 0 : res.lines.some((l) => l.type === "error" && !l.info);
-      // A command typed over several lines counts as one.
-      this.opts.onCommand?.(res.source?.includes("\n") ? res.source : line, !failed, this.session.currentPath);
-    }
+    if (typed && res.until) this.unreported = line;
+    else if (typed) this.report(line, res);
 
     if (res.clear) this.term.write("\x1b[2J\x1b[H");
     if (res.stream) {
@@ -705,6 +710,14 @@ export class ReadlineShell {
       return;
     }
     this.follow({ next: null, done: true, ...res });
+  }
+
+  /** Tell the page about a command, and how it went. */
+  private report(line: string, { code, lines, source, more }: Pick<LiveStep, "code" | "lines" | "source" | "more">) {
+    if (line.trim() === "" || more) return;
+    const failed = code !== undefined ? code !== 0 : lines.some((l) => l.type === "error" && !l.info);
+    // A command typed over several lines counts as one.
+    this.opts.onCommand?.(source?.includes("\n") ? source : line, !failed, this.session.currentPath);
   }
 
   private writeLines(lines: TerminalLine[]) {
@@ -758,7 +771,12 @@ export class ReadlineShell {
   }
 
   /** Print what a command wrote and set up whatever it waits for. */
-  private follow(step: Omit<LiveStep, "code">) {
+  private follow(step: LiveStep) {
+    if (this.unreported !== null && !step.until) {
+      const line = this.unreported;
+      this.unreported = null;
+      this.report(line, step);
+    }
     if (!step.frame) this.leaveFrame();
     if (this.frame) this.held.push(...step.lines);
     else this.writeLines(step.lines);
@@ -782,6 +800,15 @@ export class ReadlineShell {
         this.newLine();
         this.clearLine();
       });
+      return;
+    }
+    if (step.until) {
+      const { live } = this;
+      const on = () => {
+        if (!this.disposed && this.live === live && live?.step === step) this.tick();
+      };
+      live!.step = step;
+      step.until.then(on, on);
       return;
     }
     // A frame that waits for a key has no next step of its own.

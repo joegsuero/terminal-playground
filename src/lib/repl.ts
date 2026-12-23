@@ -23,10 +23,15 @@ export interface LiveStep {
   ask?: Question;
   /** It draws the whole pane and waits for a key: pass it to `tick`. */
   frame?: Frame;
+  /** It waits for this: go on when it settles. */
+  until?: Promise<unknown>;
   exit?: boolean;
   /** Nothing left to run. `code` is the exit status. */
   done?: boolean;
   code?: number;
+  /** As in ExecResult, when only the end could tell. */
+  source?: string;
+  more?: boolean;
 }
 
 /** A command line that is still running. */
@@ -53,6 +58,8 @@ export interface ExecResult {
   stream?: LiveRun;
   /** The line stopped to ask before doing anything else. */
   ask?: Question;
+  /** The line waits for a promise. How it went is known at the end. */
+  until?: Promise<unknown>;
   /** The command as it is kept in the history, when it took several lines. */
   source?: string;
   /** The input is incomplete (an open quote, a loop without `done`): ask for more. */
@@ -76,6 +83,12 @@ export interface PaneSize {
   rows?: number;
 }
 
+/** A program that takes the lines of the pane until it is left. */
+export interface Attachable extends ReplSession {
+  /** Ctrl+C at its prompt. */
+  cancel(): void;
+}
+
 export interface ReplSession {
   /** Raw command history, newest last. The line editor reads/writes this. */
   commandHistory: string[];
@@ -87,6 +100,8 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
+  /** A line that runs by itself when the pane opens. */
+  startWith?: string;
   /** Size of the pane in characters, kept up to date by the line editor. */
   size?: PaneSize;
   /** Set by the line editor: go on now, something ended the command from outside. */

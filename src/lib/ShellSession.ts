@@ -27,7 +27,7 @@ import { Services } from "./services";
 import { modeToNumber, modeToString } from "./mode";
 import { SIGNALS, Exit, Interrupt, IO, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
 import { LONG_OPTIONS, SET_ALWAYS, SET_AT_PROMPT, SHOPT_AT_PROMPT } from "./shellOptions";
-import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
+import type { ReplSession, Attachable, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
 import { expandHistory, remembered } from "./history";
 import { Incomplete, List, Node, parse, SyntaxFailure, RESERVED } from "./syntax";
 import { generateId } from "./terminalUtils";
@@ -137,7 +137,7 @@ export interface CopyOptions {
 }
 
 interface Guest {
-  shell: ShellSession;
+  shell: Attachable;
   /** The command that opened it. */
   opener: LiveRun;
 }
@@ -1087,6 +1087,7 @@ export class ShellSession implements ReplSession {
         lines,
         next: waitOf(pause) ?? null,
         ask: "ask" in pause ? pause.ask : undefined,
+        until: "until" in pause ? pause.until : undefined,
         frame: "frame" in pause ? pause.frame : undefined,
       };
     };
@@ -1203,7 +1204,8 @@ export class ShellSession implements ReplSession {
 
   /** The shell the user is in: this one, or one a command opened. */
   get current(): ShellSession {
-    return this.guest?.shell.current ?? this;
+    const shell = this.guest?.shell;
+    return shell instanceof ShellSession ? shell.current : this;
   }
 
   prompt(): string {

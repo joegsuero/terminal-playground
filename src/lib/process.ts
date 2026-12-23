@@ -7,7 +7,7 @@ import type { TerminalLine } from "@/types/types";
 import { join } from "./bytes";
 import type { Interpreter } from "./interpreter";
 import type { Frame } from "./screen/frame";
-import type { ShellSession } from "./ShellSession";
+import type { Attachable } from "./repl";
 import { generateId } from "./terminalUtils";
 
 /** Why a command stopped for a moment. */
@@ -18,18 +18,36 @@ export type Pause =
   | { ask: { prompt: string; secret?: boolean; chars?: number }; wait?: number }
   /** Draw the whole pane; continue with the next key, or with nothing after `wait`. */
   | { frame: Frame; wait?: number }
-  /** Continue when the user leaves this other shell (one inside a container). */
-  | { attach: ShellSession };
+  /** Continue when the user leaves this other program that reads lines: the shell of a container, psql. */
+  | { attach: Attachable }
+  /** Continue when this promise settles, or a little earlier: `settled` waits for the end. */
+  | { until: Promise<unknown> };
 
 /** The longest a timer can wait: for servers, which only end when they are stopped. */
 export const FOREVER = 2 ** 31 - 1;
 
 export type Running<T = number> = Generator<Pause, T, string | null | undefined>;
 
+/** How often someone who cannot wait for a promise looks whether it settled. */
+const LOOK_AGAIN = 20;
+
 /** How long until it goes on by itself; undefined when it waits for the user. */
-export const waitOf = (pause: Pause): number | undefined => ("wait" in pause ? pause.wait : undefined);
+export const waitOf = (pause: Pause): number | undefined => ("wait" in pause ? pause.wait : "until" in pause ? LOOK_AGAIN : undefined);
 /** Whether it only waits for time to pass. */
 export const isNap = (pause: Pause): boolean => !("ask" in pause) && !("frame" in pause) && !("attach" in pause);
+
+/** Wait for a promise inside a command: its value, or its error thrown here. */
+export function* settled<T>(promise: Promise<T>): Running<T> {
+  let end: { value: T } | { error: unknown } | undefined;
+  const until = promise.then(
+    (value) => (end = { value }),
+    (error) => (end = { error })
+  );
+  while (!end) yield { until };
+  const result = end as { value: T } | { error: unknown };
+  if ("error" in result) throw result.error;
+  return result.value;
+}
 
 /** Ctrl+C, or another signal that ends things, thrown into whatever is running. */
 export class Interrupt {
