@@ -215,3 +215,9 @@ export const history: Command = {
     io.write(lines(all.slice(from).map((c, i) => `${String(from + i + 1).padStart(5)}  ${c}`)));
   },
 };
+
+/** The `help` of a sandbox with a command of its own: alone, it is about that one. */
+export const helpWith = (text: string): Command => ({
+  ...help,
+  execute: (args, session) => (args.length > 0 ? help.execute(args, session) : lines([text, "", "The shell commands work here too (ls, cat, nano, grep, pipes...): `man NAME` explains one."])),
+});

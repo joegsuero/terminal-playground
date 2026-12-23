@@ -9,29 +9,22 @@ import { completeDocker } from "@/commands/docker/complete";
 import { hostNetwork, hostPorts } from "@/commands/docker/net";
 import { wake } from "@/commands/docker/runtime";
 import { HELP } from "@/commands/docker/system";
-import { help as shellHelp } from "@/commands/linux/help";
-import { lines } from "@/commands/linux/util";
+import { helpWith } from "@/commands/linux/help";
 import type { Command } from "@/types/types";
 import { ANSI } from "./ansi";
 import type { Completer } from "./complete";
 import type { ContainerSession } from "./ContainerSession";
 import { APP_DIR, DOCKER_HOSTNAME } from "./dockerHost";
-import { ShellSession } from "./ShellSession";
+import { ShellOptions, ShellSession } from "./ShellSession";
 import type { Host, ParsedUrl, WebResult } from "./web";
 
-const help: Command = {
-  ...shellHelp,
-  execute: (args, session) =>
-    args.length > 0
-      ? shellHelp.execute(args, session)
-      : lines([HELP, "", "The shell commands work here too (ls, cat, nano, grep, pipes...): `man NAME` explains one."]),
-};
+export const dockerCompleter: Completer = ({ words, word }, sh) => completeDocker((sh as DockerSession).engine, words, word) ?? "files";
 
 export class DockerSession extends ShellSession {
   readonly engine: DockerEngine;
 
-  constructor(engine: DockerEngine) {
-    super(engine.host, { hostname: DOCKER_HOSTNAME, cwd: APP_DIR });
+  constructor(engine: DockerEngine, options: ShellOptions = { hostname: DOCKER_HOSTNAME, cwd: APP_DIR }) {
+    super(engine.host, options);
     this.engine = engine;
     wake(engine);
   }
@@ -46,7 +39,7 @@ export class DockerSession extends ShellSession {
 
   protected programCode(name: string): Command | undefined {
     if (name === "docker") return docker;
-    return name === "help" ? help : super.programCode(name);
+    return name === "help" ? helpWith(HELP) : super.programCode(name);
   }
 
   hintFor(name: string): string | undefined {
@@ -100,6 +93,6 @@ export class DockerSession extends ShellSession {
   }
 
   protected readonly completers: Record<string, Completer> = {
-    docker: ({ words, word }, sh) => completeDocker((sh as DockerSession).engine, words, word) ?? "files",
+    docker: dockerCompleter,
   };
 }

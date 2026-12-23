@@ -74,6 +74,7 @@ export const PACKAGES: Package[] = [
   p("iproute2", "6.1.0-1ubuntu6", 2888, "net", "networking and traffic control tools", "ss ip"),
   p("iputils-ping", "3:20240117-1build1", 100, "net", "Tools to test the reachability of network hosts", "ping", { apk: "iputils" }),
   p("jq", "1.7.1-3build1", 109, "utils", "lightweight and flexible command-line JSON processor", "jq"),
+  p("kubectl", "1.31.0-1.1", 55_128, "admin", "Kubernetes command line tool", "kubectl", { special: true }),
   p("less", "590-2ubuntu2.1", 309, "text", "pager program similar to more", "less"),
   p("libc-bin", "2.39-0ubuntu8.3", 2185, "libs", "GNU C Library: Binaries", "getent ldd locale", base),
   p("libc6", "2.39-0ubuntu8.3", 13_429, "libs", "GNU C Library: Shared libraries", "", base),
