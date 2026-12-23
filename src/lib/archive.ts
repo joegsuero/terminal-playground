@@ -70,9 +70,10 @@ export const gunzip = (content: string): string | null => open("gzip", content)?
 const parseEntries = (payload: string | undefined): ArchiveEntry[] | null =>
   payload === undefined ? null : (JSON.parse(payload) as ArchiveEntry[]);
 
-export const packTar = (entries: ArchiveEntry[]) => {
+/** @param size what the contents weigh, when that is not what they hold here (a Docker image). */
+export const packTar = (entries: ArchiveEntry[], size?: number) => {
   // A 512-byte header per entry, contents padded to 512, the whole to 10 KiB.
-  const bytes = entries.reduce((n, e) => n + 512 + Math.ceil(contentSize(e.content ?? "") / 512) * 512, 1024);
+  const bytes = size ?? entries.reduce((n, e) => n + 512 + Math.ceil(contentSize(e.content ?? "") / 512) * 512, 1024);
   return seal("tar", JSON.stringify(entries), Math.ceil(bytes / 10240) * 10240);
 };
 export const unpackTar = (content: string) => parseEntries(open("tar", content)?.payload);

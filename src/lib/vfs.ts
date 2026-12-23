@@ -57,6 +57,10 @@ const accounts = (): FileSystemItem[] => [
   fileItem("shadow", "root:*:20000:0:99999:7:::\nuser:*:20000:0:99999:7:::\n", "root", "-rw-r-----"),
 ];
 
+/** Files as one entry of a FileSystemData. */
+export const newFile = fileItem;
+export const newDirectory = dirItem;
+
 export const createInitialData = (): FileSystemData => ({
   "/": [
     dirItem("home", "drwxr-xr-x", "root"),
@@ -302,33 +306,42 @@ export class VirtualFileSystem {
   }
 
   // ---- Persistence ----
+  /** What `load` takes back. */
+  save(): { version: number; data: FileSystemData } {
+    return { version: FORMAT, data: this.data };
+  }
+
   serialize(): string {
-    return JSON.stringify({ version: FORMAT, data: this.data });
+    return JSON.stringify(this.save());
   }
 
   static deserialize(json: string): VirtualFileSystem {
     try {
-      const saved = JSON.parse(json);
-      const parsed = (saved.version ? saved.data : saved) as FileSystemData;
-      Object.values(parsed).forEach((items) =>
-        items.forEach((item) => {
-          item.modified = new Date(item.modified);
-          // Saves from before files kept their last line break: give it back,
-          // or the next `>>` would continue the last line.
-          if (!saved.version && item.content && !item.content.endsWith("\n")) {
-            item.content += "\n";
-            item.size = contentSize(item.content);
-          }
-        })
-      );
-      // Those saves have no user list either.
-      if (!saved.version && parsed["/etc"]) {
-        const has = new Set(parsed["/etc"].map((i) => i.name));
-        parsed["/etc"].push(...accounts().filter((i) => !has.has(i.name)));
-      }
-      return new VirtualFileSystem(parsed);
+      return VirtualFileSystem.load(JSON.parse(json));
     } catch {
       return new VirtualFileSystem();
     }
+  }
+
+  /** @param saved what `save` returned, after a trip through JSON. */
+  static load(saved: { version?: number; data?: unknown }): VirtualFileSystem {
+    const parsed = (saved.version ? saved.data : saved) as FileSystemData;
+    Object.values(parsed).forEach((items) =>
+      items.forEach((item) => {
+        item.modified = new Date(item.modified);
+        // Saves from before files kept their last line break: give it back,
+        // or the next `>>` would continue the last line.
+        if (!saved.version && item.content && !item.content.endsWith("\n")) {
+          item.content += "\n";
+          item.size = contentSize(item.content);
+        }
+      })
+    );
+    // Those saves have no user list either.
+    if (!saved.version && parsed["/etc"]) {
+      const has = new Set(parsed["/etc"].map((i) => i.name));
+      parsed["/etc"].push(...accounts().filter((i) => !has.has(i.name)));
+    }
+    return new VirtualFileSystem(parsed);
   }
 }

@@ -35,7 +35,7 @@ src/
 │   ├── interpreter.ts    Runs the tree: expansions, pipes, control flow, scripts
 │   ├── builtins.ts       Commands that change the shell itself: export, read, test...
 │   ├── ShellSession.ts   Linux session: cwd, variables, aliases, history
-│   ├── DockerSession.ts  Docker session: host prompt or a shell inside a container
+│   ├── DockerSession.ts  Docker session: a ShellSession with the docker command
 │   ├── DockerEngine.ts   Simulated daemon state: containers, images, volumes, networks
 │   ├── vfs.ts            The virtual file system
 │   ├── ReadlineShell.ts  Line editing, history, completion, Ctrl+C, live output
@@ -77,7 +77,7 @@ export const myCommand: Command = {
 ```
 
 Then register it in `src/commands/linux/index.ts`. Docker subcommands follow
-the same idea with an `(args, engine)` signature; see `src/commands/docker/`.
+the same idea with an `(args, engine, client)` signature; see `src/commands/docker/`.
 
 A command that keeps printing until Ctrl+C (like `ping` or `tail -f`) also
 implements `follow`, which returns a `CommandStream`. See

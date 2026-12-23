@@ -1,5 +1,6 @@
 /** Image commands: pull, images, rmi, tag, build, save, load. */
 import type { DockerEngine } from "@/lib/DockerEngine";
+import { packImages, unpackImages } from "@/lib/imageArchive";
 import type { DockerImage } from "@/types/types";
 import { imageInfo, onDockerHub } from "./catalog";
 import {
@@ -215,23 +216,29 @@ export const build: DockerCommandFunction = (args, engine) => {
   ].join("\n");
 };
 
-export const save: DockerCommandFunction = (args, engine) => {
+export const save: DockerCommandFunction = (args, engine, { session, io }) => {
   const o = parseOptions("save", args, { value: ["-o", "--output"] });
   requireArgs("save", o.positional, 1, "docker save [OPTIONS] IMAGE [IMAGE...]");
-  const file = o.get("-o", "--output") ?? fail("cowardly refusing to save to a terminal. Use the -o flag or redirect");
+  const file = o.get("-o", "--output");
+  if (file === undefined && io.out === io.interpreter.screen) fail("cowardly refusing to save to a terminal. Use the -o flag or redirect");
   const saved = o.positional.map((ref) => {
     const img = findImage(engine, ref) ?? fail(`Error response from daemon: No such image: ${ref}`);
     // Saving by name keeps that name; saving by id keeps every name the image has.
     return ref === img.repository || ref === refString(img) ? [img] : engine.images.filter((i) => i.id === img.id);
   });
-  engine.archives = { ...engine.archives, [file]: saved.flat() };
+  const archive = packImages(saved.flat());
+  if (file === undefined) return { raw: archive };
+  if (!session.createFile(file, archive)) fail(`failed to save image: open ${file}: ${session.problem.toLowerCase()}`);
   return "";
 };
 
-export const load: DockerCommandFunction = (args, engine) => {
+export const load: DockerCommandFunction = (args, engine, { session, io }) => {
   const o = parseOptions("load", args, { bool: ["-q", "--quiet"], value: ["-i", "--input"] });
-  const file = o.get("-i", "--input") ?? fail("requested load from stdin, but stdin is empty");
-  const archived = engine.archives[file] ?? fail(`open ${file}: no such file or directory`);
+  const file = o.get("-i", "--input");
+  if (file === undefined && !io.in) fail("requested load from stdin, but stdin is empty");
+  const text = file === undefined ? { content: io.in!.rest() } : session.readForRedirect(file);
+  if ("error" in text) return { err: `open ${file}: ${text.error.toLowerCase()}` };
+  const archived = unpackImages(text.content) ?? fail("open /var/lib/docker/tmp/docker-import/repositories: no such file or directory");
   const out: string[] = [];
   for (const img of archived) {
     engine.setImages([...engine.images.filter((i) => !(i.repository === img.repository && i.tag === img.tag && img.repository !== "<none>")), img]);

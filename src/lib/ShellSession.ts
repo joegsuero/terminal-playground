@@ -9,6 +9,7 @@
  */
 import { VirtualFileSystem, FileSystemItem, HOME } from "./vfs";
 import { commands } from "@/commands/linux";
+import type { Command } from "@/types/types";
 import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
 import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
@@ -53,6 +54,12 @@ export const jobLine = (job: Job, mark = "+", pid = false): string => {
   const state = job.state === "Done" && job.code !== 0 ? `Exit ${job.code}` : job.state;
   return `[${job.id}]${mark}  ${pid ? `${job.process.pid} ` : ""}${state.padEnd(24)}${job.command}${job.state === "Running" ? " &" : ""}`;
 };
+
+/** Where a shell opens, when it is not the Linux playground. */
+export interface ShellOptions {
+  hostname?: string;
+  cwd?: string;
+}
 
 export class ShellSession implements ReplSession {
   vfs: VirtualFileSystem;
@@ -103,8 +110,10 @@ export class ShellSession implements ReplSession {
   /** Lines typed so far of a command that is not complete yet. */
   private pending = "";
 
-  constructor(vfs: VirtualFileSystem) {
+  constructor(vfs: VirtualFileSystem, options: ShellOptions = {}) {
     this.vfs = vfs;
+    if (options.hostname) this.envVars.HOSTNAME = options.hostname;
+    if (options.cwd && vfs.isDir(options.cwd)) this.cwd = this.envVars.PWD = this.envVars.OLDPWD = options.cwd;
     this.user = findUser(vfs, "user") ?? ROOT;
     this.machine = Machine.of(vfs);
     this.process = this.machine.start({ ppid: 812, user: this.user.name, tty: this.machine.newTerminal(), command: "-bash", memory: 5_208 });
@@ -125,7 +134,7 @@ export class ShellSession implements ReplSession {
 
   /** A copy that can go its own way: what `&` runs its command in. */
   fork(): ShellSession {
-    return Object.assign(Object.create(ShellSession.prototype), this, this.saveState(), { locals: [...this.locals] });
+    return Object.assign(Object.create(Object.getPrototypeOf(this)), this, this.saveState(), { locals: [...this.locals] });
   }
 
   startJob(command: string, body: Running, announce?: (line: string) => void): void {
@@ -439,12 +448,12 @@ export class ShellSession implements ReplSession {
 
   // ---- Commands -------------------------------------------------------------
 
-  findCommand(name: string) {
+  findCommand(name: string): Command | undefined {
     return Object.hasOwn(commands, name) ? commands[name] : undefined;
   }
 
   get commandNames(): string[] {
-    const names = [commands, builtins, this.aliases, this.functions].flatMap(Object.keys);
+    const names = [commands, builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o));
     return [...new Set(names)].filter((n) => /^\w/.test(n));
   }
 

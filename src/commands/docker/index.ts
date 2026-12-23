@@ -28,8 +28,8 @@ export { DockerError } from "./util";
 
 const typed =
   (type: string): DockerCommandFunction =>
-  (args, engine) =>
-    inspect(["--type", type, ...args], engine);
+  (args, engine, client) =>
+    inspect(["--type", type, ...args], engine, client);
 
 const container = group("container", {
   commit, create, exec, inspect: typed("container"), kill, logs, ls: ps, port,
