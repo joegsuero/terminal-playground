@@ -1191,6 +1191,10 @@ export class ShellSession implements ReplSession {
 
   // ---- ReplSession surface -----------------------------------------------
 
+  get farewell(): string | undefined {
+    return this.guest?.shell.farewell;
+  }
+
   /** The lines typed in the shell the user is in. */
   get commandHistory(): string[] {
     return this.guest ? this.guest.shell.commandHistory : this.history;

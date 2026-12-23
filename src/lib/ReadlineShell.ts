@@ -515,7 +515,7 @@ export class ReadlineShell {
     else {
       // Runs `exit` through the session, so inside a container it leaves
       // the container instead of closing the pane.
-      this.insert("exit");
+      this.insert(this.session.farewell ?? "exit");
       this.acceptLine();
     }
   }
