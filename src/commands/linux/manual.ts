@@ -15,6 +15,7 @@ export interface Manual {
 }
 
 export const manual: Record<string, Manual> = {
+  git: { synopsis: "git COMMAND [OPTION]... [ARGUMENT]...", options: [["status", "what changed since the last commit"], ["add FILE", "put it in the next commit"], ["commit -m TEXT", "write the next commit"], ["log", "the commits so far"], ["switch NAME", "go to another branch"], ["merge NAME", "bring what another branch has"], ["-C DIR", "work in that directory"]], examples: [["git init", "start keeping the history of this directory"], ["git log --oneline --graph --all", "every branch, drawn"], ["git clone https://github.com/octo-learn/recipe-book.git", "copy a repository to try things on"], ["git help COMMAND", "all about one of them"]] },
   ls: {
     synopsis: "ls [OPTION]... [FILE]...",
     options: [["-l", "long format: permissions, owner, size and date"], ["-a", "include names that start with a dot"], ["-h", "with -l, sizes like 1K or 2M"], ["-t", "newest first"], ["-S", "largest first"], ["-r", "reverse the order"], ["-R", "list subdirectories too"], ["-d", "show the directory itself, not what is inside"], ["-1", "one name per line"], ["-F", "mark directories with /, programs with * and links with @"], ["-i", "the number of each file"], ["-L", "show what links lead to"]],
