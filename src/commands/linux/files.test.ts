@@ -83,7 +83,7 @@ describe("chmod", () => {
   });
 
   it("reports a bad mode and a missing file", () => {
-    expect(run("chmod 999 notes.md")).toContain("chmod: invalid mode: '999'");
+    expect(run("chmod 999 notes.md")).toContain("chmod: invalid mode: ‘999’");
     expect(run("chmod 644 nope")).toContain("cannot access 'nope'");
   });
 

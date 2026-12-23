@@ -1,11 +1,17 @@
 /** find: tests joined with -and, -or and !, then what to do with each match. */
 import { Command, TerminalLine } from "@/types/types";
+import { listGroups, listUsers } from "@/lib/access";
+import { unescape } from "@/lib/format";
 import { globRegex } from "@/lib/glob";
-import { modeToNumber } from "@/lib/mode";
+import { applyMode, modeToNumber } from "@/lib/mode";
 import type { ProcessIO, Running } from "@/lib/process";
 import { posixRegex } from "@/lib/regex";
+import { parseDate } from "@/lib/parseDate";
 import type { ShellSession } from "@/lib/ShellSession";
+import { strftime } from "@/lib/strftime";
+import { formatDateForLs } from "@/lib/terminalUtils";
 import type { FileSystemItem } from "@/lib/vfs";
+import { inode } from "./ls";
 import { baseName, err, joinPath, lines, text } from "./util";
 
 interface Found {
@@ -13,6 +19,8 @@ interface Found {
   path: string;
   item: FileSystemItem;
   depth: number;
+  /** The path of the command this one was found under. */
+  start: string;
 }
 type Test = (f: Found) => Running<boolean>;
 
@@ -24,6 +32,13 @@ const amount = (value: string, name: string): ((n: number) => boolean) => {
   if (!m) throw new FindError(value === undefined ? `missing argument to \`${name}'` : `invalid argument \`${value}' to \`${name}'`);
   const n = Number(m[2]);
   return (x) => (m[1] === "+" ? x > n : m[1] === "-" ? x < n : x === n);
+};
+
+/** `-perm`: 644, or u+x,g=r with letters. */
+const modeOf = (text: string): number | null => {
+  if (/^[0-7]{1,4}$/.test(text)) return parseInt(text, 8);
+  const made = applyMode(text, "----------");
+  return made === null ? null : modeToNumber(made);
 };
 
 const UNITS: Record<string, number> = { c: 1, w: 2, b: 512, k: 1024, M: 1024 ** 2, G: 1024 ** 3 };
@@ -43,8 +58,13 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
   const pruned = new Set<string>();
   /** Commands of `-exec ... {} +`, run once at the end with every match. */
   const batches: { argv: string[]; paths: string[] }[] = [];
+  /** `-quit`: leave everything at once. */
+  let over = false;
+  let extended = false;
+  let sinceMidnight = false;
+  /** Files of -fprint, with what goes in them. */
+  const reports = new Map<string, string>();
   const say = (content: string) => io.write(text(content));
-  const now = Date.now();
 
   const primary = (): Test => {
     const name = args[i++];
@@ -56,7 +76,7 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
     switch (name) {
       case "(": {
         const inner = either();
-        if (args[i++] !== ")") throw new FindError("invalid expression; expected to find a ')' but didn't see one");
+        if (args[i++] !== ")") throw new FindError("invalid expression; I was expecting to find a ')' somewhere but did not see one.");
         return inner;
       }
       case "!":
@@ -71,12 +91,20 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
       }
       case "-path":
       case "-ipath":
+      case "-iwholename":
       case "-wholename": {
-        const regex = globRegex(value(), name === "-ipath" ? "i" : "");
+        const regex = globRegex(value(), name.startsWith("-i") ? "i" : "");
         return yes((f) => regex.test(f.path));
       }
-      case "-regex": {
-        const regex = new RegExp(`^(?:${posixRegex(value()).source})$`);
+      case "-regextype": {
+        const kind = value();
+        if (!/^(posix-|gnu-)?(extended|egrep|awk|basic|minimal-basic|grep|emacs|sed)$|^(emacs|grep|sed|ed|findutils-default)$/.test(kind)) throw new FindError(`Unknown regular expression type ‘${kind}’; valid types are ‘findutils-default’, ‘ed’, ‘emacs’, ‘gnu-awk’, ‘grep’, ‘posix-awk’, ‘awk’, ‘posix-basic’, ‘posix-egrep’, ‘egrep’, ‘posix-extended’, ‘posix-minimal-basic’, ‘sed’, ‘svr4-ed’.`);
+        extended = /extended|egrep|awk/.test(kind);
+        return yes(() => true);
+      }
+      case "-regex":
+      case "-iregex": {
+        const regex = new RegExp(`^(?:${posixRegex(value(), { extended }).source})$`, name === "-iregex" ? "i" : "");
         return yes((f) => regex.test(f.path));
       }
       case "-type": {
@@ -89,46 +117,84 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
         return yes((f) => (f.item.type === "directory" ? session.getDirectory(f.path).length === 0 : f.item.size === 0));
       case "-size": {
         const m = value().match(/^([-+]?\d+)([cwbkMG]?)$/);
-        if (!m) throw new FindError(`Invalid argument \`${args[i - 1]}' to -size`);
+        if (!m) throw new FindError(`invalid -size type \`${args[i - 1].replace(/^[-+]?\d*/, "")[0] ?? ""}'`);
         const matches = amount(m[1], "-size");
         // Sizes round up to whole units, as in find.
         return yes((f) => matches(Math.ceil(f.item.size / UNITS[m[2] || "b"])));
       }
       case "-mtime":
-      case "-mmin": {
+      case "-mmin":
+      case "-atime":
+      case "-amin":
+      case "-ctime":
+      case "-cmin": {
+        // A file has one date here: when it was read is not kept.
         const matches = amount(value(), name);
-        const unit = name === "-mtime" ? 86_400_000 : 60_000;
+        const unit = name.endsWith("time") ? 86_400_000 : 60_000;
+        const now = sinceMidnight ? new Date().setHours(24, 0, 0, 0) : Date.now();
         return yes((f) => matches(Math.floor((now - f.item.modified.getTime()) / unit)));
       }
-      case "-newer": {
+      case "-daystart":
+        sinceMidnight = true;
+        return yes(() => true);
+      case "-newer":
+      case "-newermm":
+      case "-newermt": {
         const other = value();
-        const time = session.getFile(other)?.modified.getTime();
-        if (time === undefined) throw new FindError(`'${other}': No such file or directory`);
+        const time = (name === "-newermt" ? parseDate(other) : session.getFile(other)?.modified)?.getTime();
+        if (time === undefined) throw new FindError(name === "-newermt" ? `I cannot figure out how to interpret ‘${other}’ as a date or time` : `‘${other}’: ${session.whyMissing(other)}`);
         return yes((f) => f.item.modified.getTime() > time);
       }
       case "-user": {
-        const who = value();
+        const given = value();
+        const who = listUsers(session.vfs).find((u) => u.name === given || String(u.uid) === given)?.name;
+        if (!who) throw new FindError(`‘${given}’ is not the name of a known user`);
         return yes((f) => f.item.owner === who);
       }
       case "-group": {
         const who = value();
         return yes((f) => f.item.group === who);
       }
+      case "-nouser":
+        return yes((f) => !listUsers(session.vfs).some((u) => u.name === f.item.owner));
+      case "-nogroup":
+        return yes((f) => !listGroups(session.vfs).some((g) => g.name === f.item.group));
+      case "-readable":
+      case "-writable":
+      case "-executable":
+        return yes((f) => session.can(f.path, name === "-readable" ? "r" : name === "-writable" ? "w" : "x"));
+      case "-links": {
+        const matches = amount(value(), name);
+        return yes((f) => matches(f.item.type === "directory" ? 2 : 1));
+      }
+      case "-samefile": {
+        const other = session.resolvePath(value());
+        return yes((f) => session.resolvePath(f.path) === other);
+      }
       case "-perm": {
-        const m = value().match(/^([-/]?)([0-7]{1,4})$/);
-        if (!m) throw new FindError(`invalid mode '${args[i - 1]}'`);
-        const mode = parseInt(m[2], 8);
+        const m = value().match(/^([-/]?)(.+)$/);
+        const mode = m && modeOf(m[2]);
+        if (!m || mode === null) throw new FindError(`invalid mode ‘${args[i - 1]}’`);
         return yes((f) => {
           const has = modeToNumber(f.item.permissions);
           return m[1] === "-" ? (has & mode) === mode : m[1] === "/" ? mode === 0 || (has & mode) !== 0 : has === mode;
         });
       }
       case "-maxdepth":
-        maxDepth = Number(value());
+      case "-mindepth": {
+        const levels = value();
+        if (!/^\d+$/.test(levels)) throw new FindError(`Expected a positive decimal integer argument to ${name}, but got ‘${levels}’`);
+        if (name === "-maxdepth") maxDepth = Number(levels);
+        else minDepth = Number(levels);
         return yes(() => true);
-      case "-mindepth":
-        minDepth = Number(value());
+      }
+      case "-noleaf":
+      case "-mount":
+      case "-xdev":
+      case "-ignore_readdir_race":
         return yes(() => true);
+      case "-false":
+        return yes(() => false);
       case "-depth":
         depthFirst = true;
         return yes(() => true);
@@ -146,21 +212,37 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
       case "-print0":
         acts = true;
         return yes((f) => (say(f.path + "\0"), true));
+      case "-fprint": {
+        acts = true;
+        const file = value();
+        const problem = session.openForWrite(file, false);
+        if (problem) throw new FindError(`‘${file}’: ${problem}`);
+        reports.set(file, "");
+        return yes((f) => (reports.set(file, `${reports.get(file)}${f.path}\n`), true));
+      }
+      case "-printf": {
+        acts = true;
+        const template = value();
+        return yes((f) => (say(filled(template, f)), true));
+      }
+      case "-quit":
+        acts = true;
+        return yes(() => (over = true));
       case "-ls":
         acts = true;
-        return yes((f) => (say(`${f.item.permissions} ${f.item.owner} ${f.item.group} ${String(f.item.size).padStart(8)} ${f.path}\n`), true));
+        return yes((f) => (say(`${String(inode(f.item)).padStart(9)} ${String(f.item.type === "directory" ? 4 : Math.ceil(f.item.size / 4096) * 4).padStart(6)} ${f.item.permissions} ${String(f.item.type === "directory" ? 2 : 1).padStart(3)} ${f.item.owner.padEnd(8)} ${f.item.group.padEnd(8)} ${String(f.item.size).padStart(8)} ${formatDateForLs(f.item.modified)} ${f.path}\n`), true));
       case "-delete":
         acts = true;
         depthFirst = true;
         return yes((f) => {
           if (f.path === ".") return true;
           if (f.item.type === "directory" && session.getDirectory(f.path).length > 0) {
-            io.write([err(`find: cannot delete '${f.path}': Directory not empty`)]);
+            io.write([err(`find: cannot delete ‘${f.path}’: Directory not empty`)]);
             failed = true;
             return false;
           }
           if (session.removeItem(f.path, true)) return true;
-          io.write([err(`find: cannot delete '${f.path}': ${session.problem}`)]);
+          io.write([err(`find: cannot delete ‘${f.path}’: ${session.problem}`)]);
           failed = true;
           return false;
         });
@@ -184,7 +266,16 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
             const reply = yield { ask: { prompt: `< ${command[0]} ... ${f.path} > ? ` } };
             if (!/^y/i.test(reply ?? "")) return false;
           }
-          return (yield* execute(command)) === 0;
+          if (name !== "-execdir") return (yield* execute(command)) === 0;
+          // From the directory of the file, and with its name alone.
+          const back = session.cwd;
+          const inside = argv.map((a) => a.split("{}").join(`./${baseName(f.path)}`));
+          session.cwd = session.resolvePath(joinPath(f.path, ".."));
+          try {
+            return (yield* execute(inside)) === 0;
+          } finally {
+            session.cwd = back;
+          }
         };
       }
       default:
@@ -195,7 +286,7 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
 
   const execute = function* (argv: string[]): Running {
     if (!session.isProgram(argv[0])) {
-      io.write([err(`find: '${argv[0]}': No such file or directory`)]);
+      io.write([err(`find: ‘${argv[0]}’: No such file or directory`)]);
       return 127;
     }
     return yield* io.interpreter.call(argv, io, { functions: false });
@@ -235,30 +326,48 @@ const run = function* (args: string[], session: ShellSession, io: ProcessIO): Ru
   }
 
   const visit = function* (f: Found): Running<void> {
+    if (over) return;
     const check = function* (): Running<void> {
       if (f.depth >= minDepth && (yield* test(f)) && !acts) say(f.path + "\n");
     };
     if (!depthFirst) yield* check();
     if (f.item.type === "directory" && f.depth < maxDepth && !pruned.has(f.path)) {
       if (!session.can(f.path, "r")) {
-        io.write([err(`find: '${f.path}': Permission denied`)]);
+        io.write([err(`find: ‘${f.path}’: Permission denied`)]);
         failed = true;
       }
       const inside = [...session.getDirectory(f.path)].sort((a, b) => a.name.localeCompare(b.name));
-      for (const item of inside) yield* visit({ path: joinPath(f.path, item.name), item, depth: f.depth + 1 });
+      for (const item of inside) yield* visit({ path: joinPath(f.path, item.name), item, depth: f.depth + 1, start: f.start });
     }
     if (depthFirst) yield* check();
   };
   for (const start of starts) {
     const item = session.getFile(start);
-    if (item) yield* visit({ path: start, item, depth: 0 });
+    if (item) yield* visit({ path: start, item, depth: 0, start });
     else {
-      io.write([err(`find: '${start}': ${session.whyMissing(start)}`)]);
+      io.write([err(`find: ‘${start}’: ${session.whyMissing(start)}`)]);
       failed = true;
     }
   }
   for (const { argv, paths } of batches) if (paths.length > 0 && (yield* execute([...argv, ...paths])) !== 0) failed = true;
+  for (const [file, content] of reports) session.createFile(file, content);
   return Number(failed);
+};
+
+/** Fill a -printf format: %p, %-10f, \\n... */
+const filled = (template: string, { path, item, depth, start }: Found): string => {
+  const date = (kind: string) => (kind === "@" ? `${Math.floor(item.modified.getTime() / 1000)}.0000000000` : kind === "+" ? strftime("%Y-%m-%d+%H:%M:%S.0000000000", item.modified) : strftime(`%${kind}`, item.modified));
+  const directory = item.type === "directory";
+  const values: Record<string, () => string> = {
+    p: () => path, f: () => baseName(path), h: () => (path.includes("/") ? path.replace(/\/[^/]*$/, "") || "/" : "."), P: () => (path === start ? "" : path.slice(joinPath(start, "").length)), H: () => start, d: () => String(depth),
+    s: () => String(item.size), k: () => String(directory ? 4 : Math.ceil(item.size / 4096) * 4), b: () => String(directory ? 8 : Math.ceil(item.size / 4096) * 8), m: () => modeToNumber(item.permissions).toString(8), M: () => item.permissions,
+    u: () => item.owner, g: () => item.group, y: () => (directory ? "d" : "f"), Y: () => (directory ? "d" : "f"), l: () => "", n: () => (directory ? "2" : "1"), i: () => String(inode(item)), t: () => strftime("%a %b %e %H:%M:%S.0000000000 %Y", item.modified), a: () => date("c"), c: () => date("c"), "%": () => "%",
+  };
+  return unescape(template.replace(/%([-0]?)(\d*)([TAC])(.)|%([-0]?)(\d*)([a-zA-Z%])/g, (whole, _f1, _w1, dated, kind, flag, width, c) => {
+    if (dated) return date(kind);
+    const text = Object.hasOwn(values, c) ? values[c]() : whole;
+    return flag === "-" ? text.padEnd(Number(width)) : text.padStart(Number(width), flag === "0" ? "0" : " ");
+  }));
 };
 
 export const find: Command = {

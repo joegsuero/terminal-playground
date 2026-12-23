@@ -1,5 +1,7 @@
 import { Command, CommandStream, TerminalLine } from "@/types/types";
 import { cannotOpen, countFlag, titled } from "./text";
+import { fromBytes, toBytes } from "@/lib/bytes";
+import { parseSize } from "./pieces";
 import { badFlag, CommandFs, err, parseFlags, readSources, text } from "./util";
 
 /**
@@ -22,14 +24,21 @@ interface TailOptions {
 }
 
 const parse = (args: string[]): TailOptions => {
-  const f = parseFlags(countFlag(args), { bool: "fFqv", value: "ncs", long: ["follow", "retry", "quiet", "verbose"], longValue: ["lines", "bytes", "sleep-interval", "pid"] });
+  // tail +5 is an old way to write tail -n +5.
+  const modern = countFlag(args).map((a, i) => (i === 0 && /^\+\d+$/.test(a) ? `-n${a}` : a));
+  const f = parseFlags(modern, { bool: "fFqv", value: "ncs", long: ["follow", "retry", "quiet", "verbose"], longValue: ["lines", "bytes", "sleep-interval", "pid"] });
   const bytes = f.get("c", "bytes");
   const wanted = bytes ?? f.get("n", "lines") ?? "10";
-  const n = Math.abs(Number(wanted));
+  const size = parseSize(wanted.replace(/^[-+]/, ""));
+  const n = size ?? 0;
   const cut = (content: string) => {
     // +5: from the fifth on. 5: the last five.
-    const pieces = bytes ? [...content] : content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-    return (wanted.startsWith("+") ? pieces.slice(Math.max(0, n - 1)) : n === 0 ? [] : pieces.slice(-n)).join("");
+    if (bytes) {
+      const all = toBytes(content);
+      return fromBytes(wanted.startsWith("+") ? all.slice(Math.max(0, n - 1)) : all.slice(Math.max(0, all.length - n)));
+    }
+    const rows = content.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    return (wanted.startsWith("+") ? rows.slice(Math.max(0, n - 1)) : n === 0 ? [] : rows.slice(-n)).join("");
   };
   const byName = f.has("F") || args.includes("--follow=name");
   return {
@@ -39,9 +48,9 @@ const parse = (args: string[]): TailOptions => {
     titles: !f.has("q", "quiet") && (f.operands.length > 1 || f.has("v", "verbose")),
     problem: f.unknown
       ? badFlag("tail", f.unknown)
-      : /^[-+]?\d+$/.test(wanted)
+      : size !== null
         ? undefined
-        : err(`tail: invalid number of ${bytes ? "bytes" : "lines"}: '${wanted}'`),
+        : err(`tail: invalid number of ${bytes ? "bytes" : "lines"}: ‘${wanted}’`),
   };
 };
 

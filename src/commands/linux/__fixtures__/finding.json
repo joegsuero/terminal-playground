@@ -1,0 +1,64 @@
+{
+  "files": {
+    "a.txt": "hello world\n",
+    "c.TXT": "x\n",
+    "src/main.js": "let a\n",
+    "src/lib/util.js": "u\n",
+    "src/lib/old.js~": "o\n",
+    "node_modules/p/index.js": "n\n",
+    "empty": "",
+    "big": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  },
+  "cases": [
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -name '*.js' | sort; find . -iname '*.txt' | sort; find . -type d | sort; find src -maxdepth 1 | sort; find . -mindepth 2 -name '*.js' | sort; find . -empty | sort",
+      "output": "./node_modules/p/index.js\n./src/lib/util.js\n./src/main.js\n./a.txt\n./c.TXT\n.\n./node_modules\n./node_modules/p\n./src\n./src/lib\n./void\nsrc\nsrc/lib\nsrc/main.js\n./node_modules/p/index.js\n./src/lib/util.js\n./src/main.js\n./empty\n./void\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -name node_modules -prune -o -name '*.js' -print | sort; find . -not -path './node_modules/*' -name '*.js' | sort; find . \\( -name '*.txt' -o -name '*.js' \\) -type f | sort; find . ! -name '*.js' -type f | sort; find . -path '*lib*' | sort",
+      "output": "./src/lib/util.js\n./src/main.js\n./src/lib/util.js\n./src/main.js\n./a.txt\n./node_modules/p/index.js\n./src/lib/util.js\n./src/main.js\n./a.txt\n./big\n./c.TXT\n./empty\n./src/lib/old.js~\n./src/lib\n./src/lib/old.js~\n./src/lib/util.js\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -mtime +2 -type f | sort; find . -mtime -2 -name 'b*' | sort; find . -mmin +60 -type f | sort; find . -newer src/main.js -type f | sort; find . -mtime 3; find . -newermt '5 days ago' -name 'a*'; find . ! -newer a.txt -type f | sort",
+      "output": "./a.txt\n./src/main.js\n./big\n./a.txt\n./src/main.js\n./a.txt\n./big\n./c.TXT\n./empty\n./node_modules/p/index.js\n./src/lib/old.js~\n./src/lib/util.js\n./a.txt\n./a.txt\n./a.txt\n./src/main.js\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -size +1k -type f; find . -size -10c -type f | sort; find . -size 12c; find . -type f -size 0; find . -size +2k -size -4k -type f",
+      "output": "./big\n./c.TXT\n./empty\n./node_modules/p/index.js\n./src/lib/old.js~\n./src/lib/util.js\n./src/main.js\n./a.txt\n./empty\n./big\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -name '*.txt' -exec cat {} \\;; find src -name '*.js' -exec echo {} + | wc -w; find . -name '*.js~' -delete; find . -name '*~'; find . -type f -name 'a*' -exec grep -l hello {} \\; -print; find . -name a.txt -execdir echo {} \\;",
+      "output": "hello world\n2\n./a.txt\n./a.txt\n./a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -maxdepth 1 -type f -printf '%f %s\\n' | sort; find src -name '*.js' -printf '%d|%p|%P|%h|%y\\n' | sort; find a.txt -printf '%m %M %u\\n' | cut -d' ' -f1,2; find a.txt -printf '%TY-%Tm\\n' | grep -c '^20'; find . -name a.txt -printf '%-8f|%5s|%%|\\t|\\n'; find a.txt -printf x; echo; find void -printf '%y %f %l\\n'",
+      "output": "a.txt 12\nbig 3000\nc.TXT 2\nempty 0\n1|src/main.js|main.js|src|f\n2|src/lib/util.js|lib/util.js|src/lib|f\n644 -rw-r--r--\n1\na.txt   |   12|%|\t|\nx\nd void \n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -regex '.*/[a-z]*\\.js' | sort; find . -regextype posix-extended -regex '.*\\.(js|txt)' | sort; find . -iregex '.*\\.txt' | sort; find . -perm 644 -name a.txt; find . -perm -u+x -type d -maxdepth 1 | sort; find . -perm /222 -name a.txt; find . -perm u=rw,g=r,o=r -name a.txt",
+      "output": "./node_modules/p/index.js\n./src/lib/util.js\n./src/main.js\n./a.txt\n./node_modules/p/index.js\n./src/lib/util.js\n./src/main.js\n./a.txt\n./c.TXT\n./a.txt\n.\n./node_modules\n./src\n./void\n./a.txt\n./a.txt\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find nothing; echo $?; find . -foo; echo $?; find . -name; find . -size x; find . -type q; find . \\( -name a; find . -maxdepth x; find . -newer nothing; find . -name '*.txt' -quit; echo $?; find . -exec echo",
+      "output": "find: ‘nothing’: No such file or directory\n1\nfind: unknown predicate `-foo'\n1\nfind: missing argument to `-name'\nfind: invalid -size type `x'\nfind: Unknown argument to -type: q\nfind: invalid expression; I was expecting to find a ')' somewhere but did not see one.\nfind: Expected a positive decimal integer argument to -maxdepth, but got ‘x’\nfind: ‘nothing’: No such file or directory\n0\nfind: missing argument to `-exec'\n",
+      "status": 1
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -type f -print0 | xargs -0 ls -1 | sort | head -3; find . -name 'm*.js' -print0 | tr '\\0' ,; find . -samefile a.txt; find . -type f -links 1 -name a.txt; find . -readable -name a.txt; find . -executable -type f; find . -name a.txt -o -name empty | sort; find . -depth -name '*lib*'; find ./ -name a.txt; find src/ -name main.js; find . -false; find . -name a.txt -a -type f; find . -type f,d -name 'src'",
+      "output": "./a.txt\n./big\n./c.TXT\n./src/main.js,./a.txt\n./a.txt\n./a.txt\n./a.txt\n./empty\n./src/lib\n./a.txt\nsrc/main.js\n./a.txt\n./src\n",
+      "status": 0
+    },
+    {
+      "script": "rm case.sh; mkdir void; touch -d '3 days ago' a.txt; touch -d '10 days ago' src/main.js; find . -name a.txt -ls | awk '{print $3, $4, $7, $NF}'; find . -name '*.txt' -fprint out; cat out; find . -name 'a.txt' -print -quit; find . -nouser; find . -user nobodyhere; find . -type f -daystart -mtime 0 | sort",
+      "output": "-rw-r--r-- 1 12 ./a.txt\n./a.txt\n./a.txt\nfind: ‘nobodyhere’ is not the name of a known user\n./big\n./c.TXT\n./empty\n./node_modules/p/index.js\n./out\n./src/lib/old.js~\n./src/lib/util.js\n",
+      "status": 0
+    }
+  ]
+}
