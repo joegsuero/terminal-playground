@@ -1,5 +1,6 @@
 /** Printing objects as YAML, JSON, names, paths and columns. */
 import { apiVersionOf, resourceOf, shownKind } from "@/lib/k8s/resources";
+import { idleFields } from "@/lib/k8s/idle";
 import type { KObject, Loose } from "@/lib/k8s/types";
 import { toYaml } from "@/lib/yaml";
 import { applyFormat } from "@/commands/docker/template";
@@ -80,6 +81,8 @@ export const printObjects = (ctx: Context, output: string, items: KObject[], sin
 
 /** What `create`, `apply` and the like say of each object: "deployment.apps/web created", or the object with -o. */
 export const report = (ctx: Context, o: KObject, done: string, dry?: string): void => {
+  const idle = !dry && /^(created|configured|replaced|edited)$/.test(done) ? idleFields(o) : [];
+  if (idle.length) ctx.note(`(this playground keeps ${idle.join(", ")}, but does nothing with ${idle.length > 1 ? "them" : "it"})`);
   const output = ctx.flags.get("output");
   if (output) return printObjects(ctx, output, [o], true);
   ctx.out(`${nameOf(o)} ${done}${dry ? ` (${dry === "server" ? "server " : ""}dry run)` : ""}`);

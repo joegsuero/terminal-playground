@@ -468,6 +468,14 @@ describe("the rest of kubectl", () => {
     expect(run("sed -i '/resourceVersion/d' saved.yaml; kubectl create -f saved.yaml").out).toBe("service/web created");
   });
 
+  it("says when a field does nothing here", () => {
+    run("kubectl create deployment w --image=nginx --dry-run=client -o yaml | sed 's/^      - image: nginx/&\\n        lifecycle: {preStop: {exec: {command: [ls]}}}/' > d.yaml");
+    const { out, note } = run("kubectl apply -f d.yaml");
+    expect(out).toBe("deployment.apps/w created");
+    expect(note).toBe("(this playground keeps lifecycle, but does nothing with it)");
+    expect(run("kubectl scale deploy w --replicas=2").note).toBe("");
+  });
+
   it("explains fields", () => {
     expect(run("kubectl explain pod.spec.restartPolicy").out).toContain("FIELD: restartPolicy <string>\nENUM:\n    Always\n    Never\n    OnFailure");
     expect(run("kubectl explain deploy.spec.template.spec.containers.livenessProbe.httpGet --recursive").out).toContain("  port\t<IntOrString> -required-");
