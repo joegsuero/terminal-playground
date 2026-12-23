@@ -2,6 +2,7 @@
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
 import { fromBytes, join, sliceBytes, toBytes } from "@/lib/bytes";
+import { byLine } from "@/lib/collate";
 import { isEndless, readDevice } from "@/lib/devices";
 import { unescape } from "@/lib/format";
 import { posixRegex } from "@/lib/regex";
@@ -198,20 +199,14 @@ const sizeOf = (s: string) => {
 };
 const MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
 
-export const byText = (a: string, b: string) => {
-  // Like a UTF-8 locale: letters first by themselves, then by case.
-  const plain = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, "");
-  return plain(a).localeCompare(plain(b), "en") || a.localeCompare(b, "en");
-};
-
-const comparator = (flags: string) => (a: string, b: string): number => {
+const comparator = (flags: string, order: (a: string, b: string) => number) => (a: string, b: string): number => {
   if (/[bnhgM]/.test(flags)) [a, b] = [a.trimStart(), b.trimStart()];
   let d: number;
   if (/[ng]/.test(flags)) d = (parseFloat(a) || 0) - (parseFloat(b) || 0);
   else if (flags.includes("h")) d = sizeOf(a) - sizeOf(b);
   else if (flags.includes("M")) d = MONTHS.indexOf(a.slice(0, 3).toUpperCase()) - MONTHS.indexOf(b.slice(0, 3).toUpperCase());
   else if (flags.includes("V")) d = a.localeCompare(b, "en", { numeric: true });
-  else d = flags.includes("f") ? byText(a.toUpperCase(), b.toUpperCase()) : byText(a, b);
+  else d = flags.includes("f") ? order(a.toUpperCase(), b.toUpperCase()) : order(a, b);
   return flags.includes("r") ? -d : d;
 };
 
@@ -270,16 +265,17 @@ export const sort: Command = {
       return part.join(glue);
     };
 
+    const order = byLine(fs);
     const compareKeys = (a: string, b: string) => {
-      if (keys.length === 0) return comparator(global)(a, b);
+      if (keys.length === 0) return comparator(global, order)(a, b);
       for (const k of keys) {
-        const d = comparator(k.flags)(pick(a, k), pick(b, k));
+        const d = comparator(k.flags, order)(pick(a, k), pick(b, k));
         if (d !== 0) return d;
       }
       return 0;
     };
     const unique = f.has("u", "unique");
-    const lastResort = (a: string, b: string) => (unique || f.has("s", "stable") ? 0 : byText(a, b) * (global.includes("r") ? -1 : 1));
+    const lastResort = (a: string, b: string) => (unique || f.has("s", "stable") ? 0 : order(a, b) * (global.includes("r") ? -1 : 1));
 
     const nul = f.has("z", "zero-terminated");
     let rows = sources.flatMap((s) => (nul ? s.content.replace(/\0$/, "").split("\0") : linesOf(s.content)));

@@ -1,8 +1,8 @@
 /** Text in columns and paragraphs: comm, join, column, fold, fmt, expand, unexpand. */
 import { byteLength } from "@/lib/bytes";
+import { byLine } from "@/lib/collate";
 import { unescape } from "@/lib/format";
 import type { Command, TerminalLine } from "@/types/types";
-import { byText } from "./text";
 import { err, filter, lines, linesOf, named, readSources, text } from "./util";
 import type { CommandFs } from "./util";
 
@@ -19,6 +19,7 @@ const pair = (cmd: string, fs: CommandFs, operands: string[], stdin?: string): {
 // ---- comm ----------------------------------------------------------------------------
 
 const comm = filter("comm", "Compare two sorted files line by line", { bool: "123z", long: ["check-order", "nocheck-order", "total", "zero-terminated"], longValue: ["output-delimiter"] }, (f, fs, stdin) => {
+  const order = byLine(fs);
   const both = pair("comm", fs, f.operands, stdin);
   if ("problem" in both) return both.problem;
   const { rows } = both;
@@ -35,7 +36,7 @@ const comm = filter("comm", "Compare two sorted files line by line", { bool: "12
   const complained = [false, false];
   /** Say it once for each file, when a line comes before the one above it. */
   const check = (file: 0 | 1, i: number): boolean => {
-    if (f.has("nocheck-order") || complained[file] || i === 0 || i >= rows[file].length || byText(rows[file][i - 1], rows[file][i]) <= 0) return false;
+    if (f.has("nocheck-order") || complained[file] || i === 0 || i >= rows[file].length || order(rows[file][i - 1], rows[file][i]) <= 0) return false;
     complained[file] = unsorted = true;
     result.push(err(`comm: file ${file + 1} is not in sorted order`));
     return f.has("check-order");
@@ -43,7 +44,7 @@ const comm = filter("comm", "Compare two sorted files line by line", { bool: "12
   let [i, j] = [0, 0];
   let unpaired = false;
   while (i < rows[0].length || j < rows[1].length) {
-    const d = i >= rows[0].length ? 1 : j >= rows[1].length ? -1 : byText(rows[0][i], rows[1][j]);
+    const d = i >= rows[0].length ? 1 : j >= rows[1].length ? -1 : order(rows[0][i], rows[1][j]);
     if (d !== 0) unpaired = true;
     print(d < 0 ? 0 : d > 0 ? 1 : 2, d > 0 ? rows[1][j] : rows[0][i]);
     if (d <= 0) i++;
@@ -58,6 +59,7 @@ const comm = filter("comm", "Compare two sorted files line by line", { bool: "12
 // ---- join ----------------------------------------------------------------------------
 
 const join = filter("join", "Join the lines of two files that have the same key", { bool: "iz", value: "12ajeotv", long: ["ignore-case", "header", "check-order", "nocheck-order"] }, (f, fs, stdin) => {
+  const byKey = byLine(fs);
   const both = pair("join", fs, f.operands, stdin);
   if ("problem" in both) return both.problem;
   const separator = f.get("t") === undefined ? undefined : unescape(f.get("t")!);
@@ -92,7 +94,7 @@ const join = filter("join", "Join the lines of two files that have the same key"
   };
   const alone = [...f.all("a"), ...f.all("v")];
   const pairs = f.get("v") === undefined;
-  const compare = (a: string, b: string) => (f.has("i", "ignore-case") ? byText(a.toLowerCase(), b.toLowerCase()) : byText(a, b));
+  const compare = (a: string, b: string) => (f.has("i", "ignore-case") ? byKey(a.toLowerCase(), b.toLowerCase()) : byKey(a, b));
   let [i, j] = [0, 0];
   if (f.has("header") && tables[0].length + tables[1].length > 0) {
     print(tables[0][0], tables[1][0]);

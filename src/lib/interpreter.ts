@@ -3,6 +3,7 @@
  * flow, functions and scripts. It works on a ShellSession, which holds the
  * state (cwd, variables, aliases) and the file system the commands see.
  */
+import { byName } from "./collate";
 import { page } from "@/commands/linux/help";
 import type { TerminalLine } from "@/types/types";
 import { compute, evaluate } from "./arith";
@@ -971,9 +972,11 @@ export class Interpreter {
   private fileNames(f: Field): string[] {
     if (!hasGlob(f.pattern) || this.sh.options.has("f")) return [f.text];
     const { shopts } = this.sh;
+    // For the shell itself a variable counts without being exported.
+    const order = byName({ envVars: { ...(this.sh.shellVars as Record<string, string>), ...this.sh.envVars } });
     const flags = shopts.has("nocaseglob") ? "i" : "";
     const hidden = (segment: string, name: string) => name.startsWith(".") && !segment.startsWith(".") && !shopts.has("dotglob");
-    const names = (base: string, fits: (it: FileSystemItem) => boolean) => this.sh.getDirectory(base === "" ? "." : base).filter(fits).map((it) => it.name).sort((a, b) => a.localeCompare(b));
+    const names = (base: string, fits: (it: FileSystemItem) => boolean) => this.sh.getDirectory(base === "" ? "." : base).filter(fits).map((it) => it.name).sort(order);
     /** Every directory under one, that one too: what a ** goes through. */
     const under = (base: string): string[] => [base, ...names(base, (it) => it.type === "directory" && !hidden("**", it.name)).flatMap((n) => under(`${base}${n}/`))];
 
@@ -999,7 +1002,7 @@ export class Interpreter {
       }
       found = next;
     });
-    if (segments.includes("**")) found = [...new Set(found)].sort((a, b) => a.localeCompare(b));
+    if (segments.includes("**")) found = [...new Set(found)].sort(order);
     if (found.length > 0) return found;
     if (shopts.has("failglob")) throw new ShellError(`no match: ${f.text}`);
     return shopts.has("nullglob") ? [] : [f.text];
