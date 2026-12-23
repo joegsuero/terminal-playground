@@ -1,19 +1,22 @@
 /** The list of git's commands: those that run here, and the names of the rest. */
 import type { Sub } from "./context";
 import { branch, forEachRef, showRef, tag } from "./branch";
+import { cherryPick, revert } from "./cherryPick";
 import { checkout, clean, reset, restore, switchTo } from "./checkout";
 import { commit } from "./commit";
 import { diff } from "./diff";
 import { log, reflog, revList, shortlog, show } from "./log";
 import { merge } from "./merge";
 import { blame, describe, grep } from "./inspect";
+import { stash } from "./stash";
+import { rebase } from "./rebase";
 import { config, init } from "./setup";
 import { add, checkIgnore, mv, rm, status } from "./work";
 
 const all: Sub[] = [
   { ...add, name: "stage", hidden: true },
   init, config, status, add, rm, mv, checkIgnore, commit, log, show, diff, reflog, shortlog,
-  branch, switchTo, checkout, tag, restore, reset, clean, merge,
+  branch, switchTo, checkout, tag, restore, reset, clean, merge, cherryPick, revert, rebase, stash,
   blame, describe, grep,
   forEachRef, revList, showRef,
 ];
