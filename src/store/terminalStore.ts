@@ -44,7 +44,7 @@ interface TerminalState {
   completeLesson: (env: ReadyEnvironmentId, lessonId: string) => void;
   resetAll: () => void;
   /** Record one executed command line and unlock anything it earned. */
-  recordCommand: (line: string, success: boolean, cwd?: string) => void;
+  recordCommand: (line: string, success: boolean, cwd?: string, language?: "sql") => void;
   completeChallenge: (day?: string) => void;
   acknowledgeAchievements: () => void;
   updateStreak: () => void;
@@ -104,9 +104,9 @@ export const useTerminalStore = create<TerminalState>()(
           stats: emptyStats(),
           lessonCursor: {},
         }),
-      recordCommand: (line, success, cwd) =>
+      recordCommand: (line, success, cwd, language) =>
         set((state) => {
-          const deltas = commandStatDeltas(line, success);
+          const deltas = commandStatDeltas(line, success, language);
           if (Object.keys(deltas).length === 0) return state;
 
           const stats = { ...state.stats };

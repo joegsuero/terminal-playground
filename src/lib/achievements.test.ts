@@ -87,6 +87,13 @@ describe("commandStatDeltas", () => {
     expect(commandStatDeltas("kubectl get pods").deploymentsMade).toBeUndefined();
   });
 
+  it("does not read SQL as if it were a line of the shell", () => {
+    expect(commandStatDeltas("SELECT name || '!' FROM products WHERE price > 20;", true, "sql")).toEqual({ commandsExecuted: 1, queriesRun: 1 });
+    expect(commandStatDeltas("SELECT nothing;", false, "sql")).toEqual({ commandsExecuted: 1 });
+    expect(commandStatDeltas("\\d", true, "sql")).toEqual({ commandsExecuted: 1 });
+    expect(commandStatDeltas("\\h SELECT", true, "sql")).toEqual({ commandsExecuted: 1, helpUsed: 1 });
+  });
+
   it("counts each pipeline of a compound line", () => {
     const d = commandStatDeltas("cd /tmp && cd /etc");
     expect(d.directoriesNavigated).toBe(2);
@@ -170,9 +177,10 @@ describe("newlyUnlocked", () => {
         dockerUsed: 99,
         commitsMade: 99,
         deploymentsMade: 99,
+        queriesRun: 99,
       },
       visitedDirectories: 99,
-      finished: ["linux", "docker", "git", "kubernetes"],
+      finished: ["linux", "docker", "git", "kubernetes", "sql"],
     });
     expect(newlyUnlocked(maxed, []).map((a) => a.id).sort()).toEqual(
       ACHIEVEMENTS.map((a) => a.id).sort()

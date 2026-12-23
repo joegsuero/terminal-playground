@@ -1191,6 +1191,10 @@ export class ShellSession implements ReplSession {
 
   // ---- ReplSession surface -----------------------------------------------
 
+  get language(): "sql" | undefined {
+    return this.guest?.shell.language;
+  }
+
   get farewell(): string | undefined {
     return this.guest?.shell.farewell;
   }

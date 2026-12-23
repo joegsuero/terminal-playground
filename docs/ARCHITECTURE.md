@@ -2,7 +2,8 @@
 
 Terminal Playground is a static single-page app. There is no backend: every
 shell, file system and Docker daemon is simulated in the browser, and state is
-kept in `localStorage`. This document explains how the pieces fit together.
+kept in `localStorage`. The database of the SQL tab is a real PostgreSQL, kept in
+IndexedDB. This document explains how the pieces fit together.
 
 ```
 ┌──────────────────────────── React (src/components, src/pages) ─────────────┐
@@ -217,23 +218,51 @@ with one more command, so images built with `docker build` can run in the cluste
 - A kind or an option that is not simulated says so in a note and does nothing; fields
   that are kept but have no effect are listed in `idle.ts`.
 
+## SQL
+
+The database is not simulated: it is PostgreSQL compiled to WebAssembly (PGlite). What
+is ours is the way to it, on a computer like the one of the Linux tab.
+
+- `src/lib/pg/server.ts` is the server. PostgreSQL here is one process with one
+  connection to one database, and `PgServer` gives each pane a session of its own: when
+  its turn comes, its user, settings and database are put back. While one has a
+  transaction open, the others wait, and are told so. If the process dies it starts
+  again on the same files.
+- `protocol.ts` writes and reads the messages of PostgreSQL, `pglite.ts` starts the
+  process, and `shop.ts` is the database people learn on: always the same rows.
+- `src/lib/psql/` is `psql`: `scan.ts` finds where a statement ends, `print.ts` draws the
+  tables, `describe.ts` is `\d` and its family, and `repl.ts` is psql at the keyboard, which
+  the shell attaches to the pane as it does with a container. `__fixtures__/psql-cases.json`
+  holds what psql 16 printed for 137 scripts. Where PostgreSQL 19, the one of PGlite, answers
+  something else, the case says why.
+- `src/commands/sql/` has the programs: `psql`, `createdb`, `dropdb` and `pg_dump`.
+- In the page, `components/Terminal/postgres.ts` downloads PostgreSQL when the tab opens and runs it
+  in a worker, so no other tab waits for it. A query cannot be stopped half way:
+  the second Ctrl+C ends the worker, and the server starts again on what it last kept.
+- `databases.ts` keeps the files of the server, compressed, in IndexedDB. The server saves them
+  whole, a moment after the last change, so two tabs of the browser cannot mix theirs: the last
+  one to save wins. Starting over makes the stores of before *stale*: they save nothing more.
+
 ## Lessons and progress
 
 Lessons are data (`src/data/*Lessons.ts`). The guide never types for the user:
 `useLessonRunner` watches every command that runs and compares it with the
 current step through `lessonCheck.commandMatches`, which parses both lines, so
-quoting and spacing do not matter. Both lesson suites are executed end to end in
+quoting and spacing do not matter. In the SQL tab `sqlMatches` compares statements as
+PostgreSQL reads them: case, spaces and line breaks do not matter either, and the final
+semicolon does. The lesson suites are executed end to end in
 tests, so a step the simulator cannot run fails the build.
 
 Progress, streaks, achievements and the daily challenge live in a Zustand store
 persisted under `terminal-storage`. The Linux file system persists under
 `linux-vfs-v1`, the one of the Git terminal under `git-vfs-v1`, the Docker daemon
-under `docker-engine-v2` and the cluster under `k8s-cluster-v1`.
+under `docker-engine-v2`, the cluster under `k8s-cluster-v1` and
+the files of the SQL terminal under `sql-vfs-v1`, with its databases in IndexedDB.
 
 ## Environments
 
 `src/lib/environments.ts` is the single registry of environments (Linux,
-Docker, Git and Kubernetes), each with its accent colour.
+Docker, Git, Kubernetes and SQL), each with its accent colour.
 Adding a CLI means one entry there, a session implementing `ReplSession`, a
 terminal component and its lessons.
 

@@ -32,7 +32,7 @@ interface ReadlineOptions {
    * when it starts. Used for progress tracking; optional so the editor stays
    * usable without it.
    */
-  onCommand?: (line: string, success: boolean, cwd?: string) => void;
+  onCommand?: (line: string, success: boolean, cwd?: string, language?: "sql") => void;
   /** Show, dimmed, how the last similar command went on. */
   suggestions?: () => boolean;
   /** Change what the keyboard sent: a phone's key bar has its own Ctrl. */
@@ -57,7 +57,7 @@ export class ReadlineShell {
   /** A command still running (ping, sleep, read): Ctrl+C stops it. */
   private live: { run: LiveRun; timer: ReturnType<typeof setTimeout> | null; step?: LiveStep } | null = null;
   /** The line whose end is not known yet: it waits for a promise. */
-  private unreported: string | null = null;
+  private unreported: { line: string; language?: "sql" } | null = null;
   /** The running command wants a line: what is typed goes to it, not to the shell. */
   private question: Question | null = null;
 
@@ -697,11 +697,13 @@ export class ReadlineShell {
       return;
     }
 
+    // The line may end the program it was typed in.
+    const { language } = this.session;
     const res = this.session.execute(line);
     if (res.echo && res.echo !== line) this.term.write(res.echo.replace(/\n/g, "\r\n") + "\r\n");
 
-    if (typed && res.until) this.unreported = line;
-    else if (typed) this.report(line, res);
+    if (typed && res.until) this.unreported = { line, language };
+    else if (typed) this.report(line, res, language);
 
     if (res.clear) this.term.write("\x1b[2J\x1b[H");
     if (res.stream) {
@@ -713,11 +715,11 @@ export class ReadlineShell {
   }
 
   /** Tell the page about a command, and how it went. */
-  private report(line: string, { code, lines, source, more }: Pick<LiveStep, "code" | "lines" | "source" | "more">) {
+  private report(line: string, { code, lines, source, more }: Pick<LiveStep, "code" | "lines" | "source" | "more">, language?: "sql") {
     if (line.trim() === "" || more) return;
     const failed = code !== undefined ? code !== 0 : lines.some((l) => l.type === "error" && !l.info);
     // A command typed over several lines counts as one.
-    this.opts.onCommand?.(source?.includes("\n") ? source : line, !failed, this.session.currentPath);
+    this.opts.onCommand?.(source?.includes("\n") ? source : line, !failed, this.session.currentPath, language);
   }
 
   private writeLines(lines: TerminalLine[]) {
@@ -773,9 +775,9 @@ export class ReadlineShell {
   /** Print what a command wrote and set up whatever it waits for. */
   private follow(step: LiveStep) {
     if (this.unreported !== null && !step.until) {
-      const line = this.unreported;
+      const { line, language } = this.unreported;
       this.unreported = null;
-      this.report(line, step);
+      this.report(line, step, language);
     }
     if (!step.frame) this.leaveFrame();
     if (this.frame) this.held.push(...step.lines);

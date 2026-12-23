@@ -100,6 +100,8 @@ export interface ReplSession {
   prompt(): string;
   /** ANSI welcome banner shown once when the pane starts ("" for none). */
   welcome(): string;
+  /** What is typed now, when it is not the shell's language. */
+  readonly language?: "sql";
   /** What Ctrl+D types on an empty line, if it is not `exit`. */
   readonly farewell?: string;
   /** A line that runs by itself when the pane opens. */

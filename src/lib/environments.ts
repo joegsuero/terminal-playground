@@ -8,10 +8,10 @@
  * its terminal component lives in the UI layer.
  */
 
-export type EnvironmentId = "linux" | "docker" | "git" | "kubernetes";
+export type EnvironmentId = "linux" | "docker" | "git" | "kubernetes" | "sql";
 
 /** Environments that have an engine today. */
-export type ReadyEnvironmentId = "linux" | "docker" | "git" | "kubernetes";
+export type ReadyEnvironmentId = "linux" | "docker" | "git" | "kubernetes" | "sql";
 
 export interface EnvironmentAccent {
   /** HSL triplet for CSS variables, e.g. "148 70% 55%". */
@@ -77,6 +77,17 @@ export const ENVIRONMENTS: Environment[] = [
       light: { hsl: "250 60% 55%", hex: "#6650d6" },
     },
     firstCommand: "kubectl get nodes",
+  },
+  {
+    id: "sql",
+    name: "SQL",
+    tagline: "A real PostgreSQL, with psql and a shop to query",
+    status: "ready",
+    accent: {
+      dark: { hsl: "326 85% 68%", hex: "#f368b7" },
+      light: { hsl: "326 70% 45%", hex: "#c3227d" },
+    },
+    firstCommand: "\\d",
   },
 ];
 

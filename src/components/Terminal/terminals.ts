@@ -11,4 +11,5 @@ export const TERMINALS: Record<ReadyEnvironmentId, React.LazyExoticComponent<Rea
   docker: lazy(() => import("./DockerTerminal").then((m) => ({ default: m.DockerTerminal }))),
   git: lazy(() => import("./GitTerminal").then((m) => ({ default: m.GitTerminal }))),
   kubernetes: lazy(() => import("./KubernetesTerminal").then((m) => ({ default: m.KubernetesTerminal }))),
+  sql: lazy(() => import("./SqlTerminal").then((m) => ({ default: m.SqlTerminal }))),
 };

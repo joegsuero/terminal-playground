@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearSaved, loadSaved, saveSoon } from "./storage";
+import { databaseStore } from "./databases";
+import { clearSaved, loadSaved, saveSoon, STORAGE_KEYS } from "./storage";
 
 const store = new Map<string, string>();
 
@@ -37,5 +38,13 @@ describe("saving an environment", () => {
     clearSaved("k");
     vi.advanceTimersByTime(1000);
     expect(loadSaved("k")).toBeNull();
+  });
+
+  it("the databases go with the files of the SQL tab", () => {
+    const databases = databaseStore();
+    clearSaved(STORAGE_KEYS.linux);
+    expect(databases.stale).toBe(false);
+    clearSaved(STORAGE_KEYS.sql);
+    expect(databases.stale).toBe(true);
   });
 });

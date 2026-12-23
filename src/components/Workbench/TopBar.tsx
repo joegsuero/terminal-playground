@@ -39,7 +39,7 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
   const progress = (id: EnvironmentId) => (isReady(id) ? `${done[id]?.length ?? 0}/${LESSONS[id].length}` : "");
 
   return (
-    <header className="h-12 shrink-0 flex items-center gap-2 sm:gap-4 pl-3 pr-2 sm:pl-4 border-b bg-card">
+    <header className="h-12 shrink-0 flex items-center gap-1.5 sm:gap-4 pl-2 pr-2 sm:pl-4 border-b bg-card">
       <a href="./" className="flex items-center gap-2 font-mono text-sm font-semibold shrink-0">
         <span
           aria-hidden
@@ -47,13 +47,13 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
         >
           &gt;_
         </span>
-        <span className="hidden md:inline">
+        <span className="hidden lg:inline">
           terminal<span className="text-faint font-medium">-playground</span>
         </span>
       </a>
 
       {/* Environment tabs (wide screens) */}
-      <nav aria-label="Environments" className="hidden sm:flex self-stretch items-stretch gap-0.5">
+      <nav aria-label="Environments" className="hidden md:flex self-stretch items-stretch gap-0.5">
         {ENVIRONMENTS.map((e) => {
           const active = e.id === env;
           const soon = e.status === "soon";
@@ -99,12 +99,12 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
         })}
       </nav>
 
-      {/* Environment menu (phones) */}
+      {/* Environment menu (phones and narrow windows) */}
       <DropdownMenu>
-        <DropdownMenuTrigger className="sm:hidden inline-flex items-center gap-2 h-8 px-3 rounded-full bg-accent text-[13px]">
-          <span aria-hidden className="h-[7px] w-[7px] rounded-full bg-primary" />
-          {ENVIRONMENTS_BY_ID[env].name}
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+        <DropdownMenuTrigger className="md:hidden min-w-0 inline-flex items-center gap-2 h-8 px-2.5 rounded-full bg-accent text-[13px]">
+          <span aria-hidden className="h-[7px] w-[7px] shrink-0 rounded-full bg-primary" />
+          <span className="truncate">{ENVIRONMENTS_BY_ID[env].name}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-72 p-1.5">
           {ENVIRONMENTS.map((e) => {
@@ -145,11 +145,11 @@ export const TopBar: React.FC<TopBarProps> = ({ env, onEnvChange, guideOpen, onT
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
         {streak > 0 && (
           <span
             title={`${streak}-day streak`}
-            className="font-mono text-xs font-semibold text-warning px-1.5 whitespace-nowrap"
+            className="hidden sm:inline font-mono text-xs font-semibold text-warning px-1.5 whitespace-nowrap"
           >
             🔥 {streak}
           </span>
