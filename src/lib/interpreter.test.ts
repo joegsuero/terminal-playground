@@ -86,9 +86,11 @@ describe("at the prompt", () => {
 
   it("an editor in the middle of a line hands over and comes back", () => {
     const first = sh.execute("vim new.txt && cat new.txt");
-    expect(first.editor).toMatchObject({ editor: "vim", path: "new.txt", content: "", existed: false });
-    sh.saveEditorFile("new.txt", "hello");
-    expect(textOf(first.stream!.tick().lines)).toBe("hello\n");
+    expect(first.frame?.lines[23]).toContain('"new.txt" [New]');
+    let step = first.stream!.tick("i");
+    for (const key of ["h", "e", "l", "l", "o", "\x1b", ":", "x", "\r"]) step = first.stream!.tick(key);
+    expect(textOf(step.lines)).toBe("hello\n");
+    expect(step.done).toBe(true);
   });
 
   it("stops a loop that never pauses instead of freezing the page", () => {

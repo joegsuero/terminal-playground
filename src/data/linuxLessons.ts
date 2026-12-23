@@ -120,7 +120,7 @@ export const lessons: Lesson[] = [
     ],
     expectedOutputs: [
       "List of processes with PID, TTY, TIME, and CMD columns",
-      "Load, memory and one row per process. A real top keeps refreshing until you press q",
+      "Load, memory and one row per process, refreshed every 3 seconds. Press q to leave",
       "Filesystem size, used space, available space in human-readable units",
       "Memory totals in GB/MB showing used/free memory",
       "System kernel name, version, machine architecture, etc.",
@@ -215,7 +215,7 @@ export const lessons: Lesson[] = [
       "System uptime, users, and load average (e.g., '14:30:45 up 2 days, 3 users')",
       "List of previously executed commands with line numbers",
       "Path to the ls program: /usr/bin/ls",
-      "The grep manual page. In a real terminal it opens in a pager: q closes it",
+      "The grep manual page. A long one opens a screen at a time: Space goes on and q closes it",
     ],
   },
   {

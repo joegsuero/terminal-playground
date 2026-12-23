@@ -2,10 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { ReplSession, EditorRequest } from "@/lib/repl";
+import type { ReplSession } from "@/lib/repl";
 import { ReadlineShell } from "@/lib/ReadlineShell";
 import { saveSoon } from "./storage";
-import { EditorOverlay } from "./EditorOverlay";
 import { useTerminalStore } from "@/store/terminalStore";
 import { xtermTheme as buildXtermTheme } from "./xtermTheme";
 import { KeyBar } from "./KeyBar";
@@ -97,14 +96,12 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const runtimes = useRef<Map<string, PaneRuntime>>(new Map());
   const prefixMode = useRef(false);
   const handlersRef = useRef<{
-    onEditor: (paneId: string, req: EditorRequest) => void;
     onExit: (paneId: string) => void;
     onUpdate: () => void;
     onCommand: (line: string, success: boolean, cwd?: string) => void;
     onPrefixKey: (paneId: string, e: KeyboardEvent) => boolean;
     onInput: () => void;
   }>({
-    onEditor: () => {},
     onExit: () => {},
     onUpdate: () => {},
     onCommand: () => {},
@@ -118,7 +115,6 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
   const [windows, setWindows] = useState<WindowState[]>([]);
   const [activeWindowId, setActiveWindowId] = useState("");
   const [activePaneId, setActivePaneId] = useState("");
-  const [editor, setEditor] = useState<{ paneId: string; req: EditorRequest } | null>(null);
   const [clock, setClock] = useState(() => new Date());
   const [statusTick, setStatusTick] = useState(0);
   const [keyHelp, setKeyHelp] = useState(false);
@@ -178,7 +174,6 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
 
     const session = createSession();
     const shell = new ReadlineShell(term, session, {
-      onEditor: (req) => handlersRef.current.onEditor(id, req),
       onExit: () => handlersRef.current.onExit(id),
       onUpdate: () => handlersRef.current.onUpdate(),
       onCommand: (line, success, cwd) =>
@@ -404,8 +399,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     return true;
   };
 
-  // ---- Editor + update handlers ------------------------------------------
-  handlersRef.current.onEditor = (paneId, req) => setEditor({ paneId, req });
+  // ---- Update handlers ------------------------------------------
   handlersRef.current.onExit = (paneId) => closePane(paneId);
   handlersRef.current.onUpdate = () => {
     persist();
@@ -416,28 +410,6 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     noteRun(line, success, cwd);
   };
   handlersRef.current.onInput = () => onInput?.();
-
-  const closeEditor = useCallback(
-    (result: { saved: boolean; content: string }) => {
-      if (!editor) return;
-      const rt = runtimes.current.get(editor.paneId);
-      let message = "";
-      if (rt) {
-        if (result.saved) {
-          rt.session.saveEditorFile?.(editor.req.path, result.content);
-          persist();
-          const lc = result.content.split("\n").length;
-          message =
-            editor.req.editor === "vim"
-              ? `"${editor.req.path}" ${lc}L, ${result.content.length}C written`
-              : "";
-        }
-        rt.shell.resumeAfterEditor(message);
-      }
-      setEditor(null);
-    },
-    [editor, persist]
-  );
 
   // ---- Tutorial command suggestions --------------------------------------
   useEffect(() => {
@@ -485,9 +457,6 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       <div className="flex flex-1 min-h-0 p-2 pr-1 gap-[3px]">
         {activeWindow ? renderNode(activeWindow.zoomed ? { kind: "pane", id: activeWindow.zoomed } : activeWindow.root) : null}
       </div>
-
-      {/* Editor overlay */}
-      {editor && <EditorOverlay request={editor.req} onClose={closeEditor} />}
 
       {keyHelp && (
         <KeyHelp

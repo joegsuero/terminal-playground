@@ -5,11 +5,13 @@
  * search) lives here.
  */
 import type { Terminal } from "@xterm/xterm";
-import { ReplSession, EditorRequest, LiveRun, LiveStep, Question } from "./repl";
+import type { PaneSize, ReplSession, LiveRun, LiveStep, Question } from "./repl";
 import { lineToAnsi } from "./ansi";
+import { Frame, splitKeys, widthOf } from "./screen/frame";
 import type { TerminalLine } from "@/types/types";
 
 const CTRL_C = String.fromCharCode(3);
+const CTRL_Z = String.fromCharCode(26);
 
 // eslint-disable-next-line no-control-regex
 const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -21,14 +23,7 @@ const MANY_OPTIONS = 100;
 /** Bracketed paste: the terminal marks what comes from the clipboard. */
 const PASTE = { on: "\x1b[?2004h", start: "\x1b[200~", end: "\x1b[201~" };
 
-/** Columns a character takes: two for CJK and most emoji. */
-const widthOf = (char: string) => {
-  const code = char.codePointAt(0)!;
-  return code >= 0x1100 && /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}]/u.test(char) ? 2 : 1;
-};
-
 interface ReadlineOptions {
-  onEditor: (req: EditorRequest) => void;
   onExit: () => void;
   onUpdate: () => void; // after each command (refresh status bar + persist)
   /**
@@ -55,7 +50,8 @@ export class ReadlineShell {
   private stash = "";
   private killRing = "";
 
-  private editorOpen = false;
+  /** The full-screen program that has the pane, and the rows it shows. */
+  private frame: { shown: string[]; raw: boolean } | null = null;
   private disposed = false;
 
   /** A command still running (ping, sleep, read): Ctrl+C stops it. */
@@ -87,7 +83,7 @@ export class ReadlineShell {
   /** Column the input line starts at: not 0 after `echo -n`. */
   private column = 0;
 
-  private dataSub?: { dispose: () => void };
+  private subscriptions: { dispose: () => void }[] = [];
 
   constructor(term: Terminal, session: ReplSession, opts: ReadlineOptions) {
     this.term = term;
@@ -101,7 +97,20 @@ export class ReadlineShell {
       if (banner) this.term.write(banner);
     }
     this.session.onOutput = (lines) => this.interject(lines);
-    this.dataSub = this.term.onData((d) => this.onData(this.opts.translate?.(d) ?? d));
+    const size: PaneSize = (this.session.size ??= {});
+    const measure = () => Object.assign(size, { columns: this.term.cols, rows: this.term.rows });
+    measure();
+    this.session.wake = () => this.wake();
+    const resized = this.term.onResize?.(() => {
+      measure();
+      if (!this.frame) return;
+      // What the old size showed is no use: draw all of it again.
+      this.frame.shown = [];
+      this.wake();
+    });
+    if (resized) this.subscriptions.push(resized);
+    const typed = this.term.onData((d) => this.onData(this.opts.translate?.(d) ?? d));
+    this.subscriptions.push(typed);
     this.term.write(PASTE.on);
     this.prompt();
   }
@@ -111,7 +120,7 @@ export class ReadlineShell {
     if (this.live?.timer) clearTimeout(this.live.timer);
     this.live = null;
     this.session.close?.();
-    this.dataSub?.dispose();
+    this.subscriptions.forEach((s) => s.dispose());
   }
 
   focus() {
@@ -209,19 +218,31 @@ export class ReadlineShell {
   // ---- Input dispatch -----------------------------------------------------
 
   private onData(data: string) {
-    if (this.disposed || this.editorOpen) return;
+    if (this.disposed) return;
 
     let i = 0;
     while (i < data.length) {
+      if (this.live && this.frame) {
+        i += this.programKey(splitKeys(data.slice(i))[0]);
+        continue;
+      }
       // While a command runs, Ctrl+C stops it. The rest waits for the prompt.
       if (this.live && !this.question) {
-        const stop = data.lastIndexOf(CTRL_C);
-        if (stop < i) {
-          this.ahead += data.slice(i);
+        const rest = data.slice(i);
+        const stop = rest.lastIndexOf(CTRL_C);
+        const pause = rest.indexOf(CTRL_Z);
+        if (stop === -1 && pause !== -1) {
+          this.ahead += rest.slice(0, pause);
+          i += pause + 1;
+          this.suspend();
+          continue;
+        }
+        if (stop === -1) {
+          this.ahead += rest;
           return;
         }
         this.ahead = "";
-        i = stop + 1;
+        i += stop + 1;
         this.term.write("^C\r\n");
         this.column = 0;
         this.interrupt();
@@ -229,6 +250,39 @@ export class ReadlineShell {
       }
       i += this.handleKey(data.slice(i));
     }
+  }
+
+  /** A key for the full-screen program. Returns how many characters it took. */
+  private programKey(key: string): number {
+    if (key === CTRL_Z) this.suspend();
+    else if (key === CTRL_C && !this.frame!.raw) this.interrupt();
+    else this.tick(key);
+    return key.length;
+  }
+
+  private tick(answer?: string | null) {
+    const { live } = this;
+    if (!live) return;
+    if (live.timer) clearTimeout(live.timer);
+    this.follow(live.run.tick(answer));
+  }
+
+  /** Something outside changed: the running command looks again now. */
+  private wake() {
+    if (this.live && !this.disposed) this.tick(this.question ? null : undefined);
+  }
+
+  /** Ctrl+Z: leave the command as a stopped job. */
+  private suspend() {
+    const { live } = this;
+    if (!live?.run.suspend) return;
+    if (live.timer) clearTimeout(live.timer);
+    if (!this.frame) this.newLine("^Z");
+    this.question = null;
+    this.clearLine();
+    const lines = live.run.suspend();
+    // The first is the empty line after ^Z, which is there already.
+    this.follow({ lines: lines.slice(lines[0]?.content === "" ? 1 : 0), next: null, done: true });
   }
 
   /** Act on the first key of `data`. Returns how many characters it took. */
@@ -291,6 +345,7 @@ export class ReadlineShell {
     "\x10": () => this.historyPrev(), // Ctrl+P
     "\x0e": () => this.historyNext(), // Ctrl+N
     "\x12": () => this.startReverseSearch(), // Ctrl+R
+    "\x1a": () => (this.question ? this.suspend() : undefined), // Ctrl+Z
     "\x0c": () => {
       // Ctrl+L: the line being typed stays.
       this.term.write("\x1b[2J\x1b[H");
@@ -626,7 +681,6 @@ export class ReadlineShell {
       return;
     }
 
-    this.session.columns = this.term.cols;
     const res = this.session.execute(line);
     if (res.echo && res.echo !== line) this.term.write(res.echo.replace(/\n/g, "\r\n") + "\r\n");
 
@@ -655,9 +709,11 @@ export class ReadlineShell {
 
   /** Print something above the line being typed. */
   private interject(lines: TerminalLine[]) {
-    if (this.disposed || this.editorOpen) return;
+    if (this.disposed) return;
     if (this.live) {
-      this.writeLines(lines);
+      // A full-screen program is not drawn over: it shows when that ends.
+      if (this.frame) this.held.push(...lines);
+      else this.writeLines(lines);
       return;
     }
     const up = this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
@@ -670,15 +726,36 @@ export class ReadlineShell {
 
   // ---- Commands that take their time -----------------------------------------
 
+  /** Output that came while a full-screen program had the pane. */
+  private held: TerminalLine[] = [];
+
+  /** Show a frame, writing only the rows that changed. */
+  private drawFrame({ lines, cursor, raw = false }: Frame) {
+    let out = "\x1b[?25l";
+    // The other screen of the terminal: what was there comes back later.
+    if (!this.frame) out += "\x1b[?1049h\x1b[?7l\x1b[2J";
+    const shown = this.frame?.shown ?? [];
+    if (shown.length === 0) out += "\x1b[2J";
+    for (let i = 0; i < Math.max(lines.length, shown.length); i++) if (lines[i] !== shown[i]) out += `\x1b[${i + 1};1H${lines[i] ?? ""}\x1b[0m\x1b[K`;
+    if (cursor) out += `\x1b[${cursor[0] + 1};${cursor[1] + 1}H\x1b[?25h`;
+    this.term.write(out);
+    this.frame = { shown: lines, raw };
+  }
+
+  private leaveFrame() {
+    if (!this.frame) return;
+    this.frame = null;
+    this.term.write("\x1b[?7h\x1b[?1049l\x1b[?25h");
+    this.writeLines(this.held.splice(0));
+  }
+
   /** Print what a command wrote and set up whatever it waits for. */
   private follow(step: Omit<LiveStep, "code">) {
-    this.writeLines(step.lines);
+    if (!step.frame) this.leaveFrame();
+    if (this.frame) this.held.push(...step.lines);
+    else this.writeLines(step.lines);
     this.question = step.ask ?? null;
-    if (step.editor) {
-      this.editorOpen = true;
-      this.opts.onEditor(step.editor);
-      return;
-    }
+    if (step.frame) this.drawFrame(step.frame);
     if (step.exit) {
       this.live = null;
       this.opts.onExit();
@@ -694,6 +771,8 @@ export class ReadlineShell {
       this.prompt();
       return;
     }
+    // A frame that waits for a key has no next step of its own.
+    if (step.next === null && step.frame) return;
     const { live } = this;
     live.timer = setTimeout(() => {
       if (!this.disposed && this.live === live) this.follow(live.run.tick());
@@ -714,27 +793,16 @@ export class ReadlineShell {
     this.follow({ lines: live.run.interrupt(), next: null, done: true });
   }
 
-  // ---- External control (tutorial suggestions, editor return) ------------
+  // ---- External control (tutorial suggestions) ------------
 
   /** Type a command into the prompt without running it. */
   setBuffer(cmd: string) {
+    // A command that only shows something gives way; an editor or a question does not.
+    if (this.live && !this.question && !this.frame?.raw) this.interrupt();
     if (this.live) return;
     this.clearLine();
     this.buffer = cmd;
     this.moveTo(cmd.length);
-    this.focus();
-  }
-
-  /** Called by the editor overlay after it closes. */
-  resumeAfterEditor(savedMessage?: string) {
-    this.editorOpen = false;
-    if (savedMessage) this.term.write(savedMessage + "\r\n");
-    // vim in the middle of a line or a script: the rest goes on now.
-    if (this.live) this.follow(this.live.run.tick());
-    else {
-      this.opts.onUpdate();
-      this.prompt();
-    }
     this.focus();
   }
 }

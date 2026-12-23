@@ -5,7 +5,7 @@
  */
 import type { TerminalLine } from "@/types/types";
 import type { Interpreter } from "./interpreter";
-import type { EditorRequest } from "./repl";
+import type { Frame } from "./screen/frame";
 import type { ShellSession } from "./ShellSession";
 import { generateId } from "./terminalUtils";
 
@@ -15,8 +15,8 @@ export type Pause =
   | { wait: number }
   /** Continue with a line the user types; null when they press Ctrl+D. */
   | { ask: { prompt: string; secret?: boolean } }
-  /** Continue when the editor closes. */
-  | { edit: EditorRequest }
+  /** Draw the whole pane; continue with the next key, or with nothing after `wait`. */
+  | { frame: Frame; wait?: number }
   /** Continue when the user leaves this other shell (one inside a container). */
   | { attach: ShellSession };
 
@@ -24,6 +24,9 @@ export type Pause =
 export const FOREVER = 2 ** 31 - 1;
 
 export type Running<T = number> = Generator<Pause, T, string | null | undefined>;
+
+/** How long until it goes on by itself; undefined when it waits for the user. */
+export const waitOf = (pause: Pause): number | undefined => ("wait" in pause ? pause.wait : undefined);
 
 /** Ctrl+C, thrown into whatever is running. */
 export class Interrupt {}

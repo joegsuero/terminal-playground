@@ -62,7 +62,7 @@ A line, or a whole script, goes through three steps:
    `commands/linux`, or a script in the virtual file system.
 
 Everything that runs is a generator. When it has to wait (`sleep`), needs a line
-(`read`, `cat` alone) or opens an editor, it yields a `Pause` (`process.ts`);
+(`read`, `cat` alone) or takes the whole pane (`vim`, `less`, `top`), it yields a `Pause` (`process.ts`);
 the session returns to `ReadlineShell`, which resumes it later. Ctrl+C throws
 `Interrupt` into the generator.
 
@@ -71,6 +71,19 @@ system, so `wc -l`, `>>` and `diff` need no special cases.
 
 `__fixtures__/bash-cases.json` holds scripts with the output and status a real
 bash gave them, and `interpreter.test.ts` holds the sandbox to them.
+
+## Full-screen programs
+
+A program that wants the whole pane yields a `frame` (`src/lib/screen/frame.ts`):
+the rows to show and where the cursor goes. `ReadlineShell` switches to the
+terminal's other screen, writes the rows that changed and sends the next key
+back. The programs never touch xterm: `vim.ts` and `nano.ts` are classes with
+`key(k)` and `frame(rows, columns)`, so their tests type keys and read the text.
+`fixtures/vim.json` and `fixtures/nano.json` hold what the real editors did with
+the same keys.
+
+Ctrl+Z puts the generator that was running in the list of jobs, and `fg` goes on
+from where it was waiting.
 
 ## Processes and jobs
 

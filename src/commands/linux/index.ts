@@ -20,6 +20,7 @@ import { getent, hostname, netstat, nslookup, ss } from "./net";
 import { ping } from "./ping";
 import { traceroute } from "./traceroute";
 import { nano, vim } from "./editors";
+import { less, more, watch } from "./pagers";
 import { echo, printf, seq } from "./print";
 import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
 import { env, printenv } from "./env";
@@ -29,7 +30,7 @@ import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
 import { sed } from "./sed";
-import { kill, pgrep, pkill, ps, top, uptime } from "./processes";
+import { htop, kill, pgrep, pkill, ps, top, uptime } from "./processes";
 import { tree } from "./tree";
 import { xargs } from "./xargs";
 import { awk } from "./awk";
@@ -98,6 +99,10 @@ export const commands: Record<string, Command> = {
   vim: vim,
   vi: vim,
   nano: nano,
+  less,
+  more,
+  watch,
+  htop,
   env: env,
   printenv: printenv,
   ssh: ssh,

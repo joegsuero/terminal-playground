@@ -12,6 +12,7 @@ export const EDITING_KEYS: [keys: string, what: string][] = [
   ["Ctrl _", "Undo"],
   ["Ctrl L", "Clear the screen"],
   ["Ctrl C", "Stop the command, or copy when text is selected"],
+  ["Ctrl Z", "Suspend the command; fg brings it back"],
   ["Ctrl V", "Paste"],
 ];
 

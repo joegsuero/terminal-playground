@@ -2,16 +2,18 @@
 import { Command } from "@/types/types";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
+import { STYLE } from "@/lib/screen/frame";
+import { page as showText } from "@/lib/screen/pager";
 import { manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
   ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find stat file du df basename dirname"],
   ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
-  ["Text", "cat tac head tail less grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs"],
+  ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs"],
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zip unzip"],
-  ["Processes", "ps top kill pgrep pkill jobs fg wait sleep free uptime uname"],
+  ["Processes", "ps top htop watch kill pgrep pkill jobs fg bg wait sleep free uptime uname"],
   ["Network", "ping traceroute curl wget nslookup getent hostname ss ssh scp"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq date man help clear exit"],
 ];
@@ -31,7 +33,7 @@ Keys:
   Up and Down recall · Ctrl+R searches the history · Alt+. last word of the command before
   Ctrl+A / Ctrl+E start and end · Alt+B / Alt+F a word back and forward
   Ctrl+U / Ctrl+K / Ctrl+W cut · Ctrl+Y pastes it · Ctrl+_ undoes
-  Ctrl+C stops · Ctrl+D ends the input · Ctrl+L clears
+  Ctrl+C stops · Ctrl+Z suspends (fg goes on) · Ctrl+D ends the input · Ctrl+L clears
 
 Panes (press Ctrl+B, then):
   %  "  split · arrows move · z zoom · x close · c new window · n p 0-9 switch · ? all keys`;
@@ -54,7 +56,7 @@ export const page = (name: string, description: string): string[] => {
 /** Descriptions of what the shell itself provides. */
 const BUILTINS: Record<string, string> = {
   command: "Run a command, ignoring functions", exit: "Leave the shell, with a status",
-  jobs: "List what runs in the background", export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", read: "Read a line into variables",
+  jobs: "List what runs in the background", export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", bg: "Let a stopped job go on in the background", read: "Read a line into variables",
   set: "Change how the shell behaves", source: "Run a script in this shell", test: "Check a condition", type: "Say what a name is",
   unset: "Forget a variable", wait: "Wait for the background jobs",
 };
@@ -80,18 +82,28 @@ export const help: Command = {
   },
 };
 
+/** The page with the titles in bold, for the pager. */
+const styled = (name: string, description: string) => page(name, description).map((l) => (/^[A-Z]+$/.test(l) ? `${STYLE.bold}${l}${STYLE.reset}` : l)).join("\n");
+
 export const man: Command = {
   name: "man",
   description: "Show the manual page of a command",
-  execute: (args, session: ShellSession) => {
+  execute: () => [],
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
     const names = args.filter((a) => !/^(-|\d$)/.test(a));
-    if (names.length === 0) return [err("What manual page do you want?\nFor example, try 'man man'.")];
-    return names.flatMap((name) => {
+    if (names.length === 0) {
+      io.write([err("What manual page do you want?\nFor example, try 'man man'.")]);
+      return 1;
+    }
+    let status = 0;
+    for (const name of names) {
       const description = describe(session, name);
-      if (description) return lines(page(name, description));
-      session.status = 16;
-      return [err(`No manual entry for ${name}`)];
-    });
+      if (!description) {
+        io.write([err(`No manual entry for ${name}`)]);
+        status = 16;
+      } else if (!(yield* showText(styled(name, description), session, io, { prompt: (line, atEnd) => ` Manual page ${name}(1) ${atEnd ? "(END)" : `line ${line}`} (press h for help or q to quit)` }))) io.write(lines(page(name, description)));
+    }
+    return status;
   },
 };
 

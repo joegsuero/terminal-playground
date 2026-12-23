@@ -28,7 +28,6 @@ const learner = (session: ReplSession) => {
     },
   };
   new ReadlineShell(term as unknown as Terminal, session, {
-    onEditor: () => {},
     onExit: () => {},
     onUpdate: () => {},
     onCommand: (line, ok) => runs.push({ line, ok }),

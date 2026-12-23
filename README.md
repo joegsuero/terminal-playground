@@ -39,6 +39,9 @@ but every file, process and container is simulated in your browser.
   `nano` and run with `./script.sh`.
 - **Users and permissions.** Files have owners and modes that are enforced, so
   `Permission denied` is real, and `sudo`, `chown`, `umask` and `useradd` fix it.
+- **Programs that take the whole screen.** `vim` with its modes, motions,
+  macros and `:s`; `nano`, `less`, `top`, `htop` and `watch`. `Ctrl+Z` suspends
+  any of them and `fg` brings it back.
 - **Live output.** `ping` replies once a second and `tail -f` follows a file
   until you press `Ctrl+C`. Split the screen and watch one pane react to the
   other.
@@ -90,6 +93,7 @@ but every file, process and container is simulated in your browser.
 | `Ctrl` `A` / `E` / `U` / `K` / `W` / `Y` / `_` | Edit the line as in bash |
 | `Ctrl` `C` | Stop a running command, or copy the selected text |
 | `Ctrl` `V` | Paste |
+| `Ctrl` `Z` | Suspend the command; `fg` brings it back |
 | `Ctrl` `D` | Leave a container shell |
 | `Ctrl` `B` then `%` / `"` | Split the pane side by side / top and bottom |
 | `Ctrl` `B` then arrows / `z` / `x` | Move between panes / zoom / close |

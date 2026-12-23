@@ -2,6 +2,7 @@
  * Container commands: run, create, attach, ps, start, stop, restart, kill, rm,
  * logs, exec, inspect, stats, commit, port and container prune.
  */
+import type { PaneSize } from "@/lib/repl";
 import type { DockerEngine } from "@/lib/DockerEngine";
 import type { DockerContainer, DockerImage, LogEntry } from "@/types/types";
 import { Interpreter } from "@/lib/interpreter";
@@ -67,7 +68,7 @@ interface Failure {
  * Create the main process of a container and mark it as running. The caller
  * takes the first step, so that whoever is watching sees it from the start.
  */
-export const startContainer = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; columns?: number } = {}): ContainerProcess | Failure => {
+export const startContainer = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; size?: PaneSize } = {}): ContainerProcess | Failure => {
   for (const p of c.ports) {
     const host = p.split(":")[0];
     const taken = engine.containers.find((o) => o.id !== c.id && o.status === "running" && o.ports.some((q) => q.split(":")[0] === host));
@@ -225,7 +226,7 @@ export const run: DockerCommandFunction = function* (args, engine, client) {
   const { io, session } = client;
   const { c, detached } = createFrom("run", args, engine, client);
   if (c.tty && !detached && io.in) fail("the input device is not a TTY");
-  const process = startContainer(engine, c, { stdin: c.stdin ? io.in : null, columns: session.columns });
+  const process = startContainer(engine, c, { stdin: c.stdin ? io.in : null, size: session.size });
   if ("problem" in process) {
     if (detached) io.write([out(c.id)]);
     if (c.autoRemove) forget(engine, c.id);
@@ -350,7 +351,7 @@ export const start: DockerCommandFunction = function* (args, engine, client) {
   for (const ref of o.positional) {
     const c = findContainer(engine, ref);
     const running = c && engine.processes.get(c.id);
-    const process = running ?? (c ? startContainer(engine, c, { columns: session.columns }) : { problem: `Error response from daemon: No such container: ${ref}`, code: 1 });
+    const process = running ?? (c ? startContainer(engine, c, { size: session.size }) : { problem: `Error response from daemon: No such container: ${ref}`, code: 1 });
     if ("problem" in process) {
       io.write([err(process.problem)]);
       failed.push(ref);
@@ -464,7 +465,7 @@ export const exec: DockerCommandFunction = function* (args, engine, { io, sessio
   if (tty && io.in) fail("the input device is not a TTY");
   const cwd = o.get("-w", "--workdir");
   if (cwd && !main.session.isDirectory(cwd)) fail(`OCI runtime exec failed: exec failed: unable to start container process: chdir to cwd ("${cwd}") set in config.json failed: no such file or directory: unknown`);
-  const session = openSession(engine, c, argv, main.session.machine, { user: o.get("-u", "--user"), env: readEnv(o.all("-e", "--env"), o.all("--env-file"), client), cwd, tty, columns: client.columns });
+  const session = openSession(engine, c, argv, main.session.machine, { user: o.get("-u", "--user"), env: readEnv(o.all("-e", "--env"), o.all("--env-file"), client), cwd, tty, size: client.size });
   main.guests.add(session);
   try {
     const problem = cannotStart(session, argv);
