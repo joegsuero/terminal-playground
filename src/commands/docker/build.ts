@@ -16,8 +16,9 @@ import type { DockerImage } from "@/types/types";
 import { info, note, out } from "@/commands/linux/util";
 import { catalogDetails, detailsOf, ImageDetails, imageFiles, layerOf } from "./files";
 import { assignments, commandForm, excerpt, expandVars, Instruction, parseDockerfile, words } from "./dockerfile";
+import { applyInstruction, Setting } from "./imageConfig";
 import { networkFor } from "./net";
-import { Client, DockerCommandFunction, fail, findImage, formatSize, newId, parseOptions, parseRef, parseSize, pruneCommand, refString, requireArgs, stableId } from "./util";
+import { Client, DockerCommandFunction, fail, findImage, formatSize, newId, parseOptions, parseRef, parseSize, refString, requireArgs, stableId } from "./util";
 
 /** Instructions that make a layer, and so show up as a step. */
 const STEPS = new Set(["RUN", "COPY", "ADD", "WORKDIR"]);
@@ -217,36 +218,22 @@ class Builder {
 
   private configure(x: Instruction, value: string, config: ImageDetails["config"], args: Record<string, string>, globals: Record<string, string>) {
     switch (x.name) {
-      case "ENV":
-        for (const [name, v] of assignments(value)) config.env = [...config.env.filter((e) => !e.startsWith(`${name}=`)), `${name}=${v}`];
-        break;
       case "ARG": {
         const [name, byDefault] = assignments(value.includes("=") ? value : `${value}=`)[0];
         const given = this.options.args[name] ?? (byDefault || globals[name]);
         if (given !== undefined) args[name] = given;
         break;
       }
-      case "EXPOSE":
-        config.ports = [...new Set([...config.ports, ...value.split(" ").map((p) => parseInt(p, 10))])];
-        break;
-      case "CMD":
-        config.cmd = commandForm(x.args);
-        break;
-      case "ENTRYPOINT":
-        config.entrypoint = commandForm(x.args);
-        // The command of the base was meant for the entrypoint of the base.
-        if (!this.ownCommand.has(config)) config.cmd = [];
-        break;
-      case "USER":
-        config.user = value;
-        break;
-      case "VOLUME":
-        config.volumes = [...config.volumes, ...(value.startsWith("[") ? (JSON.parse(value) as string[]) : value.split(" "))];
-        break;
+      default:
+        applyInstruction(this.setting(config), x, value);
     }
-    if (x.name === "CMD") this.ownCommand.add(config);
   }
-  private readonly ownCommand = new WeakSet<object>();
+  private readonly settings = new WeakMap<object, Setting>();
+  private setting(config: ImageDetails["config"]): Setting {
+    const s = this.settings.get(config) ?? { config };
+    this.settings.set(config, s);
+    return s;
+  }
 
   private sources(x: Instruction, value: string, from: Context): { paths: string[]; target: string; urls: string[] } {
     const list = value.startsWith("[") ? (JSON.parse(value) as string[]) : words(value);
@@ -412,17 +399,6 @@ export const build: DockerCommandFunction = function* (args, engine, client) {
   if (names.length === 0 && !quiet) io.write([note("(this image has no name: use -t NAME to give it one)")]);
   return 0;
 };
-
-export const builderPrune = pruneCommand(
-  "builder prune",
-  ["-a", "--all"],
-  () => "WARNING! This will remove all dangling build cache.",
-  (engine) => {
-    const freed = [...engine.buildCache.values()].reduce((n, l) => n + l.size, 0);
-    engine.buildCache.clear();
-    return `Total:\t${formatSize(freed)}`;
-  }
-);
 
 /** `docker history`: the steps an image was made with. */
 export const history: DockerCommandFunction = (args, engine) => {

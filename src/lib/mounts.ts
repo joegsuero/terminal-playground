@@ -16,6 +16,8 @@ export interface Mount {
 
 export class MountedFileSystem extends VirtualFileSystem {
   private mounts: Mount[] = [];
+  /** Nothing outside the mounts can change (docker run --read-only). */
+  readOnly = false;
 
   constructor(data: FileSystemData) {
     super(data);
@@ -63,7 +65,8 @@ export class MountedFileSystem extends VirtualFileSystem {
   }
 
   isReadOnly(abs: string): boolean {
-    return this.find(this.resolve(abs) ?? abs)?.readOnly ?? false;
+    const m = this.find(this.resolve(abs) ?? abs);
+    return m ? m.readOnly ?? false : this.readOnly;
   }
 
   list(abs: string): FileSystemItem[] {

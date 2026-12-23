@@ -24,6 +24,8 @@ export interface Process {
   /** Where it is, and the variables it has. */
   cwd?(): string;
   env?(): Record<string, string>;
+  /** CPUs it keeps busy: 0.5 is half of one. */
+  busy?: number;
   /** End it. Returns false if the process ignores the signal. */
   kill?: (signal: string) => boolean;
 }

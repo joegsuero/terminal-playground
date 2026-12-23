@@ -1,9 +1,22 @@
 /** What every server program does: take a port, answer, and stop when told to. */
 import { FOREVER, Interrupt, rawText, Running, Sink } from "@/lib/process";
+import type { ContainerSession } from "@/lib/ContainerSession";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { Server } from "@/lib/web";
 
 export const say = (sink: Sink, text: string) => sink.write({ ...rawText(text + "\n", "output"), info: true });
+
+/** How much memory a program takes, in MiB: what `docker stats` shows and --memory limits. */
+export const takes = (session: ShellSession & Partial<Pick<ContainerSession, "memoryLimit">>, mebibytes: number) => {
+  session.process.memory = Math.round(mebibytes * 1024);
+  if (memoryOf(session) > (session.memoryLimit?.() ?? Infinity)) throw new OutOfMemory();
+};
+
+/** Memory of everything that runs in a container, in bytes. */
+export const memoryOf = (session: ShellSession) => session.machine.list().reduce((n, p) => n + p.memory, 0) * 1024;
+
+/** The kernel ends a program that went over the limit of its container. */
+export class OutOfMemory {}
 
 /** Wait for connections on a port, or on several, until the process is stopped. */
 export function* serve(session: ShellSession, port: number | number[], server: Server, stopped?: () => void): Running {

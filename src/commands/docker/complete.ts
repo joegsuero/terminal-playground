@@ -3,13 +3,29 @@ import type { DockerEngine } from "@/lib/DockerEngine";
 import { optionsIn } from "@/lib/complete";
 import { SUBCOMMANDS } from ".";
 import { COMPOSE_COMMANDS } from "./compose";
-import { usageFor } from "./system";
+import { describe, GROUPS, optionsOf, subcommandsOf, usageOf } from "./usage";
 import { refString } from "./util";
 
-/** Subcommands whose next word is a container. */
-const CONTAINER_ARG = ["attach", "start", "stop", "restart", "kill", "rm", "logs", "exec", "inspect", "stats", "port", "commit", "top", "diff", "rename", "wait", "cp"];
-/** Subcommands whose next word is an image. */
-const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save", "history", "push"];
+/** What the options with a value take, when it is something the daemon has. */
+const VALUES: Record<string, (engine: DockerEngine) => string[]> = {
+  "--network": (e) => e.networks.map((n) => n.name),
+  "--volumes-from": (e) => e.containers.map((c) => c.name),
+  "--link": (e) => e.containers.map((c) => c.name),
+  "--restart": () => ["no", "always", "on-failure", "unless-stopped"],
+  "--pull": () => ["always", "missing", "never"],
+  "--type": () => ["container", "image", "network", "volume"],
+  "--format": () => ["json", "table"],
+  "--progress": () => ["auto", "plain", "tty"],
+};
+
+/** What a word of the usage text ("docker rm CONTAINER...") stands for. */
+const NAMES: [word: RegExp, names: (engine: DockerEngine) => string[]][] = [
+  [/\bNETWORK\b/, (e) => e.networks.map((n) => n.name)],
+  [/\bCONTAINER\b|\bNAME\|ID\b/, (e) => e.containers.map((c) => c.name)],
+  [/\b(SOURCE_)?IMAGE\b|\bREPOSITORY\b|\bNAME\[:TAG/, (e) => e.images.filter((i) => i.repository !== "<none>").map(refString)],
+  [/\bVOLUME\b/, (e) => e.volumes.map((v) => v.name)],
+  [/\bCONTEXT\b/, () => ["default"]],
+];
 
 /**
  * What can follow the words typed so far, or null when it is a file name.
@@ -19,20 +35,28 @@ const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save", "history", "pu
 export const completeDocker = (engine: DockerEngine, words: string[], word = ""): string[] | null => {
   const [sub, action] = words;
   if (sub === undefined) return SUBCOMMANDS;
-  if (word.startsWith("-") && !(sub === "exec" && words.length > 2)) return [...optionsIn(usageFor(sub) ?? ""), "--help"];
-  const given = words.slice(1).filter((w) => !w.startsWith("-"));
-  if (CONTAINER_ARG.includes(sub)) return engine.containers.map((c) => c.name);
-  if (IMAGE_ARG.includes(sub)) return given.length === 0 ? engine.images.filter((i) => i.repository !== "<none>").map(refString) : [];
-  if (sub === "compose") return given.length === 0 ? COMPOSE_COMMANDS : [...new Set(engine.containers.map((c) => c.labels?.["com.docker.compose.service"]).filter(Boolean) as string[])];
-  if (sub === "system") return action === undefined ? ["df", "info", "prune"] : [];
-  if (sub === "volume") {
-    if (action === undefined) return ["create", "inspect", "ls", "prune", "rm"];
-    return ["inspect", "rm"].includes(action) ? engine.volumes.map((v) => v.name) : [];
+  const isGroup = Object.hasOwn(GROUPS, sub);
+  if (isGroup && action === undefined) return word.startsWith("-") ? ["--help"] : subcommandsOf(sub);
+  if (sub === "compose") {
+    if (word.startsWith("-")) return [...optionsIn(describe(`compose ${action ?? ""}`)), "--help"];
+    const given = words.slice(1).filter((w) => !w.startsWith("-"));
+    return given.length === 0 ? COMPOSE_COMMANDS : [...new Set(engine.containers.map((c) => c.labels?.["com.docker.compose.service"]).filter(Boolean) as string[])];
   }
-  if (sub === "network") {
-    if (action === undefined) return ["connect", "create", "disconnect", "inspect", "ls", "prune", "rm"];
-    if (!["inspect", "rm", "connect", "disconnect"].includes(action)) return [];
-    return given.length <= 1 ? engine.networks.map((n) => n.name) : engine.containers.map((c) => c.name);
-  }
-  return ["build", "load"].includes(sub) ? null : [];
+  const command = isGroup ? `${sub} ${action}` : sub;
+  const options = optionsOf(command);
+  const after = words.slice(isGroup ? 2 : 1);
+  const last = after[after.length - 1];
+  if (options.value?.includes(last)) return Object.hasOwn(VALUES, last) ? VALUES[last](engine) : null;
+  const given = after.filter((w, i) => !w.startsWith("-") && !options.value?.includes(after[i - 1]));
+  const usage = usageOf(command);
+  // After the image or the container, the words are those of another program.
+  const inside = /COMMAND/.test(usage) && given.length > 0;
+  if (word.startsWith("-")) return inside ? null : [...(options.bool ?? []), ...(options.value ?? []), "--help"];
+  if (inside) return null;
+  // One name after another, in the order of the usage text; the last one repeats when it says so.
+  const places = usage.split("\n")[0].split(" ").filter((w) => NAMES.some(([r]) => r.test(w)));
+  const place = places[given.length] ?? (/\.\.\.\]?$/.test(places[places.length - 1] ?? "") ? places[places.length - 1] : undefined);
+  const names = NAMES.find(([r]) => r.test(place ?? ""))?.[1](engine).filter((n) => !given.includes(n));
+  if (sub === "cp") return [...engine.containers.map((c) => `${c.name}:`)];
+  return names ?? (["build", "load", "import"].includes(command.split(" ").pop()!) ? null : []);
 };

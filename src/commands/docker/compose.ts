@@ -16,7 +16,7 @@ import { ensureImage } from "./images";
 import { network, volume } from "./objects";
 import { forget } from "./runtime";
 import { formatRows } from "./template";
-import { ask, Client, DockerCommandFunction, DockerError, fail, findImage, newId, parseOptions, ParsedOptions, parseRef, portString, shortId, table } from "./util";
+import { ask, Client, DockerCommandFunction, DockerError, fail, findImage, newId, parseOptions, ParsedOptions, parseRef, portsText, shortId, table } from "./util";
 
 const LABEL = "com.docker.compose";
 const COLORS = [ANSI.cyan, ANSI.yellow, ANSI.green, ANSI.magenta, ANSI.blue, ANSI.brightCyan, ANSI.brightGreen];
@@ -416,7 +416,7 @@ const ps: Handler = (c) => {
   if (o.has("-q", "--quiet")) return list.map((x) => x.id).join("\n");
   const rows = list.map((x) => ({
     ID: shortId(x.id), Name: x.name, Image: x.image, Command: commandText(x, o.has("--no-trunc")), Service: serviceOf(x), RunningFor: createdText(x),
-    Status: statusText(x), State: stateOf(x), Ports: x.status === "running" ? x.ports.map(portString).join(", ") : "",
+    Status: statusText(x), State: stateOf(x), Ports: portsText(x),
   }));
   const format = o.get("--format");
   return formatRows(!format || format === "table" ? "table {{.Name}}\t{{.Image}}\t{{.Command}}\t{{.Service}}\t{{.RunningFor}}\t{{.Status}}\t{{.Ports}}" : format, rows, PS_HEADERS);
@@ -544,7 +544,7 @@ const handlers: Record<string, Handler> = {
     const o = options(c, "images", ["-q", "--quiet"]);
     const list = containersOf(c.engine, c.project.name, o.positional);
     if (o.has("-q", "--quiet")) return [...new Set(list.map((x) => shortId(x.imageId ?? "")))].join("\n");
-    return table(["CONTAINER", "REPOSITORY", "TAG", "IMAGE ID", "SIZE"], list.map((x) => [x.name, parseRef(x.image).repository, parseRef(x.image).tag, shortId(x.imageId ?? ""), findImage(c.engine, x.image)?.size ?? ""]));
+    return table(["CONTAINER", "REPOSITORY", "TAG", "IMAGE ID", "SIZE"], list.map((x) => [x.name, parseRef(x.image).repository, parseRef(x.image).tag, shortId(x.imageId ?? ""), findImage(c.engine, x.image)?.size ?? ""]), 20);
   },
   kill: each("kill", "Killed", (x) => x.status === "running", ({ engine }, x) => stopContainer(engine, x.id, "KILL")),
   logs,
@@ -621,7 +621,7 @@ const ls = (engine: DockerEngine, args: string[]): string => {
     const states = [...new Set(list.map(stateOf))].map((s) => `${s}(${list.filter((c) => stateOf(c) === s).length})`);
     return { name, up: list.some(isUp), row: [name, states.join(", "), list[0]?.labels?.[`${LABEL}.project.config_files`] ?? ""] };
   }).filter((r) => r.up || o.has("-a", "--all"));
-  return o.has("-q", "--quiet") ? rows.map((r) => r.name).join("\n") : table(["NAME", "STATUS", "CONFIG FILES"], rows.map((r) => r.row));
+  return o.has("-q", "--quiet") ? rows.map((r) => r.name).join("\n") : table(["NAME", "STATUS", "CONFIG FILES"], rows.map((r) => r.row), 20);
 };
 
 export const compose: DockerCommandFunction = function* (args, engine, client) {

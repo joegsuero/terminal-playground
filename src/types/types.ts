@@ -47,6 +47,40 @@ export interface DockerContainer {
   labels?: Record<string, string>;
   startedAt?: string;
   finishedAt?: string;
+  /** `docker pause`. It still counts as running. */
+  paused?: boolean;
+  /** It went over its memory limit. */
+  oomKilled?: boolean;
+  /** Limits and other settings, named as in the HostConfig of `docker inspect`. */
+  host?: Record<string, unknown>;
+  /** Ports it declares, published or not: "80/tcp". */
+  exposed?: string[];
+  /** Of the published ports ("8080:80") that are not 0.0.0.0 and TCP. */
+  bindings?: Record<string, { ip?: string; udp?: boolean }>;
+  /** Directories kept in memory, empty at each start. */
+  tmpfs?: string[];
+  /** `--health-cmd` and the like, over what the image says. */
+  healthcheck?: HealthOptions;
+  health?: HealthState;
+  stopSignal?: string;
+  stopTimeout?: number;
+}
+
+/** HEALTHCHECK, with its times in seconds. */
+export interface HealthOptions {
+  /** ["CMD", ...words], ["CMD-SHELL", line] or ["NONE"]. */
+  test?: string[];
+  interval?: number;
+  timeout?: number;
+  retries?: number;
+  startPeriod?: number;
+  startInterval?: number;
+}
+
+export interface HealthState {
+  status: "starting" | "healthy" | "unhealthy";
+  failing: number;
+  log: { start: string; end: string; code: number; output: string }[];
 }
 
 /** A container on a network. */
@@ -54,6 +88,8 @@ export interface NetworkAttachment {
   name: string;
   /** Its address there, from when it starts. */
   ip?: string;
+  /** They asked for this address (--ip): no other will do. */
+  fixed?: boolean;
   /** Other names it answers to there. */
   aliases?: string[];
 }

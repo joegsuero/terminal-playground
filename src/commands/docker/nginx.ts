@@ -5,7 +5,7 @@ import { ProcessIO, Running, Sink, textOf } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { parseUrl, reply, WebRequest, WebResponse } from "@/lib/web";
 import type { Command } from "@/types/types";
-import { say, serve, stamp } from "./serve";
+import { say, serve, stamp, takes } from "./serve";
 
 interface Directive {
   words: string[];
@@ -251,6 +251,7 @@ export const nginx: Command = {
       if (host) machine.services?.detach([...args, "-g", "daemon off;"]);
       return 0;
     }
+    if (!host) takes(session, 7.5);
     log("notice", `nginx/${versionOf(session)}`);
     log("notice", "start worker processes");
     const worker = Object.assign(session.fork(), { user: (host && findUser(session.vfs, "www-data")) || session.user });

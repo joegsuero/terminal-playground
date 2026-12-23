@@ -61,7 +61,7 @@ export const wget: Command = {
       const ip = u.host === "localhost" ? "127.0.0.1" : fs.lookup(u.host)?.ip ?? addressOf(u.host);
       const intro = `--${stamp()}--  ${url}\nResolving ${u.host} (${u.host})... ${ip}\nConnecting to ${u.host} (${u.host})|${ip}|:${u.port}... `;
       if ("error" in res) {
-        failed(4, quiet ? "" : (res.error === "empty" || res.error === "reset" ? `${intro}connected.\nHTTP request sent, awaiting response... ${res.error === "empty" ? "No data received." : "Read error (Connection reset by peer) in headers."}` : `${intro}failed: Connection refused.`));
+        failed(4, quiet ? "" : (res.error === "empty" || res.error === "reset" ? `${intro}connected.\nHTTP request sent, awaiting response... ${res.error === "empty" ? "No data received." : "Read error (Connection reset by peer) in headers."}` : `${intro}failed: Connection ${res.error === "timeout" ? "timed out" : "refused"}.${res.error === "timeout" ? "\nRetrying." : ""}`));
         continue;
       }
       say(`${intro}connected.`);

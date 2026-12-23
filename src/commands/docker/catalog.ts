@@ -4,6 +4,8 @@
  * nobody described here get sensible defaults, so `docker run` still works.
  */
 
+import type { HealthOptions } from "@/types/types";
+
 export type Os = "debian" | "ubuntu" | "alpine";
 
 /** What an image says about the containers made from it. */
@@ -16,7 +18,16 @@ export interface ImageConfig {
   workdir: string;
   user: string;
   ports: number[];
+  /** Ports it declares that are not TCP. */
+  udp?: number[];
   volumes: string[];
+  labels?: Record<string, string>;
+  healthcheck?: HealthOptions;
+  stopSignal?: string;
+  /** What runs the shell form of RUN, CMD... when it is not /bin/sh -c. */
+  shell?: string[];
+  /** Instructions for the builds that start from it. */
+  onbuild?: string[];
 }
 
 export interface ImageSpec {
@@ -80,6 +91,7 @@ const CATALOG: Record<string, Entry> = {
   ubuntu: { os: "ubuntu", size: "77.9MB", version: "22.04", cmd: ["/bin/bash"], programs: ["ps", "top", "free", "uptime", "pgrep", "pkill"] },
   debian: { size: "117MB", small: "74.8MB", version: "12", cmd: ["bash"] },
   alpine: { os: "alpine", size: "7.8MB", version: "3.19.0", cmd: ["/bin/sh"] },
+  "polinux/stress": { os: "alpine", size: "9.74MB", version: "1.0.4", cmd: ["stress"], programs: ["stress"] },
   busybox: { os: "alpine", size: "4.26MB", version: "1.36.1", cmd: ["sh"] },
 };
 
@@ -105,6 +117,57 @@ const entryFor = (name: string): Entry | undefined => {
 
 /** Whether `docker pull` can find the repository on the (simulated) Docker Hub. */
 export const onDockerHub = (repository: string) => entryFor(officialName(repository)) !== undefined;
+
+/** Words a tag may be made of, besides versions: "16-alpine", "8.2-fpm-bookworm". */
+const TAG_WORDS = new Set("latest stable mainline edge rolling lts current alpine slim bookworm bullseye buster trixie jammy noble focal mantic perl otel fpm apache cli zts management jdk jre temurin community oss glibc musl uclibc debian ubuntu standard dev perl bare builder windowsservercore nanoserver linux unprivileged enterprise test rc beta".split(" "));
+
+/** Whether an image has a tag. The simulator does not know the list, only what tags look like and which versions cannot be yet. */
+export const tagExists = (repository: string, tag: string): boolean => {
+  const entry = entryFor(officialName(repository));
+  if (!entry) return false;
+  const fits = tag.split("-").every((part) => {
+    const [, word, number] = part.match(/^([a-z]*)(v?[\d.]*\w*)$/i) ?? [];
+    return word !== undefined && (word === "" || TAG_WORDS.has(word) || /^(v|rc|beta|php|java|jdk|jre|ubi)$/.test(word)) && (number === "" || /^v?\d[\d.]*\w*$/.test(number));
+  });
+  const major = Number(tag.match(/^v?(\d+)/)?.[1]);
+  const newest = Number(entry.version.split(".")[0]);
+  return fits && !(major > newest + 4);
+};
+
+/** What `docker search` says about each image. */
+const ABOUT: Record<string, [about: string, stars: number]> = {
+  "hello-world": ["Hello World! (an example of minimal Dockerization)", 2300], nginx: ["Official build of Nginx.", 20300], httpd: ["The Apache HTTP Server Project", 4800],
+  postgres: ["The PostgreSQL object-relational database system provides reliability and data integrity.", 13900], mysql: ["MySQL is a widely used, open-source relational database management system (RDBMS).", 15500],
+  mariadb: ["MariaDB Server is a high performing open source relational database, forked from MySQL.", 5900], redis: ["Redis is the world's fastest data platform for caching, vector search, and NoSQL databases.", 13000],
+  node: ["Node.js is a JavaScript-based platform for server-side and networking applications.", 13700], python: ["Python is an interpreted, interactive, object-oriented, open-source programming language.", 9900],
+  ubuntu: ["Ubuntu is a Debian-based Linux operating system based on free software.", 17300], debian: ["Debian is a Linux distribution that's composed entirely of free and open-source software.", 5100],
+  "polinux/stress": ["A docker container to generate workload, based on stress", 38],
+  alpine: ["A minimal Docker image based on Alpine Linux with a complete package index and only 5 MB in size!", 11200], busybox: ["Busybox base image.", 3400], golang: ["Go (golang) is a general purpose, higher-level, imperative programming language.", 4900],
+  rust: ["Rust is a systems programming language focused on safety, speed, and concurrency.", 1200], gcc: ["The GNU Compiler Collection is a compiling system that supports several languages.", 850], centos: ["DEPRECATED; The official build of CentOS.", 7700],
+  fedora: ["Official Docker builds of Fedora", 1200], amazonlinux: ["Amazon Linux provides a stable, secure, and high-performance execution environment for applications running on Amazon EC2.", 1100], rockylinux: ["The official build of Rocky Linux.", 240],
+  bash: ["Bash is the GNU Project's Bourne Again SHell", 550], openjdk: ["Pre-release / non-production builds of OpenJDK", 3900], "eclipse-temurin": ["Official Images for OpenJDK binaries built by Eclipse Temurin.", 620],
+  php: ["While designed for web development, the PHP scripting language also provides general-purpose use.", 7700], ruby: ["Ruby is a dynamic, reflective, object-oriented, general-purpose, open-source programming language.", 2400],
+  perl: ["Perl is a high-level, general-purpose, interpreted, dynamic programming language.", 470], mongo: ["MongoDB document databases provide high availability and easy scalability.", 10400], rabbitmq: ["RabbitMQ is an open source multi-protocol messaging broker.", 5200],
+  memcached: ["Free & open source, high-performance, distributed memory object caching system.", 2300], caddy: ["Caddy 2 is a powerful, enterprise-ready, open source web server with automatic HTTPS written in Go.", 870], traefik: ["Traefik, The Cloud Native Edge Router", 3500],
+  haproxy: ["HAProxy - The Reliable, High Performance TCP/HTTP Load Balancer", 1950], wordpress: ["The WordPress rich content management system can utilize plugins, widgets, and themes.", 5800], ghost: ["Ghost is a free and open source blogging platform written in JavaScript", 1750],
+  nextcloud: ["Manual docker image of Nextcloud", 4300], registry: ["Distribution implementation for storing and distributing of container images and artifacts", 4100], elasticsearch: ["Elasticsearch is a powerful open source search and analytics engine that makes data easy to explore.", 6500],
+  influxdb: ["InfluxDB is the open source time series data platform.", 1950], cassandra: ["Apache Cassandra is an open-source distributed storage system.", 1550], couchdb: ["CouchDB is a database that uses JSON for documents, an HTTP API, & JavaScript/declarative indexing.", 560],
+  sonarqube: ["Official images for SonarQube Server and SonarQube Community Build.", 2500], vault: ["DEPRECATED; use hashicorp/vault instead", 1100], consul: ["DEPRECATED; use hashicorp/consul instead", 1450], nats: ["NATS is an open source, secure and high performance messaging system.", 640],
+};
+
+export interface HubResult {
+  name: string;
+  about: string;
+  stars: number;
+  official: boolean;
+}
+
+/** Images whose name or description has the term, best known first. */
+export const hubSearch = (term: string): HubResult[] =>
+  Object.entries(ABOUT)
+    .filter(([name, [about]]) => name.includes(term) || new RegExp(`\\b${term.replace(/[^\w ]/g, ".")}\\b`, "i").test(about))
+    .map(([name, [about, stars]]) => ({ name, about, stars, official: !name.includes("/") }))
+    .sort((a, b) => Number(b.name === term) - Number(a.name === term) || b.stars - a.stars);
 
 export const PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 

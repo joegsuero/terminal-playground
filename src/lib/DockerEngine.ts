@@ -10,17 +10,22 @@
 import { DockerContainer, DockerImage } from "@/types/types";
 import { APP_DIR, createDockerHost } from "./dockerHost";
 import type { Changes } from "./fsChanges";
-import { packImages } from "./imageArchive";
+import { packImages, PackedImage } from "./imageArchive";
 import type { MountedFileSystem } from "./mounts";
 import { VirtualFileSystem } from "./vfs";
-import type { ImageConfig } from "@/commands/docker/catalog";
+import type { ImageConfig, Os } from "@/commands/docker/catalog";
+import type { DockerEvent } from "@/commands/docker/events";
 import { changesOf, removeVolumeFiles } from "@/commands/docker/files";
+import type { HealthCheck } from "@/commands/docker/health";
 import type { ContainerProcess } from "@/commands/docker/runtime";
 
 export interface DockerVolume {
   name: string;
   driver: string;
   createdAt: string;
+  labels?: Record<string, string>;
+  /** `volume create -o`. */
+  options?: Record<string, string>;
 }
 
 export interface DockerNetwork {
@@ -30,6 +35,14 @@ export interface DockerNetwork {
   createdAt: string;
   /** Start of its addresses: "172.18". */
   subnet?: string;
+  /** As it was asked for, when it is not the usual /16: "10.5.0.0/24". */
+  cidr?: string;
+  gateway?: string;
+  /** Part of the subnet the containers get their addresses from (--ip-range). */
+  ipRange?: string;
+  labels?: Record<string, string>;
+  options?: Record<string, string>;
+  attachable?: boolean;
   /** No way out to the internet. */
   internal?: boolean;
   /** bridge, host and none: always present, cannot be removed. */
@@ -43,6 +56,12 @@ export interface ImageContent {
   tag: string;
   /** What was added to, changed in and removed from the files of the base. */
   changes: Changes;
+  /** System of an image that came from a plain archive (docker import). */
+  os?: Os;
+  /** "linux/arm64", when it is not this computer's. */
+  platform?: string;
+  author?: string;
+  comment?: string;
   /** When it differs from the base's. */
   config?: ImageConfig;
   /** The steps it was made with, for `docker history`. */
@@ -52,6 +71,8 @@ export interface ImageContent {
 export interface BuildLayer {
   command: string;
   size: number;
+  created?: string;
+  comment?: string;
 }
 
 /** What a step of a build left, to skip it the next time. */
@@ -59,6 +80,12 @@ export interface CachedStep {
   changes: Changes;
   size: number;
   workdir?: string;
+  /** The instruction it came from. */
+  about?: string;
+  /** When it was made and last used, in milliseconds since 1970, and how many times. */
+  created?: number;
+  used?: number;
+  uses?: number;
 }
 
 export interface DockerEngineData {
@@ -70,6 +97,11 @@ export interface DockerEngineData {
   host: VirtualFileSystem;
   /** Image id -> what is in it. */
   contents: Record<string, ImageContent>;
+  /** Registry -> who is logged in. No password is kept, nor asked to anyone. */
+  logins: Record<string, string>;
+  /** What was pushed to the simulated Docker Hub, by its name. */
+  hub: PackedImage[];
+  digests: Record<string, string>;
 }
 
 /** Lines of its log a container keeps between visits. */
@@ -83,13 +115,21 @@ export const builtinNetworks = (): DockerNetwork[] => [
   { id: "5b7e0d94a1c3f2e86d0b9a7c4e1f3d2a8b6c5e0f9d7a3b1c2e4f6a8d0c9b7e15", name: "none", driver: "null", createdAt: BOOT, builtin: true },
 ];
 
-export class DockerEngine implements DockerEngineData {
+export class DockerEngine implements Omit<DockerEngineData, "digests"> {
   containers: DockerContainer[];
   images: DockerImage[];
   volumes: DockerVolume[];
   networks: DockerNetwork[];
   readonly host: VirtualFileSystem;
   contents: Record<string, ImageContent>;
+  logins: Record<string, string>;
+  hub: PackedImage[];
+  /** "ID NAME" of the images that a registry has -> their digest there. */
+  readonly pushed: Map<string, string>;
+  /** What happened lately, for `docker events`. */
+  readonly events: DockerEvent[] = [];
+  /** Checks of the health of the running containers. */
+  readonly checks = new Map<string, HealthCheck>();
   /** Files of the containers used since the page opened. */
   readonly files = new Map<string, MountedFileSystem>();
   /** Steps of the builds since the page opened, by what they were made from. */
@@ -105,6 +145,9 @@ export class DockerEngine implements DockerEngineData {
     this.volumes = data?.volumes ?? [];
     this.host = data?.host ?? createDockerHost();
     this.contents = data?.contents ?? {};
+    this.logins = data?.logins ?? {};
+    this.hub = data?.hub ?? [];
+    this.pushed = new Map(Object.entries(data?.digests ?? {}));
     // Saves from before networks existed get the built-in ones.
     const nets = data?.networks ?? [];
     const missing = builtinNetworks().filter((b) => !nets.some((n) => n.name === b.name));
@@ -139,6 +182,9 @@ export class DockerEngine implements DockerEngineData {
       networks: this.networks,
       host: this.host.save(),
       contents: Object.fromEntries(Object.entries(this.contents).filter(([id]) => used.has(id))),
+      logins: this.logins,
+      hub: this.hub,
+      digests: Object.fromEntries(this.pushed),
     });
   }
 

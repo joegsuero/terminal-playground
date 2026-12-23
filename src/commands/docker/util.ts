@@ -8,6 +8,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { DockerContainer, DockerImage, NetworkAttachment } from "@/types/types";
 import { parseSize } from "@/lib/imageArchive";
+import { describe, GROUPS, optionsOf } from "./usage";
 
 export { parseSize };
 
@@ -37,26 +38,39 @@ export interface Client {
  */
 export type DockerCommandFunction = (args: string[], engine: DockerEngine, client: Client) => DockerOutput | string | Running;
 
-/** Thrown by handlers; the session prints the message as an error line. */
-export class DockerError extends Error {}
+/** Thrown by handlers; the session prints the message as an error line, and the aside after it. */
+export class DockerError extends Error {
+  constructor(
+    message: string,
+    readonly note?: string,
+    /** Exit status, when it is not the usual one of the command. */
+    readonly code?: number
+  ) {
+    super(message);
+  }
+}
 
-export const fail = (message: string): never => {
-  throw new DockerError(message);
+export const fail = (message: string, note?: string, code?: number): never => {
+  throw new DockerError(message, note, code);
 };
+
+/** For what the real Docker does and this playground does not. */
+export const notSimulated = (what: string): never => fail("", `(${what} is part of the real Docker, but this playground does not simulate it: nothing was done)`);
 
 /** Dispatch a management command: `docker volume SUB`, `docker container SUB`… */
 export const group =
   (name: string, cmds: Record<string, DockerCommandFunction>, aliases: Record<string, string> = {}): DockerCommandFunction =>
   (args, engine, client) => {
     const [sub, ...rest] = args;
-    if (!sub || sub === "--help") {
+    if (!sub || sub === "--help" || sub === "help") {
+      const width = Math.max(...Object.keys(cmds).map((c) => c.length));
       return (
-        `Usage:  docker ${name} COMMAND\n\nManage ${name}s\n\nCommands:\n` +
-        Object.keys(cmds).map((c) => `  ${c}`).join("\n") +
+        `Usage:  docker ${name} COMMAND\n\n${GROUPS[name] ?? `Manage ${name}s`}\n\nCommands:\n` +
+        Object.keys(cmds).sort().map((c) => `  ${c.padEnd(width)}   ${describe(`${name} ${c}`)}`.trimEnd()).join("\n") +
         `\n\nRun 'docker ${name} COMMAND --help' for more information on a command.`
       );
     }
-    const fn = cmds[aliases[sub] ?? sub] ?? fail(`docker: '${name} ${sub}' is not a docker command.\nSee 'docker ${name} --help'`);
+    const fn = cmds[Object.hasOwn(aliases, sub) ? aliases[sub] : sub] ?? fail(`docker: '${name} ${sub}' is not a docker command.\nSee 'docker ${name} --help'`);
     return fn(rest, engine, client);
   };
 
@@ -67,12 +81,16 @@ export interface OptionSpec {
   bool?: string[];
   /** Flags that take a value, e.g. ["--name", "-p"]. */
   value?: string[];
+  /** Real options that are not simulated. */
+  missing?: string[];
   /** Stop at the first positional (run, exec: the rest is the container command). */
   stopAtPositional?: boolean;
 }
 
 export interface ParsedOptions {
   has: (...names: string[]) => boolean;
+  /** Whether it was turned off: --name=false. */
+  off: (name: string) => boolean;
   /** Every value given for any of the names, in order. */
   all: (...names: string[]) => string[];
   /** The last value given for any of the names. */
@@ -84,7 +102,12 @@ export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): Par
   const bool = new Set(spec.bool ?? []);
   const value = new Set(spec.value ?? []);
   const seen: [string, string | true][] = [];
+  /** Given as --name=false: for the few that are on unless told otherwise. */
+  const off: string[] = [];
   const positional: string[] = [];
+  /** The client does not get to ask the daemon anything: another status. */
+  const wrong = (message: string) => fail(`${message}\nSee '${`docker ${cmd}`.trim()} --help'.`, undefined, 125);
+  const check = (name: string) => void (spec.missing?.includes(name) && notSimulated(`the option ${name} of docker ${cmd}`));
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -99,14 +122,18 @@ export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): Par
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = eq === -1 ? a : a.slice(0, eq);
+      check(name);
       if (value.has(name)) {
         const v = eq === -1 ? args[++i] : a.slice(eq + 1);
-        if (v === undefined) fail(`flag needs an argument: ${name}\nSee 'docker ${cmd} --help'.`);
+        if (v === undefined) wrong(`flag needs an argument: ${name}`);
         seen.push([name, v]);
       } else if (bool.has(name)) {
-        seen.push([name, true]);
+        const given = eq === -1 ? "true" : a.slice(eq + 1);
+        if (!/^(1|0|t|f|true|false)$/i.test(given)) wrong(`invalid argument "${given}" for "${name}" flag: strconv.ParseBool: parsing "${given}": invalid syntax`);
+        if (/^(1|t)/i.test(given)) seen.push([name, true]);
+        else off.push(name);
       } else {
-        fail(`unknown flag: ${name}\nSee 'docker ${cmd} --help'.`);
+        wrong(`unknown flag: ${name}`);
       }
     } else if (a.startsWith("-") && a.length > 1) {
       // -p 8080:80, -p8080:80, -it, -aq, -dit
@@ -115,13 +142,13 @@ export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): Par
         if (value.has(name)) {
           const rest = a.slice(j + 1);
           const v = rest !== "" ? rest : args[++i];
-          if (v === undefined) fail(`flag needs an argument: '${a[j]}' in ${name}\nSee 'docker ${cmd} --help'.`);
+          if (v === undefined) wrong(`flag needs an argument: '${a[j]}' in ${name}`);
           seen.push([name, v]);
           break;
         } else if (bool.has(name)) {
           seen.push([name, true]);
         } else {
-          fail(`unknown shorthand flag: '${a[j]}' in ${a}\nSee 'docker ${cmd} --help'.`);
+          wrong(`unknown shorthand flag: '${a[j]}' in ${a}`);
         }
       }
     } else {
@@ -130,6 +157,7 @@ export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): Par
   }
 
   return {
+    off: (name) => off.includes(name),
     has: (...names) => seen.some(([n]) => names.includes(n)),
     all: (...names) => seen.filter(([n, v]) => names.includes(n) && v !== true).map(([, v]) => v as string),
     get: (...names) => {
@@ -139,6 +167,9 @@ export const parseOptions = (cmd: string, args: string[], spec: OptionSpec): Par
     positional,
   };
 };
+
+/** parseOptions with the options of the command's own help text. */
+export const readOptions = (cmd: string, args: string[], stopAtPositional = false): ParsedOptions => parseOptions(cmd, args, { ...optionsOf(cmd), stopAtPositional });
 
 // ---- References and lookups -------------------------------------------------
 
@@ -168,10 +199,16 @@ export const stableId = (seed: string) =>
 
 /** bytes -> "187MB", the way Docker prints sizes. */
 export const formatSize = (bytes: number): string => {
-  if (bytes >= 1e9) return `${+(bytes / 1e9).toFixed(2)}GB`;
-  if (bytes >= 1e6) return `${+(bytes / 1e6).toFixed(1)}MB`;
-  if (bytes >= 1e3) return `${+(bytes / 1e3).toFixed(1)}kB`;
-  return `${bytes}B`;
+  const unit = ["B", "kB", "MB", "GB", "TB"];
+  let i = 0;
+  for (; bytes >= 1000 && i < unit.length - 1; i++) bytes /= 1000;
+  return `${Number(bytes.toPrecision(3))}${unit[i]}`;
+};
+
+/** The first line of what a command does, as it ends its messages about arguments. */
+const aboutOf = (cmd: string) => {
+  const about = describe(cmd);
+  return about && `\n\n${about}`;
 };
 
 /** Every arg must be present: `"docker stop" requires at least 1 argument.` */
@@ -180,7 +217,9 @@ export const requireArgs = (cmd: string, args: string[], min: number, usage: str
     const what = exact ? `exactly ${min}` : `at least ${min}`;
     fail(
       `"docker ${cmd}" requires ${what} argument${min === 1 ? "" : "s"}.\n` +
-        `See 'docker ${cmd} --help'.\n\nUsage:  ${usage}`
+        `See 'docker ${cmd} --help'.\n\nUsage:  ${usage}${aboutOf(cmd)}`,
+      undefined,
+      1
     );
   }
 };
@@ -197,25 +236,94 @@ export function* ask(io: ProcessIO, prompt: string): Running<boolean> {
   return /^\s*y(es)?\s*$/i.test(answer ?? "");
 }
 
+/** Something a prune may take away: when it was made, and its labels. */
+export interface Prunable {
+  created?: string;
+  labels?: Record<string, string>;
+}
+
+/** What --filter leaves for a prune: until=TIME, label=KEY[=VALUE] and label!=... */
+const pruneFilter = (filters: string[]): ((x: Prunable) => boolean) => {
+  const tests = filters.map((f): ((x: Prunable) => boolean) => {
+    const [key, value = ""] = f.split(/=(.*)/s);
+    if (key === "until") {
+      const limit = parseWhen(value) ?? fail(`Error response from daemon: failed to parse value as time or duration: "${value}"`);
+      return (x) => (Date.parse(x.created ?? "") || 0) < limit;
+    }
+    if (key === "label") return (x) => hasLabel(x.labels, value);
+    if (key === "label!") return (x) => !hasLabel(x.labels, value);
+    return fail(`Error response from daemon: invalid filter '${key}'`);
+  });
+  return (x) => tests.every((t) => t(x));
+};
+
+/** "app" or "app=shop". */
+export const hasLabel = (labels: Record<string, string> | undefined, wanted: string): boolean => {
+  const [key, value] = wanted.split(/=(.*)/s);
+  return !!labels && Object.hasOwn(labels, key) && (value === undefined || labels[key] === value);
+};
+
 /** A `prune` command: ask, remove, and say what is gone. */
 export const pruneCommand = (
   name: string,
-  bool: string[],
   warning: (o: ParsedOptions) => string,
-  remove: (engine: DockerEngine, o: ParsedOptions) => string
+  remove: (engine: DockerEngine, o: ParsedOptions, wanted: (x: Prunable) => boolean) => string
 ): DockerCommandFunction =>
   function* (args, engine, client) {
-    const o = parseOptions(name, args, { bool: ["-f", "--force", ...bool], value: ["--filter"] });
-    if (!(yield* confirm(client, o.has("-f", "--force"), warning(o)))) return 0;
-    const gone = remove(engine, o).trimEnd();
+    const o = readOptions(name, args);
+    const filters = o.all("--filter");
+    const wanted = pruneFilter(filters);
+    const text = name === "system prune" && filters.length > 0 ? `${warning(o).trimEnd()}\n\nItems to be pruned will be filtered with:\n${filters.map((f) => `- ${f}`).join("\n")}\n` : warning(o);
+    if (!(yield* confirm(client, o.has("-f", "--force"), text))) return 0;
+    const gone = remove(engine, o, wanted).trimEnd();
     if (gone) client.io.write([rawText(gone + "\n")]);
     return 0;
   };
+
+const UNITS: Record<string, number> = { ns: 1e-6, us: 1e-3, µs: 1e-3, ms: 1, s: 1e3, m: 6e4, h: 3.6e6 };
+
+/** "1m30s" -> milliseconds, or null when it is not a duration. */
+export const parseDuration = (text: string): number | null => {
+  if (text === "0") return 0;
+  if (!/^(\d+(\.\d*)?(ns|us|µs|ms|s|m|h))+$/.test(text)) return null;
+  return [...text.matchAll(/(\d+(?:\.\d*)?)(ns|us|µs|ms|s|m|h)/g)].reduce((n, [, x, unit]) => n + Number(x) * UNITS[unit], 0);
+};
+
+/** What --since and --until take: a date, seconds since 1970, or how long ago ("10m"). null when it is none of them. */
+export const parseWhen = (text: string): number | null => {
+  const ago = parseDuration(text);
+  if (ago !== null && text !== "0") return Date.now() - ago;
+  if (/^\d+(\.\d+)?$/.test(text)) return Number(text) * 1000;
+  if (!/^\d{4}-\d\d-\d\d/.test(text)) return null;
+  const at = Date.parse(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(text) && text.split(":").length === 2 ? `${text}:00` : text);
+  return Number.isNaN(at) ? null : at;
+};
+
+/** --since or --until, in milliseconds. */
+export const timeOption = (o: ParsedOptions, name: "--since" | "--until"): number | undefined => {
+  const text = o.get(name);
+  return text === undefined ? undefined : parseWhen(text) ?? fail(`invalid value for "${name.slice(2)}": failed to parse value as time or duration: "${text}"`);
+};
+
+/** "512m", "1.5g", "1048576" -> bytes, or null. */
+export const parseBytes = (text: string): number | null => {
+  const m = text.trim().match(/^(\d+(?:\.\d+)?)\s*([kmgt]?)(i?b)?$/i);
+  return m ? Math.floor(Number(m[1]) * 1024 ** " kmgt".indexOf(m[2].toLowerCase() || " ")) : null;
+};
+
+/** Bytes the way `docker stats` writes them: 7.5MiB. */
+export const formatBinary = (bytes: number): string => {
+  const unit = ["B", "KiB", "MiB", "GiB"];
+  let i = 0;
+  for (; bytes >= 1024 && i < unit.length - 1; i++) bytes /= 1024;
+  return `${Number(bytes.toPrecision(4))}${unit[i]}`;
+};
 
 /** --filter key=value, as many times as given. A row stays when it meets them all. */
 export const keep = <T>(rows: T[], filters: string[], tests: Record<string, (row: T, value: string) => boolean>): T[] => {
   for (const f of filters) {
     const [key, value = ""] = f.split(/=(.*)/s);
+    if (!f.includes("=")) fail(`invalid argument "${f}" for "-f, --filter" flag: invalid filter '${f}'`);
     const test = Object.hasOwn(tests, key) ? tests[key] : fail(`Error response from daemon: invalid filter '${key}'`);
     // The same key twice means either of them.
     const values = filters.filter((x) => x.startsWith(`${key}=`)).map((x) => x.slice(key.length + 1));
@@ -256,11 +364,10 @@ export const randomName = (engine: DockerEngine): string => {
 
 // ---- Rendering ----------------------------------------------------------------
 
-/** Columns separated by three spaces, padded like the Docker CLI. */
-export const table = (header: string[], rows: string[][]): string => {
-  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
-  const fmt = (r: string[]) =>
-    r.map((c, i) => (i === r.length - 1 ? c : (c ?? "").padEnd(widths[i]))).join("   ").trimEnd();
+/** Columns with three spaces after the longest value, and at least `narrowest` wide, as the Docker CLI writes them. */
+export const table = (header: string[], rows: string[][], narrowest = 10): string => {
+  const widths = header.map((h, i) => Math.max(narrowest, 3 + Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length))));
+  const fmt = (r: string[]) => r.map((c, i) => (i === r.length - 1 ? c : (c ?? "").padEnd(widths[i]))).join("").trimEnd();
   return [fmt(header), ...rows.map(fmt)].join("\n");
 };
 
@@ -304,9 +411,24 @@ export const noise = (s: string): number => {
 };
 
 /** "8080:80" -> "0.0.0.0:8080->80/tcp". */
-export const portString = (p: string) => {
+export const portString = (p: string, binding: { ip?: string; udp?: boolean } = {}) => {
   const [host, container] = p.includes(":") ? p.split(":") : [p, p];
-  return `0.0.0.0:${host}->${container}/tcp`;
+  return `${binding.ip ?? "0.0.0.0"}:${host}->${container}/${binding.udp ? "udp" : "tcp"}`;
+};
+
+/** "80/tcp": the port of the container in one of its "8080:80". */
+export const insidePort = (c: DockerContainer, p: string) => `${p.split(":")[1]}/${c.bindings?.[p]?.udp ? "udp" : "tcp"}`;
+
+/** The PORTS column of `docker ps`: what is published, and what is only declared. */
+export const portsText = (c: DockerContainer): string => {
+  if (c.status !== "running") return "";
+  const published = new Set(c.ports.map((p) => insidePort(c, p)));
+  const number = (p: string) => parseInt(p, 10);
+  const inside = (p: string) => number(p.split(":")[1] ?? p);
+  return [
+    ...(c.exposed ?? []).filter((e) => !published.has(e)).map((text) => ({ at: number(text), text })),
+    ...c.ports.map((p) => ({ at: inside(p), text: portString(p, c.bindings?.[p]) })),
+  ].sort((a, b) => a.at - b.at).map((x) => x.text).join(", ");
 };
 
 /** The networks a container is on. The first one gives it its way out. */
@@ -332,14 +454,55 @@ export const freeSubnet = (engine: DockerEngine): string => {
 export const containerIp = (c: DockerContainer, network = attachments(c)[0]?.name): string =>
   (c.status === "running" && attachments(c).find((a) => a.name === network)?.ip) || "";
 
+const toNumber = (ip: string) => ip.split(".").reduce((n, part) => n * 256 + Number(part), 0);
+const toAddress = (n: number) => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".");
+
+export interface Range {
+  /** "172.18.0.0/16" */
+  cidr: string;
+  gateway: string;
+  bits: number;
+  contains: (ip: string) => boolean;
+  /** Its n-th address. */
+  at: (n: number) => string;
+}
+
+/** "10.5.0.0/24", or null when it is not written like that. */
+export const parseRange = (cidr: string, gateway?: string): Range | null => {
+  const m = cidr.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
+  const bits = Number(m?.[2]);
+  if (!m || bits > 32 || m[1].split(".").some((n) => Number(n) > 255)) return null;
+  const size = 2 ** (32 - bits);
+  const first = Math.floor(toNumber(m[1]) / size) * size;
+  return {
+    cidr: `${toAddress(first)}/${bits}`,
+    gateway: gateway ?? toAddress(first + 1),
+    bits,
+    contains: (ip) => /^\d+(\.\d+){3}$/.test(ip) && Math.floor(toNumber(ip) / size) * size === first,
+    at: (n) => toAddress(first + n),
+  };
+};
+
+/** The addresses of a network, or null when it has none (host, none). */
+export const rangeOf = (engine: DockerEngine, network: string): Range | null => {
+  const n = engine.networks.find((x) => x.name === network);
+  const start = subnetOf(engine, network);
+  return n?.cidr ? parseRange(n.cidr, n.gateway) : start ? parseRange(`${start}.0.0/16`, n?.gateway) : null;
+};
+
+/** Addresses in use on a network, by everyone but this container. */
+export const takenOn = (engine: DockerEngine, network: string, c: DockerContainer): Set<string> =>
+  new Set(engine.containers.filter((o) => o.id !== c.id && o.status === "running").map((o) => containerIp(o, network)));
+
 /** Give a container an address on each of its networks. .1 is the gateway. */
 export const assignAddresses = (engine: DockerEngine, c: DockerContainer): NetworkAttachment[] =>
   attachments(c).map((a) => {
-    const net = subnetOf(engine, a.name);
-    if (!net) return { ...a, ip: undefined };
-    const taken = new Set(engine.containers.filter((o) => o.id !== c.id && o.status === "running").map((o) => containerIp(o, a.name)));
-    if (a.ip && a.ip.startsWith(`${net}.`) && !taken.has(a.ip)) return a;
-    let n = 2;
-    while (taken.has(`${net}.${n >> 8}.${n & 255}`)) n++;
-    return { ...a, ip: `${net}.${n >> 8}.${n & 255}` };
+    const range = rangeOf(engine, a.name);
+    if (!range) return { ...a, ip: undefined };
+    const taken = takenOn(engine, a.name, c).add(range.gateway);
+    if (a.ip && (a.fixed || (range.contains(a.ip) && !taken.has(a.ip)))) return a;
+    const part = parseRange(engine.networks.find((n) => n.name === a.name)?.ipRange ?? "") ?? range;
+    let n = part === range ? 2 : 0;
+    while (taken.has(part.at(n))) n++;
+    return { ...a, ip: part.at(n) };
   });

@@ -3,7 +3,7 @@ import type { ContainerNetwork, ContainerSession } from "@/lib/ContainerSession"
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { askServer, LOCAL, ParsedUrl, request, Server, WebResult } from "@/lib/web";
 import type { DockerContainer } from "@/types/types";
-import { attachments, containerIp, isOn, shortId, subnetOf } from "./util";
+import { attachments, containerIp, isOn, rangeOf, shortId } from "./util";
 
 /** Another container, as one container sees it: over which network, and by which name. */
 interface Peer {
@@ -32,7 +32,11 @@ const findPeer = (engine: DockerEngine, me: DockerContainer, host: string): Peer
   return undefined;
 };
 
-const serverOf = (engine: DockerEngine, c: DockerContainer, port: number): Server | undefined => engine.processes.get(c.id)?.session.machine.servers.get(port);
+/** Who listens there. Nobody answers in a paused container, but the connection stays open. */
+const serverOf = (engine: DockerEngine, c: DockerContainer, port: number): Server | "asleep" | undefined => {
+  const server = engine.processes.get(c.id)?.session.machine.servers.get(port);
+  return server && c.paused ? "asleep" : server;
+};
 
 /** What the container with this id can reach. An unknown id has the internet and nothing else. */
 export const networkFor = (engine: DockerEngine, id: string): ContainerNetwork => {
@@ -70,6 +74,9 @@ export const networkFor = (engine: DockerEngine, id: string): ContainerNetwork =
 
 // ---- From the computer Docker runs on -----------------------------------------------
 
+/** The address of the host on a network: where its requests come from. */
+export const gatewayOf = (engine: DockerEngine, network: string) => rangeOf(engine, network)?.gateway ?? "172.17.0.1";
+
 /** Containers that share the network of the host: their ports are its ports. */
 const onHost = (engine: DockerEngine) => running(engine).filter((c) => isOn(c, "host"));
 
@@ -96,7 +103,7 @@ export const hostNetwork = (engine: DockerEngine) => {
           const mapping = c.ports.find((p) => Number(p.split(":")[0]) === url.port);
           if (!mapping) continue;
           const network = attachments(c)[0].name;
-          const result = askServer(serverOf(engine, c, Number(mapping.split(":")[1])), url, method, data, `${subnetOf(engine, network) ?? "172.17"}.0.1`);
+          const result = askServer(serverOf(engine, c, Number(mapping.split(":")[1])), url, method, data, gatewayOf(engine, network));
           // Docker accepts the connection, finds nobody inside, and drops it.
           return "error" in result && result.error === "refused" ? { error: "reset" } : result;
         }
@@ -107,7 +114,7 @@ export const hostNetwork = (engine: DockerEngine) => {
         return { error: "refused" };
       }
       const found = byAddress(url.host);
-      if (found) return askServer(serverOf(engine, found.container, url.port), url, method, data, `${found.ip.replace(/\.\d+\.\d+$/, "")}.0.1`);
+      if (found) return askServer(serverOf(engine, found.container, url.port), url, method, data, gatewayOf(engine, found.name.slice(found.container.name.length + 1)));
       return request(url, method, data);
     },
   };
