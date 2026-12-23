@@ -1,0 +1,28 @@
+{
+  "files": {
+    "a": "a\n",
+    "long": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+  },
+  "cases": [
+    {
+      "script": "openssl version; echo a | openssl dgst -sha256; openssl dgst -md5 a; openssl sha256 -r a; openssl dgst -sha512 -r a; openssl sha1 a long; echo a | openssl dgst -sha256 -hmac k; echo a | openssl dgst -sha1 -binary | od -An -tx1; openssl dgst -c -md5 a",
+      "output": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)\nSHA2-256(stdin)= 87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7\nMD5(a)= 60b725f10c9c85c70d97880dfe8191b3\n87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7 *a\n162b0b32f02482d5aca0a7c93dd03ceac3acd7e410a5f18f3fb990fc958ae0df6f32233b91831eaf99ca581a8c4ddf9c8ba315ac482db6d4ea01cc7884a635be *a\nSHA1(a)= 3f786850e387550fdab836ed7e6dc881de23001b\nSHA1(long)= ce52d6a2882fbaa2a98b23b01d35a926504569e4\nSHA2-256(stdin)= 1e8d148ef82584c386e967f44ada93431217605efb8f19468b234fd4b8873351\n 3f 78 68 50 e3 87 55 0f da b8 36 ed 7e 6d c8 81\n de 23 00 1b\nMD5(a)= 60:b7:25:f1:0c:9c:85:c7:0d:97:88:0d:fe:81:91:b3\n",
+      "status": 0
+    },
+    {
+      "script": "echo hi | openssl base64; echo aGkK | openssl base64 -d; openssl enc -base64 -in long; openssl base64 -A -in long; echo; openssl base64 -in a -out b; cat b; openssl enc -d -base64 -in b",
+      "output": "aGkK\nhi\neHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4\neHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4\neHh4eAo=\neHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eAo=\nYQo=\na\n",
+      "status": 0
+    },
+    {
+      "script": "openssl rand -hex 8 | wc -c; openssl rand -base64 32 | wc -c; openssl rand 10 | wc -c; openssl rand 4 -out r; openssl rand -hex -out r 4; wc -c r; openssl foo; echo $?; openssl dgst -foo a 2>&1 | head -1",
+      "output": "17\n45\n10\nrand: Use -help for summary.\n9 r\nInvalid command 'foo'; type \"help\" for a list.\n1\ndgst: Unknown option or message digest: foo\n",
+      "status": 0
+    },
+    {
+      "script": "uname -s; arch; nproc; nproc --ignore=2; nproc --ignore=9; uname -sm; uname -o; uname -m -s; uname x; uname -z; tty; tty -s; echo $?; sync; df none; echo $?; df --none",
+      "output": "Linux\nx86_64\n4\n2\n1\nLinux x86_64\nGNU/Linux\nLinux x86_64\nuname: extra operand ‘x’\nTry 'uname --help' for more information.\nuname: invalid option -- 'z'\nTry 'uname --help' for more information.\nnot a tty\n1\ndf: none: No such file or directory\n1\ndf: unrecognized option '--none'\nTry 'df --help' for more information.\n",
+      "status": 1
+    }
+  ]
+}

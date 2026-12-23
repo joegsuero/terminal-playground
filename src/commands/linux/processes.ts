@@ -3,50 +3,14 @@ import { Command, TerminalLine } from "@/types/types";
 import type { Process } from "@/lib/machine";
 import { Exit, ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
+import { strftime } from "@/lib/strftime";
 import { cut, fill, hasScreen, isText, KEY, show, sizeOf, STYLE } from "@/lib/screen/frame";
+import { MEMORY, memoryUse } from "./memory";
+import { cpuSeconds, shortName, table } from "./ps";
 import { err, lines, parseFlags } from "./util";
 
 const two = (n: number) => String(n).padStart(2, "0");
 const clock = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
-const MEMORY = 8_192_000;
-
-/** The table, with the command that is asking for it. */
-const table = (session: ShellSession, self: string): Process[] => [
-  ...session.machine.list(),
-  { pid: session.machine.list().reduce((n, p) => Math.max(n, p.pid), 0) + 1, ppid: session.pid, user: session.user.name, tty: session.process.tty, command: self, started: Date.now(), memory: 3_200 },
-];
-
-const shortName = (command: string) => command.replace(/^\[|\]$/g, "").replace(/^-/, "").split(/[\s:]/)[0].split("/").pop()!;
-const since = (p: Process) => (Date.now() - p.started > 86_400_000 ? new Date(p.started).toDateString().slice(4, 10) : clock(new Date(p.started)).slice(0, 5));
-
-export const ps: Command = {
-  name: "ps",
-  description: "List processes",
-  execute: (args, session: ShellSession) => {
-    const all = table(session, ["ps", ...args].join(" "));
-    const letters = args.map((a) => a.replace(/^-/, "")).join("");
-    if (args.some((a) => a.startsWith("-p"))) {
-      const wanted = args.join(" ").match(/\d+/g)?.map(Number) ?? [];
-      const found = all.filter((p) => wanted.includes(p.pid));
-      session.status = Number(found.length === 0);
-      return lines(["    PID TTY          TIME CMD", ...found.map((p) => `${String(p.pid).padStart(7)} ${p.tty.padEnd(8)} 00:00:00 ${shortName(p.command)}`)]);
-    }
-    if (letters.includes("u") && !letters.includes("f")) {
-      // "aux": everyone's. "u" alone: only yours.
-      const shown = letters.includes("a") || letters.includes("x") ? all : all.filter((p) => p.user === session.user.name);
-      return lines([
-        "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND",
-        ...shown.map((p) => `${p.user.padEnd(8)} ${String(p.pid).padStart(7)}  0.0 ${((p.memory / MEMORY) * 100).toFixed(1).padStart(4)} ${String(p.memory * 3).padStart(6)} ${String(p.memory).padStart(5)} ${p.tty.padEnd(8)} ${(p.command.startsWith("-") ? "Ss" : p.command.startsWith("ps") ? "R+" : "S").padEnd(4)} ${since(p)}   0:00 ${p.command}`),
-      ]);
-    }
-    const everyone = /[eA]/.test(letters);
-    const shown = everyone ? all : all.filter((p) => p.tty === session.process.tty);
-    if (letters.includes("f")) {
-      return lines(["UID          PID    PPID  C STIME TTY          TIME CMD", ...shown.map((p) => `${p.user.padEnd(8)} ${String(p.pid).padStart(7)} ${String(p.ppid).padStart(7)}  0 ${since(p)} ${p.tty.padEnd(8)} 00:00:00 ${p.command}`)]);
-    }
-    return lines(["    PID TTY          TIME CMD", ...shown.map((p) => `${String(p.pid).padStart(7)} ${p.tty.padEnd(8)} 00:00:00 ${shortName(p.command)}`)]);
-  },
-};
 
 const upFor = (session: ShellSession) => {
   const minutes = Math.floor((Date.now() - session.machine.booted) / 60_000);
@@ -56,7 +20,17 @@ const upFor = (session: ShellSession) => {
 export const uptime: Command = {
   name: "uptime",
   description: "Show how long the system has been running",
-  execute: (_args, session: ShellSession) => lines([` ${clock(new Date())} ${upFor(session)},  1 user,  load average: 0.15, 0.25, 0.18`]),
+  execute: (args, session: ShellSession) => {
+    const f = parseFlags(args, { bool: "psV", long: ["pretty", "since", "version"] });
+    if (f.unknown) return [err(`uptime: ${f.unknown.startsWith("--") ? `unrecognized option '${f.unknown}'` : `invalid option -- '${f.unknown}'`}\n\nUsage:\n uptime [options]\n\nFor more details see uptime(1).`)];
+    if (f.has("s", "since")) return lines([strftime("%Y-%m-%d %H:%M:%S", new Date(session.machine.booted))]);
+    if (f.has("p", "pretty")) {
+      const minutes = Math.floor((Date.now() - session.machine.booted) / 60_000);
+      const parts = ([[Math.floor(minutes / 1440), "day"], [Math.floor(minutes / 60) % 24, "hour"], [minutes % 60, "minute"]] as const).filter(([n]) => n > 0);
+      return lines([`up ${parts.map(([n, unit]) => `${n} ${unit}${n === 1 ? "" : "s"}`).join(", ") || "0 minutes"}`]);
+    }
+    return lines([` ${clock(new Date())} ${upFor(session)},  1 user,  load average: 0.15, 0.25, 0.18`]);
+  },
 };
 
 /** How busy a process looks now: a little, and never the same. */
@@ -71,13 +45,13 @@ interface Row {
   cpu: number;
 }
 const cpuTime = (p: Process) => {
-  const s = ((Date.now() - p.started) / 1000) * (p.memory / 4_000_000);
+  const s = cpuSeconds(p);
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 };
 
 const topHead = (session: ShellSession, rows: Row[]): string[] => {
   const all = rows.map((r) => r.p);
-  const used = all.reduce((n, p) => n + p.memory, 0) / 1024 + 1180;
+  const { total, used, free, buffers, cache, available } = Object.fromEntries(Object.entries(memoryUse(session)).map(([k, n]) => [k, n / 1024]));
   const mib = (n: number) => n.toFixed(1).padStart(8);
   const user = Math.min(98, 1.1 + rows.reduce((n, r) => n + r.cpu, 0) / 4);
   const stopped = session.jobs.all().filter((j) => j.state === "Stopped").length;
@@ -86,14 +60,14 @@ const topHead = (session: ShellSession, rows: Row[]): string[] => {
     `top - ${clock(new Date())} ${upFor(session)},  1 user,  load average: 0.15, 0.25, 0.18`,
     `Tasks: ${count(all.length)} total,   1 running, ${count(all.length - 1 - stopped)} sleeping, ${count(stopped)} stopped,   0 zombie`,
     `%Cpu(s): ${user.toFixed(1).padStart(4)} us,  0.8 sy,  0.0 ni, ${(99.2 - user).toFixed(1).padStart(4)} id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st`,
-    `MiB Mem : ${mib(8000)} total, ${mib(8000 - used - 536)} free, ${mib(used)} used, ${mib(536)} buff/cache`,
-    `MiB Swap: ${mib(2048)} total, ${mib(2048)} free, ${mib(0)} used. ${mib(8000 - used)} avail Mem`,
+    `MiB Mem : ${mib(total)} total, ${mib(free)} free, ${mib(used)} used, ${mib(buffers + cache)} buff/cache`,
+    `MiB Swap: ${mib(2048)} total, ${mib(2048)} free, ${mib(0)} used. ${mib(available)} avail Mem`,
     "",
   ];
 };
 const TOP_COLUMNS = "    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND";
 const topRow = ({ p, cpu }: Row, whole = false) =>
-  `${String(p.pid).padStart(7)} ${p.user.padEnd(8)}  20   0 ${String(p.memory * 3).padStart(7)} ${String(p.memory).padStart(6)} ${String(Math.floor(p.memory / 2)).padStart(6)} ${cpu > 50 || /^h?top\b/.test(p.command) ? "R" : "S"} ${cpu.toFixed(1).padStart(5)} ${((p.memory / MEMORY) * 100).toFixed(1).padStart(5)} ${cpuTime(p).padStart(9)} ${whole ? p.command : shortName(p.command)}`;
+  `${String(p.pid).padStart(7)} ${p.user.padEnd(8)}  ${String(20 + (p.nice ?? 0)).padStart(2)} ${String(p.nice ?? 0).padStart(3)} ${String(p.memory * 3).padStart(7)} ${String(p.memory).padStart(6)} ${String(Math.floor(p.memory / 2)).padStart(6)} ${cpu > 50 || /^h?top\b/.test(p.command) ? "R" : "S"} ${cpu.toFixed(1).padStart(5)} ${((p.memory / MEMORY) * 100).toFixed(1).padStart(5)} ${cpuTime(p).padStart(9)} ${whole ? p.command : shortName(p.command)}`;
 
 const SORTS: Record<string, (a: Row, b: Row) => number> = {
   P: (a, b) => b.cpu - a.cpu || b.p.memory - a.p.memory,
@@ -215,7 +189,7 @@ export const htop: Command = {
     for (;;) {
       const { rows: height, columns } = sizeOf(session);
       const half = Math.floor(columns / 2) - 1;
-      const used = rows.reduce((n, r) => n + r.p.memory, 0) / 1024 + 1180;
+      const used = memoryUse(session).used / 1024;
       const tasks = rows.length;
       const g = (mib: number) => `${(mib / 1024).toFixed(2)}G`;
       const meters = [
@@ -239,7 +213,7 @@ export const htop: Command = {
       const head = "    PID USER      PRI  NI  VIRT   RES   SHR S  CPU% MEM%   TIME+  Command";
       const size = (kib: number) => (kib >= 10_000 ? `${Math.round(kib / 1024)}M` : String(kib)).padStart(5);
       const body = shown.slice(top, top + room).map((r, i) => {
-        const text = `${String(r.p.pid).padStart(7)} ${r.p.user.padEnd(9)}  20   0 ${size(r.p.memory * 3)} ${size(r.p.memory)} ${size(Math.floor(r.p.memory / 2))} ${r.cpu > 50 ? "R" : "S"} ${r.cpu.toFixed(1).padStart(5)} ${((r.p.memory / MEMORY) * 100).toFixed(1).padStart(4)} ${cpuTime(r.p).padStart(8)}  ${"  ".repeat(Math.max(0, (depth.get(r.p.pid) ?? 0) - 1))}${(depth.get(r.p.pid) ?? 0) > 0 ? "└─ " : ""}${r.p.command}`;
+        const text = `${String(r.p.pid).padStart(7)} ${r.p.user.padEnd(9)}  ${String(20 + (r.p.nice ?? 0)).padStart(2)} ${String(r.p.nice ?? 0).padStart(3)} ${size(r.p.memory * 3)} ${size(r.p.memory)} ${size(Math.floor(r.p.memory / 2))} ${r.cpu > 50 ? "R" : "S"} ${r.cpu.toFixed(1).padStart(5)} ${((r.p.memory / MEMORY) * 100).toFixed(1).padStart(4)} ${cpuTime(r.p).padStart(8)}  ${"  ".repeat(Math.max(0, (depth.get(r.p.pid) ?? 0) - 1))}${(depth.get(r.p.pid) ?? 0) > 0 ? "└─ " : ""}${r.p.command}`;
         return top + i === at ? `\x1b[30;46m${fill(text, columns)}${STYLE.reset}` : r.p.user === session.user.name ? text : `${STYLE.grey}${text}${STYLE.reset}`;
       });
       while (body.length < room) body.push("");
@@ -302,15 +276,15 @@ export const htop: Command = {
   },
 };
 
-const SIGNALS = ["", "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE", "KILL", "USR1", "SEGV", "USR2", "PIPE", "ALRM", "TERM", "STKFLT", "CHLD", "CONT", "STOP", "TSTP"];
+export const SIGNALS = ["", "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE", "KILL", "USR1", "SEGV", "USR2", "PIPE", "ALRM", "TERM", "STKFLT", "CHLD", "CONT", "STOP", "TSTP"];
 /** 9, KILL and SIGKILL are the same signal. */
-const signalName = (text: string): string | undefined => {
+export const signalName = (text: string): string | undefined => {
   const name = /^\d+$/.test(text) ? SIGNALS[Number(text)] : text.toUpperCase().replace(/^SIG/, "");
   return name !== undefined && (SIGNALS.includes(name) || name === "0") ? name || "0" : undefined;
 };
 
 /** Send a signal: null when it was sent, or why it was not. */
-const send = (session: ShellSession, p: Process | undefined, signal: string): string | null => {
+export const send = (session: ShellSession, p: Process | undefined, signal: string): string | null => {
   if (!p) return "No such process";
   if (session.user.uid !== 0 && p.user !== session.user.name) return "Operation not permitted";
   if (signal === "0") return null;
@@ -335,7 +309,14 @@ export const kill: Command = {
     };
     if (args.length === 0) return usage();
     if (args[0] === "-l") {
-      io.write(lines([SIGNALS.slice(1).map((s, i) => `${String(i + 1).padStart(2)}) SIG${s}`).join("  ")]));
+      if (args[1] !== undefined) {
+        const names = args.slice(1).map((a) => (/^\d+$/.test(a) ? SIGNALS[Number(a) % 128] : String(SIGNALS.indexOf(signalName(a) ?? "?"))));
+        const bad = names.findIndex((n) => !n || n === "-1");
+        io.write(bad < 0 ? lines(names as string[]) : [err(`bash: kill: ${args[bad + 1]}: invalid signal specification`)]);
+        return;
+      }
+      const cells = SIGNALS.slice(1).map((s, i) => `${String(i + 1).padStart(2)}) SIG${s}`);
+      io.write(lines(Array.from({ length: Math.ceil(cells.length / 5) }, (_, r) => cells.slice(r * 5, r * 5 + 5).join("\t"))));
       return;
     }
     let signal = "TERM";
@@ -370,10 +351,13 @@ export const kill: Command = {
 };
 
 const matching = (session: ShellSession, args: string[]) => {
-  const f = parseFlags(args, { bool: "flxna", value: "u" });
-  if (f.operands.length === 0 && f.get("u") === undefined) return null;
-  const regex = new RegExp(f.has("x") ? `^(?:${f.operands[0]})$` : f.operands[0] ?? "");
-  return session.machine.list().filter((p) => regex.test(f.has("f") ? p.command : shortName(p.command)) && (f.get("u") === undefined || p.user === f.get("u")));
+  const f = parseFlags(args, { bool: "flxnacoviL", value: "uPt" });
+  if (f.operands.length === 0 && f.get("u", "P", "t") === undefined) return null;
+  const regex = new RegExp(f.has("x") ? `^(?:${f.operands[0]})$` : f.operands[0] ?? "", f.has("i") ? "i" : "");
+  const list = (flag: string) => f.get(flag)?.split(",");
+  const found = session.machine.list().filter((p) => (regex.test(f.has("f") ? p.command : shortName(p.command)) && (list("u")?.includes(p.user) ?? true) && (list("P")?.includes(String(p.ppid)) ?? true) && (list("t")?.includes(p.tty) ?? true)) !== f.has("v"));
+  // The oldest is the one that started first.
+  return f.has("o") ? found.slice(0, 1) : f.has("n") ? found.slice(-1) : found;
 };
 
 export const pgrep: Command = {
@@ -383,6 +367,7 @@ export const pgrep: Command = {
     const found = matching(session, args);
     if (!found) return [err("pgrep: no matching criteria specified\nTry `pgrep --help' for more information.")];
     session.status = Number(found.length === 0);
+    if (args.some((a) => /^-[a-z]*c/.test(a))) return lines([String(found.length)]);
     return lines(found.map((p) => (args.some((a) => /^-[a-z]*[la]/.test(a)) ? `${p.pid} ${args.some((a) => /^-[a-z]*a/.test(a)) ? p.command : shortName(p.command)}` : String(p.pid))));
   },
 };

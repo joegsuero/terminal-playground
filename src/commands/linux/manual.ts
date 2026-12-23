@@ -2,6 +2,8 @@
 import { bytesPages } from "./pages/bytes";
 import { textPages } from "./pages/text";
 import { dataPages } from "./pages/data";
+import { processPages } from "./pages/processes";
+import { systemPages } from "./pages/system";
 
 export interface Manual {
   synopsis: string;
@@ -58,7 +60,6 @@ export const manual: Record<string, Manual> = {
   tee: { synopsis: "tee [-a] FILE...", options: [["-a", "add to the file instead of replacing it"]], examples: [["ls | tee list.txt", "see it and save it"]] },
   tar: { synopsis: "tar -c|-x|-t [-z] -f ARCHIVE [FILE]...", options: [["-c", "create"], ["-x", "extract"], ["-t", "list"], ["-z", "compress with gzip"], ["-v", "say each file"], ["-f NAME", "the archive"], ["-C DIR", "work in that directory"]], examples: [["tar -czf docs.tar.gz Documents", "pack a directory"], ["tar -xzf docs.tar.gz", "unpack it"]] },
   diff: { synopsis: "diff [OPTION]... FILE1 FILE2", options: [["-u", "with context, like git"], ["-r", "compare directories"], ["-q", "only say whether they differ"], ["-i", "ignore case"], ["-w", "ignore spaces"]], examples: [["diff -u old.txt new.txt", "- is gone, + is new"]] },
-  ps: { synopsis: "ps [OPTION]...", options: [["aux", "every process, with user and memory"], ["-ef", "every process, with its parent"]], examples: [["ps aux | grep sleep", "find a process"]] },
   kill: { synopsis: "kill [-SIGNAL] PID|%JOB...", options: [["-9", "end it without letting it clean up"], ["-l", "list the signals"]], examples: [["kill 1234", "ask a process to end"], ["kill %1", "end a background job"]] },
   ping: { synopsis: "ping [-c COUNT] [-i SECONDS] HOST", options: [["-c N", "stop after N replies"], ["-i N", "seconds between them"]], examples: [["ping -c 3 localhost", "three replies"]] },
   hostname: { synopsis: "hostname [-i]", options: [["-i", "its address"]], examples: [["hostname", "which computer am I on?"]] },
@@ -93,4 +94,6 @@ export const manual: Record<string, Manual> = {
   ...bytesPages,
   ...textPages,
   ...dataPages,
+  ...processPages,
+  ...systemPages,
 };
