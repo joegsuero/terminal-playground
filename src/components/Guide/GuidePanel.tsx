@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LessonRunner } from "@/hooks/useLessonRunner";
 import { useAchievements } from "@/hooks/useAchievements";
@@ -11,7 +12,11 @@ import { ProgressTab } from "./ProgressTab";
 type Tab = "learn" | "daily" | "progress";
 
 /** The guide beside the terminal: lessons, today's challenge and progress. */
-export const GuidePanel: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
+export const GuidePanel: React.FC<{
+  runner: LessonRunner;
+  /** Go back to the terminal, where the guide covers it. */
+  onType?: () => void;
+}> = ({ runner, onType }) => {
   const [tab, setTab] = useState<Tab>("learn");
   const { unlockedCount, totalCount } = useAchievements();
   const dailyDone = useTerminalStore((s) => s.completedChallenges.includes(dayKey()));
@@ -28,7 +33,7 @@ export const GuidePanel: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
 
   return (
     <div className="flex flex-col min-h-0 h-full">
-      <div role="tablist" aria-label="Guide sections" className="flex gap-0.5 px-3 h-11 shrink-0 border-b">
+      <div role="tablist" aria-label="Guide sections" className="flex gap-0.5 px-3 h-11 touch:h-12 shrink-0 border-b">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -58,11 +63,24 @@ export const GuidePanel: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
         ))}
       </div>
 
-      <div role="tabpanel" className="flex-1 min-h-0 overflow-y-auto scroll-quiet">
+      <div role="tabpanel" className="flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-quiet">
         {tab === "learn" && <LearnTab runner={runner} />}
         {tab === "daily" && <DailyTab />}
         {tab === "progress" && <ProgressTab />}
       </div>
+
+      {onType && tab !== "progress" && (
+        <div className="shrink-0 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:py-2">
+          <button
+            type="button"
+            onClick={onType}
+            className="w-full inline-flex items-center justify-center gap-2 h-11 short:h-10 rounded-lg bg-primary text-primary-foreground text-sm font-semibold"
+          >
+            <SquareTerminal className="h-4 w-4" />
+            Type it in the terminal
+          </button>
+        </div>
+      )}
     </div>
   );
 };

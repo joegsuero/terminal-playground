@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTheme } from "next-themes";
 import { TopBar } from "@/components/Workbench/TopBar";
 import { FirstRunHint } from "@/components/Workbench/FirstRunHint";
@@ -13,6 +14,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ENVIRONMENTS_BY_ID, ReadyEnvironmentId, isReady } from "@/lib/environments";
 import { useLessonRunner } from "@/hooks/useLessonRunner";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useVisibleHeight } from "@/hooks/useVisibleHeight";
 import { LESSONS } from "@/data/lessons";
 import { useTerminalStore } from "@/store/terminalStore";
 
@@ -130,20 +132,38 @@ const Index = () => {
   const runner = useLessonRunner(env, LESSONS[env]);
   const Terminal = TERMINALS[env];
 
-  const guide = <GuidePanel runner={runner} />;
+  // ---- A phone's screen ------------------------------------------------------
+  const { typing, tight, height } = useVisibleHeight();
+  const short = useMediaQuery("(max-height: 480px)");
+  const compact = typing || short;
+
+  // The keyboard of a phone opens only for a focus set while the tap lasts, so
+  // the sheet has to let go of it first.
+  const typeInTerminal = useCallback(() => {
+    flushSync(() => setSheetOpen(false));
+    focusTerminal();
+  }, []);
+
+  const guide = <GuidePanel runner={runner} onType={wide ? undefined : typeInTerminal} />;
 
   return (
-    <div className="h-[100dvh] flex flex-col overflow-hidden">
-      <TopBar
-        env={env}
-        onEnvChange={changeEnv}
-        guideOpen={guideVisible}
-        onToggleGuide={toggleGuide}
-        onReset={resetEnv}
-      />
+    <div
+      data-typing={typing || undefined}
+      style={{ height }}
+      className="h-[100dvh] flex flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+    >
+      {!tight && (
+        <TopBar
+          env={env}
+          onEnvChange={changeEnv}
+          guideOpen={guideVisible}
+          onToggleGuide={toggleGuide}
+          onReset={resetEnv}
+        />
+      )}
 
       <main className="flex-1 min-h-0 flex">
-        <div className="flex-1 min-w-0 flex flex-col p-2 sm:p-3 gap-2">
+        <div className="flex-1 min-w-0 flex flex-col sm:p-3 sm:gap-2 pb-[env(safe-area-inset-bottom)] typing:!p-0 typing:!gap-0 short:sm:p-1.5 short:sm:gap-1.5">
           <div className="relative flex-1 min-h-0">
             {/* Remount per environment: each has its own engine and panes. */}
             <Suspense fallback={<div className="h-full rounded-lg border bg-terminal" />}>
@@ -161,8 +181,12 @@ const Index = () => {
               />
             )}
           </div>
-          {showCard && <FirstRunCard command={firstCommand} onOpenGuide={() => setSheetOpen(true)} />}
-          {!wide && !showCard && <MobileCoach runner={runner} onOpen={() => setSheetOpen(true)} />}
+          {showCard && !tight && (
+            <FirstRunCard command={firstCommand} onOpenGuide={() => setSheetOpen(true)} compact={compact} />
+          )}
+          {!wide && !showCard && !tight && (
+            <MobileCoach runner={runner} onOpen={() => setSheetOpen(true)} compact={compact} />
+          )}
         </div>
 
         {wide && guideOpenWide && (
@@ -181,7 +205,7 @@ const Index = () => {
         <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
           <SheetContent
             side="bottom"
-            className="h-[85dvh] p-0 flex flex-col gap-0 rounded-t-xl bg-card"
+            className="h-[85dvh] short:h-[calc(100dvh-1.5rem)] p-0 flex flex-col gap-0 rounded-t-xl bg-card"
             aria-describedby={undefined}
           >
             <SheetTitle className="sr-only">Guide</SheetTitle>

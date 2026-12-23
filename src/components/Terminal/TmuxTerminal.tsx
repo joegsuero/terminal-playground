@@ -451,9 +451,11 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
     rt?.term.input(data, true);
   };
 
+  const paste = (text: string) => runtimes.current.get(activePaneId)?.term.paste(text);
+
   return (
     <div className="relative flex flex-col h-full min-h-0 bg-terminal">
-      <div className="flex flex-1 min-h-0 p-2 pr-1 gap-[3px]">
+      <div className="flex flex-1 min-h-0 px-1 py-1.5 sm:p-2 sm:pr-1 gap-[3px]">
         {activeWindow ? renderNode(activeWindow.zoomed ? { kind: "pane", id: activeWindow.zoomed } : activeWindow.root) : null}
       </div>
 
@@ -467,7 +469,7 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
       )}
 
       {/* tmux-style status bar */}
-      <div className="flex items-center justify-between gap-3 h-6 px-2 text-xs font-mono bg-secondary text-muted-foreground border-t select-none">
+      <div className="shrink-0 flex typing:hidden items-center justify-between gap-3 h-6 px-2 text-xs font-mono bg-secondary text-muted-foreground border-t select-none">
         <span className="flex items-center gap-2 min-w-0">
           <span className="bg-primary text-primary-foreground font-semibold px-1.5 rounded-sm">
             {label}
@@ -493,9 +495,23 @@ export const TmuxTerminal: React.FC<TmuxTerminalProps> = ({
         </span>
       </div>
 
-      <KeyBar onKey={sendKeys} ctrl={ctrl} onCtrl={holdCtrl} />
+      <KeyBar onKey={sendKeys} ctrl={ctrl} onCtrl={holdCtrl} onPaste={paste} />
     </div>
   );
+};
+
+// ---- Keyboard of a phone -----------------------------------------------------
+
+/**
+ * Hiding the on-screen keyboard leaves the focus where it was, and then
+ * tapping the terminal would not bring the keyboard back.
+ */
+const reopenKeyboard = () => {
+  const field = document.activeElement;
+  if (!window.matchMedia("(pointer: coarse)").matches || document.querySelector("[data-typing]")) return;
+  if (!(field instanceof HTMLTextAreaElement)) return;
+  field.blur();
+  field.focus();
 };
 
 // ---- Clipboard --------------------------------------------------------------
@@ -627,6 +643,7 @@ const PaneView: React.FC<PaneViewProps> = ({ paneId, active, focused, runtimes, 
   return (
     <div
       onMouseDown={() => onFocus(paneId)}
+      onClick={reopenKeyboard}
       data-pane-focused={focused || undefined}
       className={`flex-1 min-h-0 min-w-0 overflow-hidden rounded-sm pl-1 border-l-2 ${
         active ? "border-primary/60" : "border-transparent"

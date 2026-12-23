@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { RotateCcw } from "lucide-react";
 import {
   Dialog,
@@ -23,17 +23,21 @@ const WHAT: Record<string, string> = {
 const button = "inline-flex items-center justify-center h-9 touch:h-11 px-4 rounded-md text-sm font-medium transition-colors";
 
 /** Puts one environment back to how it was on the first visit, after asking. */
-export const ResetDialog: React.FC<{ name: string; onReset: () => void; triggerClassName: string }> = ({
-  name,
-  onReset,
-  triggerClassName,
-}) => {
-  const [open, setOpen] = useState(false);
+export const ResetDialog: React.FC<{
+  name: string;
+  onReset: () => void;
+  /** Left out where a menu opens it. */
+  triggerClassName?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}> = ({ name, onReset, triggerClassName, open, onOpenChange }) => {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className={triggerClassName} aria-label={`Start ${name} over`} title={`Start ${name} over`}>
-        <RotateCcw className="h-4 w-4" />
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {triggerClassName && (
+        <DialogTrigger className={triggerClassName} aria-label={`Start ${name} over`} title={`Start ${name} over`}>
+          <RotateCcw className="h-4 w-4" />
+        </DialogTrigger>
+      )}
       <DialogContent
         className="max-w-md bg-card"
         onCloseAutoFocus={(e) => {
@@ -55,7 +59,7 @@ export const ResetDialog: React.FC<{ name: string; onReset: () => void; triggerC
             className={`${button} bg-destructive text-destructive-foreground hover:bg-destructive/90`}
             onClick={() => {
               onReset();
-              setOpen(false);
+              onOpenChange(false);
             }}
           >
             Start over
