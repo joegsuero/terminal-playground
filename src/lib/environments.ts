@@ -11,7 +11,7 @@
 export type EnvironmentId = "linux" | "docker" | "git" | "kubernetes";
 
 /** Environments that have an engine today. */
-export type ReadyEnvironmentId = "linux" | "docker" | "git";
+export type ReadyEnvironmentId = "linux" | "docker" | "git" | "kubernetes";
 
 export interface EnvironmentAccent {
   /** HSL triplet for CSS variables, e.g. "148 70% 55%". */
@@ -71,11 +71,12 @@ export const ENVIRONMENTS: Environment[] = [
     id: "kubernetes",
     name: "Kubernetes",
     tagline: "Pods, deployments and services with kubectl",
-    status: "soon",
+    status: "ready",
     accent: {
       dark: { hsl: "250 100% 76%", hex: "#9b87ff" },
       light: { hsl: "250 60% 55%", hex: "#6650d6" },
     },
+    firstCommand: "kubectl get nodes",
   },
 ];
 

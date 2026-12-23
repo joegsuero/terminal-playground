@@ -191,6 +191,32 @@ There is no network. `https://github.com/OWNER/REPO` is a bare repository in
 first time someone asks for them. `GitTerminal` is a plain `ShellSession` on a
 clean home, with the branch in its prompt.
 
+## Kubernetes
+
+`src/lib/k8s/` is a cluster of one node, as `kind` makes it, and
+`src/commands/kubernetes/` is `kubectl`. `KubernetesSession` is a `DockerSession`
+with one more command, so images built with `docker build` can run in the cluster.
+
+- `Cluster.ts` is the store of objects and the clock. Objects are never changed in
+  place: `save` puts a new one with a new `resourceVersion`, and `since(version)` is
+  what `get -w` reads. After a change, `settle()` runs the controllers round after round
+  until none has anything left to do; what has to happen later asks for it with
+  `wakeAt(time)`. A new cluster is made by running its first day at full speed.
+- `api.ts` is the API server: defaults, validation (`schema.ts` reads the fields of
+  each kind from `schemaText.ts`, which `kubectl explain` shows too), admission (quotas,
+  limits, addresses) and deletion. Its errors are `ApiError`, in the server's words.
+- `controllers/` has one file for each: deployments, jobs, endpoints, the scheduler...
+- `kubelet/` takes each pod through its life. `NodeEngine` is a `DockerEngine` of its own
+  for the node, so containers are the ones of the Docker simulator, with their files,
+  programs and logs.
+- `network.ts` resolves the names of the cluster and finds the program behind an address;
+  the containers get it through `DockerEngine.network`. `ingress.ts` is ingress-nginx.
+  Ports 80, 443 and 30080 of the computer lead to the node, as `~/kind.yaml` says.
+- `rbac.ts` answers `auth can-i` and `--as`. Whoever uses the playground is the
+  administrator.
+- A kind or an option that is not simulated says so in a note and does nothing; fields
+  that are kept but have no effect are listed in `idle.ts`.
+
 ## Lessons and progress
 
 Lessons are data (`src/data/*Lessons.ts`). The guide never types for the user:
@@ -201,13 +227,13 @@ tests, so a step the simulator cannot run fails the build.
 
 Progress, streaks, achievements and the daily challenge live in a Zustand store
 persisted under `terminal-storage`. The Linux file system persists under
-`linux-vfs-v1`, the one of the Git terminal under `git-vfs-v1` and the Docker daemon
-under `docker-engine-v2`.
+`linux-vfs-v1`, the one of the Git terminal under `git-vfs-v1`, the Docker daemon
+under `docker-engine-v2` and the cluster under `k8s-cluster-v1`.
 
 ## Environments
 
 `src/lib/environments.ts` is the single registry of environments (Linux,
-Docker, Git, and Kubernetes marked *soon*), each with its accent colour.
+Docker, Git and Kubernetes), each with its accent colour.
 Adding a CLI means one entry there, a session implementing `ReplSession`, a
 terminal component and its lessons.
 
