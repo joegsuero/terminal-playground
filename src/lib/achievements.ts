@@ -51,6 +51,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: "🐳",
   },
   {
+    id: "git-keeper",
+    title: "On the Record",
+    description: "Save a commit with git",
+    icon: "🌱",
+  },
+  {
     id: "vim-user",
     title: "Vim User",
     description: "Open a file with vim",
@@ -74,6 +80,18 @@ export const ACHIEVEMENTS: Achievement[] = [
     description: "Complete every Linux lesson",
     icon: "🧘",
   },
+  {
+    id: "docker-done",
+    title: "Shipwright",
+    description: "Complete every Docker lesson",
+    icon: "🚢",
+  },
+  {
+    id: "git-done",
+    title: "Historian",
+    description: "Complete every Git lesson",
+    icon: "📜",
+  },
 ];
 
 export const ACHIEVEMENTS_BY_ID: Record<string, Achievement> = Object.fromEntries(
@@ -91,6 +109,7 @@ export interface Stats {
   vimUsed: number;
   helpUsed: number;
   dockerUsed: number;
+  commitsMade: number;
 }
 
 export const emptyStats = (): Stats => ({
@@ -104,6 +123,7 @@ export const emptyStats = (): Stats => ({
   vimUsed: 0,
   helpUsed: 0,
   dockerUsed: 0,
+  commitsMade: 0,
 });
 
 const GREP = new Set(["grep", "egrep", "fgrep"]);
@@ -157,6 +177,7 @@ export const commandStatDeltas = (
       if (EDITORS.has(name)) bump("vimUsed");
       if (HELP.has(name)) bump("helpUsed");
       if (name === "docker") bump("dockerUsed");
+      if (name === "git" && args[0] === "commit" && success) bump("commitsMade");
       if (GREP.has(name) && success) bump("grepUsed");
       if (CREATORS.has(name) && success) bump("filesCreated", args.length);
       if (name === "rm" && success) bump("filesDeleted", args.length);
@@ -181,10 +202,13 @@ const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
   "grep-wizard": (c) => c.stats.grepUsed >= 5,
   "pipe-master": (c) => c.stats.pipesUsed >= 1,
   "docker-captain": (c) => c.stats.dockerUsed >= 1,
+  "git-keeper": (c) => c.stats.commitsMade >= 1,
   "vim-user": (c) => c.stats.vimUsed >= 1,
   "help-seeker": (c) => c.stats.helpUsed >= 1,
   "clear-freak": (c) => c.stats.clearUsed >= 10,
   "linux-zen": (c) => c.finished.includes("linux"),
+  "docker-done": (c) => c.finished.includes("docker"),
+  "git-done": (c) => c.finished.includes("git"),
 };
 
 /**

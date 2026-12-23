@@ -109,7 +109,7 @@ const StepStatus: React.FC<{ runner: LessonRunner }> = ({ runner }) => {
       <p className="flex gap-2 mt-3 text-[12.5px] text-success">
         {dot("bg-success ring-success/20")}
         {s.errored
-          ? "Right command. The simulator answered with an error — read it in the terminal. Moving on…"
+          ? "That's the command. It ended with an error: read what it says in the terminal. Next step in a moment…"
           : "Nice — that's it. Next step in a moment…"}
       </p>
     );

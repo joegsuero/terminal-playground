@@ -11,7 +11,7 @@
 export type EnvironmentId = "linux" | "docker" | "git" | "kubernetes";
 
 /** Environments that have an engine today. */
-export type ReadyEnvironmentId = "linux" | "docker";
+export type ReadyEnvironmentId = "linux" | "docker" | "git";
 
 export interface EnvironmentAccent {
   /** HSL triplet for CSS variables, e.g. "148 70% 55%". */
@@ -60,11 +60,12 @@ export const ENVIRONMENTS: Environment[] = [
     id: "git",
     name: "Git",
     tagline: "Commits, branches, merges and remotes",
-    status: "soon",
+    status: "ready",
     accent: {
       dark: { hsl: "16 88% 59%", hex: "#f26b3a" },
       light: { hsl: "16 80% 48%", hex: "#dc5a28" },
     },
+    firstCommand: "git clone https://github.com/octo-learn/recipe-book.git",
   },
   {
     id: "kubernetes",

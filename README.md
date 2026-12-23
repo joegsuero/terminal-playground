@@ -4,7 +4,7 @@
 
 **Learn the command line in your browser. Break things; nothing happens.**
 
-A simulated Linux shell and Docker CLI with guided lessons that check what you
+Simulated Linux, Docker and Git terminals with guided lessons that check what you
 actually type. No install, no account, no server.
 
 [**Try it live →**](https://joegsuero.github.io/terminal-playground/)
@@ -66,9 +66,13 @@ but every file, process and container is simulated in your browser.
 - **Networks that connect.** `curl localhost:8080` gets the page the container
   serves, containers find each other by name on their own network, and nginx can
   stand in front of your app.
+- **Git on the same files.** Commits, branches, merges with conflicts, `stash`,
+  `rebase -i`, `bisect`, and remotes to clone, pull and push. Commit ids are the
+  ones the real Git would give, and its output is held to 126 recorded scenarios.
 - **Break it, then start over.** Your work is saved in your browser, and one
   button puts an environment back to how it was.
-- **Lessons that check your work.** 23 guided lessons (10 Linux, 13 Docker).
+- **Lessons that check your work.** 37 guided lessons (10 Linux, 13 Docker,
+  14 Git).
   The guide never types for you: it watches the commands you run and moves on
   when you get the step right.
 - **tmux built in.** Split panes and open windows with `Ctrl+B`, like the real
@@ -156,7 +160,7 @@ Zustand, Tailwind CSS, Radix UI and Vitest.
 - [x] Linux shell with pipes, redirects and live output
 - [x] Docker CLI with containers, images, volumes, networks and Compose
 - [x] Lessons that validate the commands you run
-- [ ] **Git** environment: commits, branches, merges and conflicts
+- [x] **Git** environment: commits, branches, merges and conflicts
 - [ ] **Kubernetes** environment: pods, deployments and services with `kubectl`
 - [ ] Lessons checked against the resulting state, so any valid solution counts
 - [x] Live output for `docker logs -f` and `docker stats`

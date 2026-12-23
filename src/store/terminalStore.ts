@@ -111,7 +111,8 @@ export const useTerminalStore = create<TerminalState>()(
 
           const stats = { ...state.stats };
           for (const [key, value] of Object.entries(deltas)) {
-            stats[key as keyof Stats] += value as number;
+            // Saved by a version that did not count this yet.
+            stats[key as keyof Stats] = (stats[key as keyof Stats] ?? 0) + (value as number);
           }
 
           const visitedDirectories =
