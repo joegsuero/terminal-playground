@@ -13,6 +13,8 @@ export interface WebResponse {
   body: string;
   /** Any other header, like Location. */
   headers?: Record<string, string>;
+  /** It came by https with a certificate nobody knows: who it says it is from. */
+  untrusted?: string;
 }
 
 /** What a server gets. */

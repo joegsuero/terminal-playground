@@ -879,8 +879,20 @@ export class ShellSession implements ReplSession {
   // ---- Network ----------------------------------------------------------------
 
   /** A host that only this computer knows (a container), or null. */
-  lookup(_host: string): Host | null {
-    return null;
+  /** Whether a name is this computer: its own, those of /etc/hosts that say so, and anything.localhost. */
+  protected isHere(host: string): boolean {
+    if (LOCAL.test(host) || host.endsWith(".localhost") || host === this.machine.journal.hostname) return true;
+    return (this.vfs.stat("/etc/hosts")?.content ?? "").split("\n").map((l) => l.replace(/#.*/, "").trim().split(/\s+/)).some(([ip, ...names]) => ip.startsWith("127.") && names.includes(host));
+  }
+
+  /** The same address by the one name every part knows this computer by. The server is told the name that was asked for. */
+  protected atHome(url: ParsedUrl): ParsedUrl {
+    if (LOCAL.test(url.host) || !this.isHere(url.host)) return url;
+    return { ...url, host: "localhost", headers: { Host: [80, 443].includes(url.port) ? url.host : `${url.host}:${url.port}`, ...url.headers } };
+  }
+
+  lookup(host: string): Host | null {
+    return this.isHere(host) ? { ip: "127.0.0.1", name: "localhost" } : null;
   }
 
   /** Whether there is no way out to the internet. */
@@ -894,8 +906,9 @@ export class ShellSession implements ReplSession {
   }
 
   /** Ask a web server for something. */
-  request(url: ParsedUrl, method = "GET", data?: string): WebResult {
-    if (LOCAL.test(url.host) || url.host === this.machine.journal.hostname) return askServer(this.machine.servers.get(url.port), url, method, data, "127.0.0.1");
+  request(asked: ParsedUrl, method = "GET", data?: string): WebResult {
+    const url = this.atHome(asked);
+    if (LOCAL.test(url.host)) return askServer(this.machine.servers.get(url.port), url, method, data, "127.0.0.1");
     return request(url, method, data);
   }
 

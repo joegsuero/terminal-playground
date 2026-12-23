@@ -16,7 +16,7 @@ export const resolve = (session: ShellSession, name: string): string | null => {
   if (/^\d+(\.\d+){3}$/.test(name)) return name;
   const row = hostsFile(session).find(([, ...names]) => names.includes(name));
   if (row) return row[0];
-  if (name === "localhost" || name === session.envVars.HOSTNAME) return "127.0.0.1";
+  if (/^(.+\.)?localhost$/.test(name) || name === session.envVars.HOSTNAME) return "127.0.0.1";
   const near = session.lookup(name);
   if (near) return near.ip;
   return isPublicName(name) && !session.offline ? addressOf(name) : null;

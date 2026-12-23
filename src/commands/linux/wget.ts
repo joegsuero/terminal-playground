@@ -67,6 +67,10 @@ export const wget: Command = {
         continue;
       }
       say(`${intro}connected.`);
+      if (res.untrusted && !o.has("no-check-certificate")) {
+        failed(5, `ERROR: cannot verify ${u.host}'s certificate, issued by '${res.untrusted}':\n  Self-signed certificate encountered.\nTo connect to ${u.host} insecurely, use \`--no-check-certificate'.`);
+        continue;
+      }
       const answer = (r: WebResponse) => `HTTP request sent, awaiting response... ${o.has("S", "server-response") ? `\n  HTTP/1.1 ${r.status} ${r.reason}\n  Content-Type: ${r.type}\n  Content-Length: ${contentSize(r.body)}${Object.entries(r.headers ?? {}).map(([k, v]) => `\n  ${k}: ${v}`).join("")}` : `${r.status} ${r.reason}`}`;
       say(answer(res));
       let last = u.path;
