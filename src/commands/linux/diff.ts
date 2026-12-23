@@ -68,6 +68,12 @@ const unified = (a: string[], b: string[], hunks: Hunk[], context: number): stri
   });
 };
 
+/** What `diff -u` prints about two texts, after the names of the files. */
+export const diffLines = (one: string, two: string): string => {
+  const [a, b] = [linesOf(one), linesOf(two)];
+  return unified(a, b, changes(a, b, (x, y) => x === y), 3).map((l) => `${l}\n`).join("");
+};
+
 const stamp = (d: Date) => {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;

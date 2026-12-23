@@ -3,6 +3,8 @@
  * cluster of one node beside it. Docker is there too: the images built with it
  * are on the node, as after `kind load docker-image`.
  */
+import { kubectl } from "@/commands/kubernetes/cli";
+import { completeKubectl } from "@/commands/kubernetes/complete";
 import { HELP } from "@/commands/kubernetes/usage";
 import { helpWith } from "@/commands/linux/help";
 import { ANSI } from "./ansi";
@@ -43,6 +45,7 @@ export class KubernetesSession extends DockerSession {
   }
 
   protected programCode(name: string): Command | undefined {
+    if (name === "kubectl") return kubectl;
     return name === "help" ? helpWith(HELP) : super.programCode(name);
   }
 
@@ -81,5 +84,7 @@ export class KubernetesSession extends DockerSession {
 
   protected readonly completers: Record<string, Completer> = {
     docker: dockerCompleter,
+    kubectl: ({ words, word }, sh) => completeKubectl((sh as KubernetesSession), words, word),
+    k: ({ words, word }, sh) => completeKubectl((sh as KubernetesSession), words, word),
   };
 }
