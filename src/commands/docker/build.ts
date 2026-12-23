@@ -92,8 +92,11 @@ class Context {
     return found.filter((p) => !this.hidden(p)).sort();
   }
 
-  get(path: string): FileSystemItem | null {
-    return path === "" ? newDirectory("") : this.files.getItem(`${this.root}/${path}`);
+  /** @param follow what a link leads to: for the names COPY gives, not for what is inside them. */
+  get(path: string, follow = false): FileSystemItem | null {
+    if (path === "") return newDirectory("");
+    const item = this.files.getItem(`${this.root}/${path}`);
+    return item?.type === "link" && follow ? this.files.stat(`${this.root}/${path}`) : item;
   }
 
   children(path: string): string[] {
@@ -105,7 +108,7 @@ class Context {
     return paths.map((p) => {
       const item = this.get(p);
       if (item?.type === "directory") return `${p}/${this.fingerprint(this.children(p))}`;
-      return `${p}:${item?.permissions}:${item?.content}`;
+      return `${p}:${item?.permissions}:${item?.content ?? item?.target}`;
     }).join("|");
   }
 }
@@ -276,7 +279,8 @@ class Builder {
       if (item.type === "directory") for (const child of from.children(path)) copyTree(child, `${dest === "/" ? "" : dest}/${child.split("/").pop()}`);
     };
     for (const p of paths) {
-      const item = from.get(p)!;
+      const item = from.get(p, true);
+      if (!item) return void fail(`${excerpt(this.text, this.file, x.line)}\nERROR: failed to solve: failed to compute cache key: "/${p}": not found`);
       if (item.type === "directory") {
         // A directory gives what it has inside, not itself.
         if (!fs.isDir(clean)) makeDirectory(fs, clean);
@@ -288,7 +292,7 @@ class Builder {
         for (const e of entries) place(`${clean === "/" ? "" : clean}/${e.path.replace(/\/$/, "")}`, { ...item, type: e.path.endsWith("/") ? "directory" : "file", content: e.content, permissions: e.permissions, size: e.content?.length ?? 0 });
         continue;
       }
-      place(intoDirectory ? `${clean === "/" ? "" : clean}/${item.name}` : clean, item);
+      place(intoDirectory ? `${clean === "/" ? "" : clean}/${p.split("/").pop()}` : clean, item);
     }
     for (const url of urls) {
       const u = parseUrl(url)!;

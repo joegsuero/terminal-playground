@@ -1,5 +1,6 @@
 /** Making files of a given size, name or mode: truncate, mktemp, dd, install. */
 import { byteLength, byteText, fromBytes, isZeros, toBytes, zeros } from "@/lib/bytes";
+import { isEndless, readDevice } from "@/lib/devices";
 import { findUser, listGroups } from "@/lib/access";
 import { applyMode } from "@/lib/mode";
 import type { ProcessIO, Running } from "@/lib/process";
@@ -65,13 +66,6 @@ const mktemp = filter("mktemp", "Create a file or a directory with a name nobody
 
 // ---- dd ----------------------------------------------------------------------------------
 
-/** What reading `size` bytes of a device gives, or null when the path is not one. */
-const device = (path: string, size: number): string | null => {
-  if (path === "/dev/zero" || path === "/dev/full") return zeros(size);
-  if (path === "/dev/null") return "";
-  if (path === "/dev/urandom" || path === "/dev/random") return fromBytes(Array.from({ length: size }, () => Math.floor(Math.random() * 256)));
-  return null;
-};
 /** The most random bytes worth making: each one takes memory of the page. */
 const MOST_RANDOM = 4 * 1024 ** 2;
 
@@ -114,22 +108,19 @@ const dd: Command = {
     if (unknown) return fail(`invalid conversion: ‘${unknown}’\n${hint("dd")}`);
 
     const { bs, count, skip, seek } = sizes;
-    const source = o.if === undefined ? undefined : fs.resolvePath(o.if);
+    const device = o.if === undefined ? undefined : fs.getFile(o.if)?.device;
     let content = "";
-    if (source === undefined) content = io.in ? io.in.rest() : yield* io.interpreter.typed();
-    else {
-      const made = device(source, 0);
-      if (made !== null && source !== "/dev/null") {
-        const size = count * bs;
-        // Without a count it would go on until the disk is full.
-        if (size === Infinity) for (;;) yield { wait: 1000 };
-        if (/random$/.test(source) && size > MOST_RANDOM) return fail(`the playground makes ${MOST_RANDOM / 1024 ** 2} MiB of random bytes at most`);
-        content = device(source, size)!;
-      } else if (made === null) {
-        const file = fs.readForRedirect(o.if);
-        if ("error" in file) return fail(file.error === "Is a directory" ? `error reading '${o.if}': ${file.error}` : `failed to open '${o.if}': ${file.error}`);
-        content = file.content;
-      }
+    if (o.if === undefined) content = io.in ? io.in.rest() : yield* io.interpreter.typed();
+    else if (device && isEndless(device) && fs.can(o.if, "r")) {
+      const size = count * bs;
+      // Without a count it would go on until the disk is full.
+      if (size === Infinity) for (;;) yield { wait: 1000 };
+      if (/random$/.test(device) && size > MOST_RANDOM) return fail(`the playground makes ${MOST_RANDOM / 1024 ** 2} MiB of random bytes at most`);
+      content = readDevice(device, size);
+    } else {
+      const file = fs.readForRedirect(o.if);
+      if ("error" in file) return fail(file.error === "Is a directory" ? `error reading '${o.if}': ${file.error}` : `failed to open '${o.if}': ${file.error}`);
+      content = file.content;
     }
     const total = byteLength(content);
     const from = Math.min(total, skip * bs);
@@ -142,7 +133,7 @@ const dd: Command = {
     const written = byteLength(content);
 
     if (o.of === undefined) io.write(text(content));
-    else if (o.of !== "/dev/null") {
+    else {
       const before = fs.getFile(o.of)?.content ?? "";
       let result = content;
       if (seek > 0 || conv.includes("notrunc")) {
@@ -151,7 +142,7 @@ const dd: Command = {
         result = isZeros(start) && isZeros(content) && rest.length === 0 ? zeros(seek * bs + written) : fromBytes([...toBytes(start), ...toBytes(content), ...rest]);
       }
       const problem = save(fs, o.of, result);
-      if (problem) return fail(`failed to open '${o.of}': ${problem}`);
+      if (problem) return fail(`${problem === "No space left on device" ? "error writing" : "failed to open"} '${o.of}': ${problem}`);
     }
     if (o.status === "none") return;
     // Like a disk that writes 1.1 GB a second.

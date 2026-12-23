@@ -7,7 +7,7 @@ import { evaluate } from "./arith";
 import { check } from "./condition";
 import type { Interpreter } from "./interpreter";
 import type { Job } from "./jobs";
-import { jobLine } from "./ShellSession";
+import { jobLine, LONG_OPTIONS } from "./ShellSession";
 import { isArray, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
 import { Exit, IO, Interrupt, LoopControl, Pause, rawText, Return, Running, ShellError } from "./process";
 
@@ -153,7 +153,7 @@ export const builtins: Record<string, Builtin> = {
       const names = [...a.slice(1)].flatMap((c) => {
         if (c !== "o") return [c];
         const long = args[++i];
-        return [{ errexit: "e", nounset: "u", xtrace: "x", noglob: "f" }[long] ?? long];
+        return [LONG_OPTIONS[long] ?? long];
       });
       for (const n of names) {
         if (a[0] === "-") sh.options.add(n);

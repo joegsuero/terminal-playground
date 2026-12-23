@@ -1,7 +1,8 @@
 /** Filters: they read files or standard input and write text. */
 import { Command, TerminalLine } from "@/types/types";
 import { contentSize } from "@/lib/archive";
-import { fromBytes, toBytes } from "@/lib/bytes";
+import { fromBytes, join, sliceBytes, toBytes } from "@/lib/bytes";
+import { isEndless, readDevice } from "@/lib/devices";
 import { unescape } from "@/lib/format";
 import { posixRegex } from "@/lib/regex";
 import { parseSize } from "./pieces";
@@ -30,7 +31,7 @@ export const cat: Command = {
     const f = parseFlags(args, { bool: "nbsEATvetu", long: ["number", "number-nonblank", "squeeze-blank", "show-ends", "show-tabs", "show-all", "show-nonprinting"] });
     if (f.unknown) return [badFlag("cat", f.unknown)];
     const { sources, problems } = readSources(fs, f.operands, stdin, named("cat"));
-    let content = sources.map((s) => s.content).join("");
+    let content = sources.map((s) => s.content).reduce(join, "");
     if (args.some((a) => a.startsWith("-") && a !== "-")) {
       const ends = f.has("E", "A", "e", "show-ends", "show-all");
       const nonBlank = f.has("b", "number-nonblank");
@@ -49,6 +50,14 @@ export const cat: Command = {
     }
     return [...problems, ...text(content)];
   },
+};
+
+/** cat /dev/urandom: it goes on until someone stops it. */
+cat.follow = (args, fs: CommandFs) => {
+  const devices = args.map((a) => fs.getFile(a)?.device);
+  if (!devices.some((d) => d && isEndless(d)) || args.some((a, i) => a.startsWith("-") || !devices[i])) return null;
+  const device = devices.find((d) => d && isEndless(d))!;
+  return { lines: [], stream: { delay: 0, tick: () => ({ lines: text(readDevice(device, 1024)), next: 50 }), interrupt: () => [] } };
 };
 
 export const tac: Command = {
@@ -120,13 +129,10 @@ export const head: Command = {
     const amount = parseSize(wanted.replace(/^-/, ""));
     if (amount === null) return [err(`head: invalid number of ${bytes ? "bytes" : "lines"}: ‘${wanted}’`)];
     const n = wanted.startsWith("-") ? -amount : amount;
-    const { sources, problems } = readSources(fs, f.operands, stdin, cannotOpen("head"));
+    const { sources, problems } = readSources(fs, f.operands, stdin, cannotOpen("head"), bytes && n > 0 ? n : undefined);
     // A negative count leaves out that many at the end.
     const cut = (content: string) => {
-      if (bytes) {
-        const all = toBytes(content);
-        return fromBytes(all.slice(0, wanted.startsWith("-") ? Math.max(0, all.length + n) : n));
-      }
+      if (bytes) return sliceBytes(content, 0, wanted.startsWith("-") ? Math.max(0, contentSize(content) + n) : n);
       return (content.match(/[^\n]*\n|[^\n]+$/g) ?? []).slice(0, wanted.startsWith("-") ? (n === 0 ? undefined : n) : n).join("");
     };
     const show = !f.has("q", "quiet") && (f.operands.length > 1 || f.has("v", "verbose"));

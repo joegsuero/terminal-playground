@@ -22,9 +22,9 @@ export const resolve = (session: ShellSession, name: string): string | null => {
   return name.includes(".") && !session.offline && !name.endsWith(".invalid") ? addressOf(name) : null;
 };
 
-/** The addresses of this computer, other than 127.0.0.1. */
+/** The addresses of this computer that others know: not 127.0.0.1, nor the 127.0.1.1 its name has. */
 const ownAddresses = (session: ShellSession) => {
-  const own = hostsFile(session).filter(([ip, ...names]) => names.includes(session.envVars.HOSTNAME) && ip !== "127.0.0.1").map(([ip]) => ip);
+  const own = hostsFile(session).filter(([ip, ...names]) => names.includes(session.envVars.HOSTNAME) && !ip.startsWith("127.")).map(([ip]) => ip);
   return own.length > 0 ? own : session.offline ? [] : ["192.0.2.15"];
 };
 

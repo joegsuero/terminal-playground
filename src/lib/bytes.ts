@@ -67,6 +67,22 @@ export const fromBytes = (bytes: Uint8Array | number[]): string => {
 /** Bytes the text takes. */
 export const byteLength = (text: string) => zerosIn(text) ?? toBytes(text).length;
 
+/** One text after another. Zeros kept as their size alone are written out, unless there is nothing else. */
+export const join = (a: string, b: string): string => {
+  if (a === "" || b === "") return a + b;
+  const [x, y] = [zerosIn(a), zerosIn(b)];
+  if (x === null && y === null) return a + b;
+  if (x !== null && y !== null) return zeros(x + y);
+  const [first, second] = [toBytes(a), toBytes(b)];
+  const all = new Uint8Array(first.length + second.length);
+  all.set(first);
+  all.set(second, first.length);
+  return fromBytes(all);
+};
+
+/** Part of a text, counted in bytes. */
+export const sliceBytes = (text: string, from: number, to?: number): string => fromBytes(toBytes(text).slice(from, to));
+
 /** Text put together from pieces: bytes that now make a character become it. */
 export const rejoin = (text: string) => (LONE.test(text) ? fromBytes(toBytes(text)) : text);
 

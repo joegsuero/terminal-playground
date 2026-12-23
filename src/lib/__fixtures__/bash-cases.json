@@ -573,6 +573,106 @@
       "script": "find . -badflag; echo $?; find dir -name b.txt -exec echo \"[{}]\" ';'; find . -name dir -prune -o -name '*.csv' -print; find dir -exec nocmd {} \\; ; echo $?",
       "output": "1\n[dir/b.txt]\n./csv.csv\n0\n",
       "status": 0
+    },
+    {
+      "script": "ln -s a.txt l; cat l; readlink l; [ -L l ] && [ -h l ] && [ -f l ] && [ -e l ] && echo link; echo more >> l; tail -1 a.txt; rm l; ls a.txt; [ -L l ]; echo $?",
+      "output": "one\ntwo\nthree\nfour\nfive\na.txt\nlink\nmore\na.txt\n1\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s nope br; [ -e br ]; echo $?; [ -L br ]; echo $?; cat br 2>&1; echo $?; echo made > br; cat nope; ls -d br nope",
+      "output": "1\n0\ncat: br: No such file or directory\n1\nmade\nbr\nnope\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s dir d; ls d; cd d; pwd | sed 's/.*w/w/'; pwd -P | sed 's/.*w/w/'; cd ..; pwd | sed 's/.*w/w/'; cd -P d; pwd | sed 's/.*w/w/'; ls ..| head -2",
+      "output": "b.txt\nsub\nw/d\nw/dir\nw\nw/dir\na.txt\ncase.sh\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s dir/sub s; ls s/..; cat s/../b.txt; cat s/c.txt; cd s; ls ..; cd ..; ls -d s",
+      "output": "b.txt\nsub\nbeta two\ngamma\nb.txt\nsub\ns\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s two one; ln -s one two; cat one 2>&1; ls -l one | sed 's/.* one/one/'; cd one 2>&1 | sed 's/.*line/line/'; [ -e one ]; echo $?; readlink one; readlink -f one; echo $?; realpath one 2>&1",
+      "output": "cat: one: Too many levels of symbolic links\none -> two\nline 1: cd: one: Too many levels of symbolic links\n1\ntwo\n1\nrealpath: one: Too many levels of symbolic links\n",
+      "status": 1
+    },
+    {
+      "script": "ln a.txt hard; echo extra >> hard; tail -1 a.txt; stat -c '%h %n' a.txt hard; [ a.txt -ef hard ] && echo same; rm a.txt; stat -c %h hard; tail -1 hard; ln hard hard 2>&1; ln dir hd 2>&1; ln nope z 2>&1",
+      "output": "extra\n2 a.txt\n2 hard\nsame\n1\nextra\nln: failed to create hard link 'hard': File exists\nln: dir: hard link not allowed for directory\nln: failed to access 'nope': No such file or directory\n",
+      "status": 1
+    },
+    {
+      "script": "mkdir r1 r2; echo 1 > r1/v; echo 2 > r2/v; ln -s r1 current; cat current/v; ln -sf r2 current; ls r1; ln -sfn r2 current; cat current/v; readlink current; ls -F",
+      "output": "1\nr2\nv\n2\nr2\na.txt\ncase.sh\ncsv.csv\ncurrent@\ndir/\nnoeol.txt\nnums.txt\npeople.txt\nr1/\nr2/\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s a.txt; echo $?; ln -s a.txt people.txt 2>&1; echo $?; ln -sv dir/b.txt . ; ln -s dir/b.txt dir/sub dir/; ls -l dir | grep -c -- '->'; ln a b c 2>&1; ln -T a.txt dir 2>&1; ln -s 2>&1",
+      "output": "1\nln: failed to create symbolic link 'people.txt': File exists\n1\n'./b.txt' -> 'dir/b.txt'\n0\nln: target 'c': No such file or directory\nln: failed to create hard link 'dir': File exists\nln: missing file operand\nTry 'ln --help' for more information.\n",
+      "status": 1
+    },
+    {
+      "script": "ln -sr dir/sub/c.txt dir/up; readlink dir/up; cat dir/up; ln -s ../a.txt dir/rel; cat dir/rel | head -1; realpath dir/rel | sed 's/.*w/w/'; realpath --relative-to=dir a.txt; realpath nope/x 2>&1; realpath -m nope/x | sed 's/.*w/w/'",
+      "output": "sub/c.txt\ngamma\none\nw/a.txt\n../a.txt\nrealpath: nope/x: No such file or directory\nw/nope/x\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s a.txt l; ln -s dir d; cp l c1; cp -P l c2; cp -r d c3; cp -r d/ c4; cp -rL d c5; cp -a l c6; for f in c?; do if [ -L $f ]; then echo \"$f link $(readlink $f)\"; elif [ -d $f ]; then echo \"$f dir\"; else echo \"$f file\"; fi; done; cp d x 2>&1; ln -s zz br; cp br y 2>&1; cp a.txt br 2>&1",
+      "output": "c1 file\nc2 link a.txt\nc3 link dir\nc4 dir\nc5 dir\nc6 link a.txt\ncp: -r not specified; omitting directory 'd'\ncp: cannot stat 'br': No such file or directory\ncp: not writing through dangling symlink 'br'\n",
+      "status": 1
+    },
+    {
+      "script": "ln -s dir d; rm d/ 2>&1; rm -r d/ 2>&1; rmdir d 2>&1; rmdir d/ 2>&1; ls dir; rm -r d; ls dir; ls -d d 2>&1; ln -s dir d; rm -rf d; ls dir",
+      "output": "rm: cannot remove 'd/': Is a directory\nrm: cannot remove 'd/': Not a directory\nrmdir: failed to remove 'd': Not a directory\nrmdir: failed to remove 'd/': Symbolic link not followed\nls: cannot access 'd': No such file or directory\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s a.txt l; mv l m; readlink m; echo new > n; mv n m; [ -L m ]; echo $?; cat m; head -1 a.txt; ln -s dir d; mv m d; ls dir; mv d e; readlink e; mv e/ f 2>&1",
+      "output": "a.txt\n1\nnew\none\nb.txt\nm\nsub\ndir\nmv: cannot move 'e/' to 'f': Not a directory\n",
+      "status": 1
+    },
+    {
+      "script": "ln -s dir d; ln -s nope br; find . -type l | sort; find . -type l -name 'b*'; find d; find d/ | sort; find -L d | sort; find -L . -type l; find . -xtype l; find . -lname 'd*'; find -H d -type f | sort",
+      "output": "./br\n./d\n./br\nd\nd/\nd/b.txt\nd/sub\nd/sub/c.txt\nd\nd/b.txt\nd/sub\nd/sub/c.txt\n./br\n./br\n./d\nd/b.txt\nd/sub/c.txt\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s dir/b.txt b; ln -s nope br; stat -c '%N %F %s' b br; stat -Lc '%n %F %s' b; ls -l b | cut -d' ' -f1,2,5; ls -F; chmod 600 b; stat -c %a dir/b.txt b; chmod 600 br 2>&1; stat br/ 2>&1; wc -c b",
+      "output": "'b' -> 'dir/b.txt' symbolic link 9\n'br' -> 'nope' symbolic link 4\nb regular file 9\nlrwxrwxrwx 1 9\na.txt\nb@\nbr@\ncase.sh\ncsv.csv\ndir/\nnoeol.txt\nnums.txt\npeople.txt\n600\n777\nchmod: cannot operate on dangling symlink 'br'\nstat: cannot statx 'br/': No such file or directory\n9 b\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s dir/sub s; tar cf t.tar s dir; tar tf t.tar | sort; mkdir o; tar xf t.tar -C o; readlink o/s; ls o/s; tar chf u.tar s; tar tf u.tar; tar tvf t.tar s | sed 's/.* s/s/'",
+      "output": "dir/\ndir/b.txt\ndir/sub/\ndir/sub/c.txt\ns\ndir/sub\nc.txt\ns/\ns/c.txt\ns -> dir/sub\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s a.txt l; unlink l; ls l 2>&1; unlink dir 2>&1; unlink 2>&1; unlink a b 2>&1; ls a.txt/ 2>&1; cat a.txt/ 2>&1; mkdir a.txt/x 2>&1; mkdir -p a.txt/x 2>&1; ln -s dir d; mkdir d 2>&1; mkdir -p d/new; ls dir",
+      "output": "ls: cannot access 'l': No such file or directory\nunlink: cannot unlink 'dir': Is a directory\nunlink: missing operand\nTry 'unlink --help' for more information.\nunlink: extra operand 'b'\nTry 'unlink --help' for more information.\nls: cannot access 'a.txt/': Not a directory\ncat: a.txt/: Not a directory\nmkdir: cannot create directory ‘a.txt/x’: Not a directory\nmkdir: cannot create directory ‘a.txt’: Not a directory\nmkdir: cannot create directory ‘d’: File exists\nb.txt\nnew\nsub\n",
+      "status": 0
+    },
+    {
+      "script": "ln -s . here; ls here/here/here/dir; ln -s / rootdir; ls -d rootdir/tmp; cd rootdir/tmp/..; pwd | sed 's/.*w/w/'; grep -r beta dir; ln -s ../a.txt dir/up; grep -r three dir; echo $?; grep -R three dir",
+      "output": "b.txt\nsub\nrootdir/tmp\nw/rootdir\n2\n",
+      "status": 2
+    },
+    {
+      "script": "ln -s dir d; for f in */; do echo $f; done; echo d/*; echo */b.txt; ls -d d*/; test -d d && echo dir; test -f d || echo no; du d | cut -f2; file d; file -L d",
+      "output": "d/\ndir/\nd/b.txt d/sub\nd/b.txt dir/b.txt\nd/\ndir/\ndir\nno\nd\nd: symbolic link to dir\nd: directory\n",
+      "status": 0
+    },
+    {
+      "script": "readlink a.txt; echo $?; readlink -v a.txt 2>&1; readlink nope; echo $?; readlink -f nope | sed 's/.*w/w/'; readlink -f no/pe; echo $?; readlink -e nope; echo $?; ln -s a.txt l; readlink -n l; echo; readlink l a.txt l",
+      "output": "1\nreadlink: a.txt: Invalid argument\n1\nw/nope\n1\n1\na.txt\na.txt\na.txt\n",
+      "status": 1
+    },
+    {
+      "script": "ln -s a.txt l; sed -i 's/one/ONE/' l; [ -L l ]; echo $?; head -1 l a.txt; ln -s people.txt p; > p; wc -c people.txt; tee p < dir/b.txt; cat people.txt; touch p; ln -s newfile q; touch q; ls newfile",
+      "output": "1\n==> l <==\nONE\n\n==> a.txt <==\none\n0 people.txt\nbeta two\nbeta two\nnewfile\n",
+      "status": 0
     }
   ]
 }

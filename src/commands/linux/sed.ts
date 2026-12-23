@@ -483,7 +483,13 @@ export const sed: Command = {
           continue;
         }
         if (suffix) fs.createFile(suffix.includes("*") ? suffix.replace("*", name) : name + suffix, content);
-        fs.createFile(name, run(content).output);
+        const { output } = run(content);
+        const entry = fs.getEntry(name);
+        const { permissions } = fs.getFile(name)!;
+        // The result is a new file with that name: what other names lead to stays as it was.
+        if (entry?.type === "link" || entry?.inode !== undefined) fs.removeItem(name);
+        fs.createFile(name, output);
+        fs.setPermissions(name, permissions);
       }
     } else {
       // Without -i or -s the files are one long text: line numbers go on.

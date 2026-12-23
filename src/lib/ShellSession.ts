@@ -7,15 +7,18 @@
  * Commands receive `this` as their `fs` argument; the session implements the
  * file-system facade they expect (resolvePath, getFile, createFile, ...).
  */
-import { VirtualFileSystem, FileSystemItem, HOME, newFile } from "./vfs";
+import { SystemFiles } from "./liveFiles";
+import { VirtualFileSystem, FileSystemItem, HOME, newFile, programIn } from "./vfs";
 import { commands } from "@/commands/linux";
 import type { Command } from "@/types/types";
-import { blocked, findUser, lockedIn, permits, ROOT, User } from "./access";
+import { blocked, findUser, listGroups, lockedIn, permits, ROOT, User } from "./access";
 import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
+import { join } from "./bytes";
 import { completeLine, Completer } from "./complete";
 import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
+import { isTerminal, readDevice } from "./devices";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
 import { modeToNumber, modeToString } from "./mode";
@@ -29,7 +32,7 @@ import { prettyCwd, ANSI } from "./ansi";
 import { DEFAULT_PS1, expandPrompt } from "./prompt";
 
 const defaultEnv = (): Record<string, string> => ({
-  PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
   HOME,
   USER: "user",
   LOGNAME: "user",
@@ -42,8 +45,15 @@ const defaultEnv = (): Record<string, string> => ({
 });
 
 /** Modules in commands/linux that bash itself provides. */
-const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
+export const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
+/** Of those, the ones that are also programs, for `env`, `xargs` or `sudo` to run. */
+const BOTH = new Set(["echo", "kill", "printf", "pwd"]);
+/** Programs that builtins.ts has the code of. */
+const BUILTIN_PROGRAMS = ["[", "false", "test", "true"];
 const KEYWORDS = new Set("if then elif else fi for while until do done case esac in function time { } ! [[ ]]".split(" "));
+
+/** `set -o` names that have a letter: options are kept by it. */
+export const LONG_OPTIONS: Record<string, string> = { allexport: "a", errexit: "e", noglob: "f", nounset: "u", verbose: "v", noclobber: "C", noexec: "n", xtrace: "x", errtrace: "E", functrace: "T" };
 
 export interface Located {
   kind: "alias" | "keyword" | "function" | "builtin" | "file";
@@ -74,10 +84,18 @@ export interface ShellOptions {
 }
 
 /** The file that is always empty, and forgets what it is given. */
-const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-") } };
+const NULL = { path: "/dev/null", item: { ...newFile("null", "", "root", "crw-rw-rw-"), device: "null" } };
 
 /** Commands ~/.bash_history keeps, as HISTSIZE says. */
 const HISTORY_SIZE = 1000;
+
+export interface CopyOptions {
+  recursive?: boolean;
+  /** What the copy keeps: "timestamps", "mode", "ownership" (only for root) or "all". */
+  preserve?: string[];
+  /** Links: copy what they lead to, the links themselves, or only follow the ones given by name. */
+  links?: "follow" | "keep" | "top";
+}
 
 interface Guest {
   shell: ShellSession;
@@ -143,6 +161,8 @@ export class ShellSession implements ReplSession {
   closed?: string;
 
   private screen = new Screen();
+  /** A command is running, or waiting for something. */
+  private busy = false;
   /** Lines typed so far of a command that is not complete yet. */
   private pending = "";
 
@@ -153,7 +173,16 @@ export class ShellSession implements ReplSession {
     if (options.cwd && vfs.isDir(options.cwd)) this.cwd = this.envVars.PWD = this.envVars.OLDPWD = options.cwd;
     this.user = options.user ?? findUser(vfs, "user") ?? ROOT;
     this.machine = options.machine ?? Machine.of(vfs);
-    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208 });
+    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208, ...this.whereabouts() });
+    this.machine.terminals.set(this.process.tty, (text) => this.receive(text));
+    vfs.live ??= new SystemFiles({
+      machine: this.machine,
+      hostname: () => vfs.stat("/etc/hostname")?.content?.trim() || "localhost",
+      idOf: (name, group) => (group ? listGroups(vfs).find((g) => g.name === name)?.gid : findUser(vfs, name)?.uid) ?? 0,
+      // A container has the programs of its image, which are files in it.
+      ...(!options.machine && { programs: () => this.programNames() }),
+    });
+    this.ownsPrograms = !options.machine;
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
@@ -167,6 +196,22 @@ export class ShellSession implements ReplSession {
     }
     const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
+  }
+
+  /** What /proc says about a process of this shell. */
+  private whereabouts() {
+    return { cwd: () => this.cwd, env: () => this.envVars };
+  }
+
+  /** Text for this terminal that no command of this shell wrote. */
+  private receive(text: string): void {
+    this.screen.write(rawText(text));
+    if (!this.busy) this.onOutput?.(this.screen.flush());
+  }
+
+  /** Tell the computer which program runs now. */
+  announce(command: string): void {
+    this.machine.ask({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command, ...this.whereabouts() });
   }
 
   get columns(): number | undefined {
@@ -197,6 +242,7 @@ export class ShellSession implements ReplSession {
     this.guest?.opener.interrupt();
     this.guest = undefined;
     this.jobs.stopAll();
+    this.machine.terminals.delete(this.process.tty);
     this.machine.end(this.pid);
   }
 
@@ -212,18 +258,43 @@ export class ShellSession implements ReplSession {
     this.envVars.PWD = path;
   }
 
+  /**
+   * The absolute path a command means. Links stay in it, except where the
+   * system follows them before it can go on: `link/..` is the directory above
+   * the one the link leads to, and `link/` is that directory.
+   */
   resolvePath(path: string, current: string = this.cwd): string {
     if (!path) return current;
-    if (path === "~") path = this.user.home;
-    else if (path.startsWith("~/")) path = this.user.home + path.slice(1);
-
-    const isAbsolute = path.startsWith("/");
-    const parts = isAbsolute ? [] : current.split("/").filter(Boolean);
-    for (const part of path.split("/").filter(Boolean)) {
-      if (part === "..") parts.pop();
-      else if (part !== ".") parts.push(part);
+    path = this.expandHome(path);
+    let at = path.startsWith("/") || current === "/" ? "" : current;
+    for (const part of path.split("/")) {
+      if (part === "..") {
+        const real = this.vfs.resolve(at || "/") ?? at;
+        at = real.slice(0, real.lastIndexOf("/"));
+      } else if (part !== "" && part !== ".") at += `/${part}`;
     }
-    return parts.length === 0 ? "/" : "/" + parts.join("/");
+    if (/\/\.?$/.test(path) && at) at = this.vfs.resolve(at) ?? at;
+    return at || "/";
+  }
+
+  private expandHome(path: string): string {
+    return path === "~" ? this.user.home : path.startsWith("~/") ? this.user.home + path.slice(1) : path;
+  }
+
+  /** The path as it reads, taking `..` away with the name before it: what `cd` does. */
+  logicalPath(path: string): string {
+    path = this.expandHome(path);
+    const parts = path.startsWith("/") ? [] : this.cwd.split("/").filter(Boolean);
+    for (const part of path.split("/")) {
+      if (part === "..") parts.pop();
+      else if (part !== "" && part !== ".") parts.push(part);
+    }
+    return `/${parts.join("/")}`;
+  }
+
+  /** Where a path leads through every link, or null when they go in circles. */
+  realPath(path: string): string | null {
+    return this.vfs.resolve(this.resolvePath(path));
   }
 
   isDirectory(path: string): boolean {
@@ -234,11 +305,32 @@ export class ShellSession implements ReplSession {
     return this.getFile(path) !== null;
   }
 
-  /** The entry at a path; null when it is not there or cannot be reached. */
+  /** What a path leads to; null when it is not there or cannot be reached. */
   getFile(path: string): FileSystemItem | null {
     const abs = this.resolvePath(path);
     if (abs === NULL.path) return NULL.item;
-    return blocked(this.vfs, abs, this.user) ? null : this.vfs.getItem(abs);
+    const item = blocked(this.vfs, abs, this.user) ? null : this.vfs.stat(abs);
+    // "notes.txt/" is nothing: a slash at the end asks for a directory.
+    return item && item.type !== "directory" && path.endsWith("/") ? null : item;
+  }
+
+  /** The entry with this name: a link is itself, not what it leads to. */
+  getEntry(path: string): FileSystemItem | null {
+    if (path.endsWith("/")) return this.getFile(path);
+    const abs = this.resolvePath(path);
+    if (abs === NULL.path) return NULL.item;
+    return blocked(this.vfs, abs, this.user, false) ? null : this.vfs.getItem(abs);
+  }
+
+  /** Whether the name is a link, even with a slash after it. */
+  isLink(path: string): boolean {
+    return this.getEntry(path.replace(/(.)\/+$/, "$1"))?.type === "link";
+  }
+
+  /** Whether two paths are names of one file. */
+  sameFile(a: string, b: string): boolean {
+    const [x, y] = [this.getFile(a), this.getFile(b)];
+    return x !== null && y !== null && (this.realPath(a) === this.realPath(b) || (x.inode !== undefined && x.inode === y.inode));
   }
 
   /** What a directory holds, or nothing if the user may not list it. */
@@ -248,7 +340,8 @@ export class ShellSession implements ReplSession {
 
   /** Why getFile found nothing. */
   whyMissing(path: string): string {
-    return blocked(this.vfs, this.resolvePath(path), this.user) ?? "No such file or directory";
+    const abs = this.resolvePath(path);
+    return blocked(this.vfs, abs, this.user) ?? (this.vfs.stat(abs) ? "Not a directory" : "No such file or directory");
   }
 
   // What follows changes files. Each returns false when it cannot, and leaves
@@ -265,12 +358,11 @@ export class ShellSession implements ReplSession {
       const parts = abs.split("/").filter(Boolean);
       return parts.every((_, i) => {
         const level = "/" + parts.slice(0, i + 1).join("/");
-        const item = this.vfs.getItem(level);
-        if (item) return item.type === "directory" || this.refuse(i === parts.length - 1 ? "File exists" : "Not a directory");
-        return this.createDirectory(level);
+        if (!this.vfs.getItem(level)) return this.createDirectory(level);
+        return this.vfs.isDir(level) || this.refuse(i === parts.length - 1 ? "File exists" : "Not a directory");
       });
     }
-    if (this.getFile(abs)) return this.refuse("File exists");
+    if (this.getEntry(abs)) return this.refuse("File exists");
     if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
     this.vfs.mkdir(abs);
     this.claim(abs, 0o777);
@@ -280,7 +372,36 @@ export class ShellSession implements ReplSession {
   createFile(path: string, content = ""): boolean {
     if (path === NULL.path) return true; // discard
     if (!this.refuse(this.openForWrite(path, true))) return false;
+    const device = this.getFile(path)?.device;
+    if (device) return this.writeDevice(device, content);
     return this.vfs.writeFile(this.resolvePath(path), content);
+  }
+
+  /** Send text to one of the files of /dev. */
+  private writeDevice(device: string, text: string): boolean {
+    if (device === "full") return this.refuse("No space left on device");
+    if (device.startsWith("sd")) return this.refuse("Operation not permitted");
+    if (isTerminal(device)) this.machine.terminals.get(device === "tty" ? this.process.tty : device)?.(text);
+    return true;
+  }
+
+  /** Make a symbolic link to `target`, as it is written. */
+  createLink(target: string, path: string): boolean {
+    const abs = this.resolvePath(path);
+    if (this.getEntry(abs)) return this.refuse("File exists");
+    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    this.vfs.symlink(target, abs);
+    this.vfs.chown(abs, this.user.name, this.user.groups[0]);
+    return true;
+  }
+
+  /** Give a file another name. A link gets one too: it is not followed. */
+  createHardLink(source: string, path: string): boolean {
+    const [from, to] = [this.resolvePath(source), this.resolvePath(path)];
+    if (!this.getEntry(from)) return this.refuse(this.whyMissing(source));
+    if (this.getEntry(to)) return this.refuse("File exists");
+    if (!this.refuse(lockedIn(this.vfs, to, this.user))) return false;
+    return this.vfs.link(from, to) || this.refuse("Invalid cross-device link");
   }
 
   touchFile(path: string): boolean {
@@ -292,18 +413,19 @@ export class ShellSession implements ReplSession {
   }
 
   setPermissions(path: string, permissions: string): boolean {
-    const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+    const item = this.getFile(path);
     if (!item) return this.refuse(this.whyMissing(path));
+    const abs = this.realPath(path)!;
     if (item.owner !== this.user.name && this.user.uid !== 0) return this.refuse("Operation not permitted");
     if (this.vfs.isReadOnly(abs)) return this.refuse("Read-only file system");
     return this.vfs.chmod(abs, permissions);
   }
 
-  setOwner(path: string, owner?: string, group?: string): boolean {
-    const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+  /** @param itself change a link, and not what it leads to. */
+  setOwner(path: string, owner?: string, group?: string, itself = false): boolean {
+    const item = itself ? this.getEntry(path) : this.getFile(path);
     if (!item) return this.refuse(this.whyMissing(path));
+    const abs = itself ? this.resolvePath(path) : this.realPath(path)!;
     // Only root gives files away. An owner may choose among their own groups.
     const allowed = this.user.uid === 0 || (item.owner === this.user.name && (owner ?? item.owner) === item.owner && (group === undefined || this.user.groups.includes(group)));
     if (!allowed) return this.refuse("Operation not permitted");
@@ -315,14 +437,14 @@ export class ShellSession implements ReplSession {
   takeOver(path: string): void {
     const abs = this.resolvePath(path);
     this.vfs.chown(abs, this.user.name, this.user.groups[0]);
-    for (const child of this.vfs.list(abs)) this.takeOver(`${abs}/${child.name}`);
+    if (this.vfs.getItem(abs)?.type === "directory") for (const child of this.vfs.list(abs)) this.takeOver(`${abs}/${child.name}`);
   }
 
   removeItem(path: string, recursive = false): boolean {
     const abs = this.resolvePath(path);
-    const item = this.getFile(abs);
+    const item = this.getEntry(abs);
     if (!item) return this.refuse(this.whyMissing(path));
-    if (!this.refuse(lockedIn(this.vfs, abs, this.user))) return false;
+    if (!this.refuse(this.vfs.isFixed(abs) && item.type !== "directory" ? "Operation not permitted" : lockedIn(this.vfs, abs, this.user))) return false;
     if (item.type === "directory") {
       if (!recursive) return this.refuse("Is a directory");
       const inside = this.vfs.list(abs);
@@ -333,33 +455,53 @@ export class ShellSession implements ReplSession {
     return this.vfs.remove(abs, true) || this.refuse("Device or resource busy");
   }
 
-  copyItem(src: string, dest: string, recursive = false): boolean {
+  /** @param dest the name of the copy. */
+  copyItem(src: string, dest: string, options: CopyOptions = {}): boolean {
     const from = this.resolvePath(src);
-    const item = this.getFile(from);
+    const { recursive = false, preserve = [], links = recursive ? "keep" : "follow" } = options;
+    const item = links === "keep" ? this.getEntry(from) : this.getFile(from);
     if (!item) return this.refuse(this.whyMissing(src));
+    const to = this.resolvePath(dest);
+    // What it keeps of the original, for whoever may set it.
+    const finish = () => {
+      const keeps = (what: string) => preserve.includes(what) || preserve.includes("all");
+      const { modified, owner, group, permissions } = item;
+      const kept = { ...(keeps("timestamps") && { modified }), ...(keeps("mode") && { permissions }), ...(keeps("ownership") && this.user.uid === 0 && { owner, group }) };
+      if (Object.keys(kept).length > 0) this.vfs.put(to, { ...this.vfs.getItem(to)!, ...kept });
+      return true;
+    };
+    if (item.type === "link") {
+      if (this.vfs.exists(to) && !this.removeItem(to)) return false;
+      return this.createLink(item.target!, to) && finish();
+    }
     if (!this.can(from, "r")) return this.refuse("Permission denied");
-    let to = this.resolvePath(dest);
-    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
     if (item.type === "directory") {
       if (!recursive) return this.refuse("Is a directory");
-      if ((to + "/").startsWith(from + "/")) return this.refuse("cannot copy a directory into itself");
-      if (!this.vfs.exists(to) && !this.createDirectory(to)) return false;
-      return this.vfs.list(from).map((child) => this.copyItem(`${from}/${child.name}`, to, true)).every(Boolean);
+      if ((to + "/").startsWith(this.vfs.resolve(from) + "/")) return this.refuse("cannot copy a directory into itself");
+      const fresh = !this.vfs.exists(to);
+      if (fresh && !this.createDirectory(to)) return false;
+      // Only what is named on the command line is followed with -H.
+      const inside: CopyOptions = { ...options, links: links === "top" ? "keep" : links };
+      const copied = this.vfs.list(from).map((child) => this.copyItem(`${from}/${child.name}`, `${to}/${child.name}`, inside)).every(Boolean);
+      if (fresh) this.vfs.chmod(to, modeToString(modeToNumber(item.permissions) & ~this.umask, "d"));
+      return copied && finish();
     }
     const existed = this.vfs.exists(to);
     if (!this.createFile(to, item.content)) return false;
     // A new copy keeps the mode, but it belongs to whoever made it.
     if (!existed) this.vfs.chmod(to, modeToString(modeToNumber(item.permissions) & ~this.umask, "-"));
-    return true;
+    return finish();
   }
 
-  /** Rename: the file keeps its owner, mode and date. */
+  /**
+   * Rename: the file keeps its owner, mode and date.
+   * @param dest its new name.
+   */
   moveItem(src: string, dest: string): boolean {
     const from = this.resolvePath(src);
-    const item = this.getFile(from);
+    const item = this.getEntry(from);
     if (!item) return this.refuse(this.whyMissing(src));
-    let to = this.resolvePath(dest);
-    if (this.vfs.isDir(to)) to = `${to === "/" ? "" : to}/${item.name}`;
+    const to = this.resolvePath(dest);
     if (from === to) return this.refuse("are the same file");
     if ((to + "/").startsWith(from + "/")) return this.refuse("cannot move a directory into itself");
     const target = this.vfs.getItem(to);
@@ -387,14 +529,16 @@ export class ShellSession implements ReplSession {
    * cannot be, in the system's words, or null when it is ready.
    */
   openForWrite(path: string, append: boolean): string | null {
-    const abs = this.resolvePath(path);
-    if (abs === NULL.path) return null;
-    const reason = blocked(this.vfs, abs, this.user);
+    if (this.resolvePath(path) === NULL.path) return null;
+    const reason = blocked(this.vfs, this.resolvePath(path), this.user);
     if (reason) return reason;
+    const abs = this.realPath(path)!;
     const item = this.vfs.getItem(abs);
     if (item?.type === "directory" || path.endsWith("/")) return "Is a directory";
     if (this.vfs.isReadOnly(abs)) return "Read-only file system";
     if (item && !permits(item, this.user, "w")) return "Permission denied";
+    if (item?.device) return null;
+    if (item && this.vfs.isFixed(abs)) return "Permission denied";
     if (!item) {
       const locked = lockedIn(this.vfs, abs, this.user);
       if (locked) return locked;
@@ -404,19 +548,24 @@ export class ShellSession implements ReplSession {
     return null;
   }
 
-  /** Add text at the end of a file openForWrite prepared. */
-  append(abs: string, text: string): void {
-    if (abs === NULL.path) return;
-    this.vfs.writeFile(abs, (this.vfs.getItem(abs)?.content ?? "") + text);
+  /** Add text at the end of a file openForWrite prepared. False when there is no room, as in /dev/full. */
+  append(abs: string, text: string): boolean {
+    if (abs === NULL.path) return true;
+    const file = this.vfs.stat(abs);
+    if (file?.device) return this.writeDevice(file.device, text);
+    return this.vfs.writeFile(abs, join(file?.content ?? "", text));
   }
 
-  /** Content of a file, or the reason it cannot be read. */
-  readForRedirect(path: string): { content: string } | { error: string } {
+  /**
+   * Content of a file, or the reason it cannot be read.
+   * @param bytes how many are wanted, for the devices that never end.
+   */
+  readForRedirect(path: string, bytes?: number): { content: string } | { error: string } {
     const item = this.getFile(path);
     if (!item) return { error: this.whyMissing(path) };
     if (!permits(item, this.user, "r")) return { error: "Permission denied" };
     if (item.type === "directory") return { error: "Is a directory" };
-    return { content: item.content ?? "" };
+    return { content: item.device ? readDevice(item.device, bytes) : item.content ?? "" };
   }
 
   // ---- Variables ----------------------------------------------------------
@@ -477,7 +626,11 @@ export class ShellSession implements ReplSession {
   get conditionScope(): ConditionScope {
     return {
       file: (path) => (path === "" ? null : this.getFile(path)),
+      isLink: (path) => path !== "" && this.getEntry(path)?.type === "link",
+      same: (a, b) => this.sameFile(a, b),
       can: (path, what) => this.can(path, what),
+      owns: (file, group = false) => (group ? file.group === this.user.groups[0] : file.owner === this.user.name),
+      option: (name) => this.options.has(LONG_OPTIONS[name] ?? name),
       get: this.arithScope.get,
       set: (name, value) => {
         // BASH_REMATCH[n], after [[ text =~ regex ]]: item 0 starts a new list.
@@ -512,8 +665,25 @@ export class ShellSession implements ReplSession {
 
   // ---- Commands -------------------------------------------------------------
 
-  findCommand(name: string): Command | undefined {
+  /** Whether what is in /usr/bin decides which programs there are. */
+  readonly ownsPrograms: boolean;
+
+  /** Every program this computer can run. */
+  protected programNames(): string[] {
+    return [...Object.keys(commands).filter((n) => !SHELL_COMMANDS.has(n) || BOTH.has(n)), ...BUILTIN_PROGRAMS];
+  }
+
+  /** The code of a program, wherever its file is. */
+  protected programCode(name: string): Command | undefined {
     return Object.hasOwn(commands, name) ? commands[name] : undefined;
+  }
+
+  /** What a name typed in the shell runs: something of its own, or a program there is a file of. */
+  findCommand(name: string): Command | undefined {
+    if (!this.ownsPrograms || SHELL_COMMANDS.has(name)) return this.programCode(name);
+    const path = this.findProgram(name);
+    const program = path && programIn(this.getFile(path)?.content);
+    return program ? this.programCode(program) : undefined;
   }
 
   /** What to say, besides "command not found", about a program that could be here. */
@@ -522,7 +692,8 @@ export class ShellSession implements ReplSession {
   }
 
   get commandNames(): string[] {
-    const names = [commands, builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o));
+    const programs = this.ownsPrograms ? [...SHELL_COMMANDS, ...this.pathDirs.flatMap((d) => this.getDirectory(d)).filter((f) => f.type !== "directory" && f.permissions.includes("x")).map((f) => f.name)] : Object.keys(commands);
+    const names = [...programs, ...[builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o))];
     return [...new Set(names)].filter((n) => /^\w/.test(n));
   }
 
@@ -532,21 +703,30 @@ export class ShellSession implements ReplSession {
     if (KEYWORDS.has(name)) return { kind: "keyword", description: `${name} is a shell keyword` };
     if (Object.hasOwn(this.functions, name)) return { kind: "function", description: `${name} is a function` };
     if (Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name)) return { kind: "builtin", description: `${name} is a shell builtin` };
-    const path = this.findCommand(name) ? `/usr/bin/${name}` : this.findProgram(name);
+    const path = this.whereIs(name);
     return path ? { kind: "file", path, description: `${name} is ${path}` } : null;
+  }
+
+  /** The file of a program. */
+  whereIs(name: string): string | undefined {
+    return this.findProgram(name) ?? (!this.ownsPrograms && this.findCommand(name) ? `/usr/bin/${name}` : undefined);
   }
 
   /** Whether other programs (env, xargs, find) can run it: it exists outside the shell. */
   isProgram(name: string): boolean {
-    return (this.findCommand(name) !== undefined && !(SHELL_COMMANDS.has(name) && !["echo", "kill", "printf", "pwd"].includes(name))) || ["test", "[", "true", "false"].includes(name) || this.findProgram(name) !== undefined;
+    if (this.ownsPrograms) return this.findProgram(name) !== undefined;
+    return (this.findCommand(name) !== undefined && !(SHELL_COMMANDS.has(name) && !BOTH.has(name))) || BUILTIN_PROGRAMS.includes(name) || this.findProgram(name) !== undefined;
   }
 
   /** A script by its path, or by its name in one of the $PATH directories. */
   findProgram(name: string): string | undefined {
     const runs = (p: string) => this.getFile(p)?.type === "file" && this.can(p, "x");
     if (name.includes("/")) return runs(name) ? name : undefined;
-    const dirs = (this.envVars.PATH ?? "").split(":").filter(Boolean);
-    return dirs.map((d) => `${d.replace(/\/$/, "")}/${name}`).find(runs);
+    return this.pathDirs.map((d) => `${d}/${name}`).find(runs);
+  }
+
+  private get pathDirs(): string[] {
+    return (this.envVars.PATH ?? "").split(":").filter(Boolean).map((d) => d.replace(/\/$/, ""));
   }
 
   // ---- Network ----------------------------------------------------------------
@@ -713,6 +893,8 @@ export class ShellSession implements ReplSession {
       if (killed && !done) ({ done, value } = running.throw(new Interrupt()));
       const lines = screen.flush();
       this.jobs.arm();
+      this.busy = !done;
+      this.machine.asking = undefined;
       if (done && process) {
         this.machine.end(process.pid);
         if (killed) {
@@ -724,7 +906,7 @@ export class ShellSession implements ReplSession {
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
       const pause = (last = value as Pause);
       if (!process && source && this.interactive && !this.jobs.foreground) {
-        process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source });
+        process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source, ...this.whereabouts() });
         process.kill = (signal) => {
           if (signal === "CONT") return true;
           if (signal === "STOP" || signal === "TSTP") return false;

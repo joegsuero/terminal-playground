@@ -19,7 +19,7 @@ export const ROOT: User = { name: "root", uid: 0, gid: 0, home: "/root", groups:
 /** Who a system without a user list logs in as. */
 const NOBODY_ELSE: User = { name: "user", uid: 1000, gid: 1000, home: "/home/user", groups: ["user", "sudo"] };
 
-const rows = (vfs: VirtualFileSystem, path: string) => (vfs.getItem(path)?.content ?? "").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(":"));
+const rows = (vfs: VirtualFileSystem, path: string) => (vfs.stat(path)?.content ?? "").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split(":"));
 
 export interface Group {
   name: string;
@@ -52,24 +52,25 @@ export const permits = (item: FileSystemItem, user: User, what: "r" | "w" | "x")
 
 const parentOf = (abs: string) => abs.slice(0, abs.lastIndexOf("/")) || "/";
 
-/** Why the user cannot get to the directory a path is in, or null. */
-export const blocked = (vfs: VirtualFileSystem, abs: string, user: User): string | null => {
-  const parts = abs.split("/").filter(Boolean).slice(0, -1);
-  let at = "/";
-  for (const part of ["", ...parts]) {
-    if (part) at = at === "/" ? `/${part}` : `${at}/${part}`;
-    const item = vfs.getItem(at);
-    if (!item) return "No such file or directory";
-    if (item.type !== "directory") return "Not a directory";
-    if (!permits(item, user, "x")) return "Permission denied";
-  }
-  return null;
+/**
+ * Why the user cannot get to the directory a path is in, or null.
+ * @param last whether the path stands for what it leads to, when it ends in a link.
+ */
+export const blocked = (vfs: VirtualFileSystem, abs: string, user: User, last = true): string | null => {
+  let problem: string | null = null;
+  const enter = (dir: string) => {
+    const item = vfs.getItem(dir);
+    problem ??= !item ? "No such file or directory" : item.type !== "directory" ? "Not a directory" : permits(item, user, "x") ? null : "Permission denied";
+  };
+  const real = vfs.resolve(abs, last, enter);
+  return problem ?? (real === null ? "Too many levels of symbolic links" : null);
 };
 
 /** Why the user cannot create, rename or remove the entry at a path, or null. */
-export const lockedIn = (vfs: VirtualFileSystem, abs: string, user: User): string | null => {
-  const reason = blocked(vfs, abs, user);
+export const lockedIn = (vfs: VirtualFileSystem, path: string, user: User): string | null => {
+  const reason = blocked(vfs, path, user, false);
   if (reason) return reason;
+  const abs = vfs.resolve(path, false)!;
   if (vfs.isReadOnly(abs)) return "Read-only file system";
   const parent = vfs.getItem(parentOf(abs))!;
   if (!permits(parent, user, "w")) return "Permission denied";

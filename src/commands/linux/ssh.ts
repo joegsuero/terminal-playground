@@ -1,4 +1,5 @@
 /** ssh and scp. This computer is the only one that answers: the others are not there. */
+import { KERNEL } from "@/lib/hardware";
 import { findUser } from "@/lib/access";
 import { byteLength, toBytes } from "@/lib/bytes";
 import { digest } from "@/lib/hash";
@@ -8,7 +9,6 @@ import { strftime } from "@/lib/strftime";
 import type { Command, TerminalLine } from "@/types/types";
 import { fingerprint } from "./keys";
 import { reach, resolve } from "./net";
-import { KERNEL } from "./system";
 import { baseName, err, info, joinPath, lines, note, parseFlags, setTime } from "./util";
 
 /** Why there is no connection, or null when there is one. */

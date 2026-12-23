@@ -52,7 +52,7 @@ describe("finding things", () => {
 
   it("locate looks everywhere the user may", () => {
     run("mkdir -p projects/Site; touch projects/Site/index.html");
-    expect(run("locate index.html; locate -c none; locate -i site; locate -b 'index*'")).toBe(`${HOME}/projects/Site/index.html\n0\n${HOME}/projects/Site\n${HOME}/projects/Site/index.html\n${HOME}/projects/Site/index.html`);
+    expect(run("cd projects; locate index.html; locate -c none; locate -i projects/site; locate -b 'index.h*'")).toBe(`${HOME}/projects/Site/index.html\n0\n${HOME}/projects/Site\n${HOME}/projects/Site/index.html\n${HOME}/projects/Site/index.html`);
     expect(run("whereis ls none")).toBe("ls: /usr/bin/ls\nnone:");
   });
 });

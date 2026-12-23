@@ -121,6 +121,10 @@ export const flagProblem = (cmd: string, f: ParsedFlags): TerminalLine | null =>
     : f.lacks
       ? err(`${cmd}: option ${f.lacks.startsWith("--") ? `'${f.lacks}' requires an argument` : `requires an argument -- '${f.lacks}'`}\nTry '${cmd} --help' for more information.`)
       : null;
+export const missing = (cmd: string, what: string): TerminalLine => err(`${cmd}: missing ${what}\nTry '${cmd} --help' for more information.`);
+
+/** Whether the answer to a question starts with a y. */
+export const yes = (reply: string | null | undefined) => /^\s*[yY]/.test(reply ?? "");
 
 /** The part of the session most commands use. */
 export interface CommandFs {
@@ -129,7 +133,13 @@ export interface CommandFs {
   resolvePath(path: string): string;
   isDirectory(path: string): boolean;
   pathExists(path: string): boolean;
+  /** What a path leads to. */
   getFile(path: string): FileSystemItem | null;
+  /** The entry with this name: a link is not followed. */
+  getEntry(path: string): FileSystemItem | null;
+  /** Where a path leads through every link, or null when they go in circles. */
+  realPath(path: string): string | null;
+  createLink(target: string, path: string): boolean;
   getDirectory(path: string): FileSystemItem[];
   createDirectory(path: string, parents?: boolean): boolean;
   createFile(path: string, content?: string): boolean;
@@ -141,7 +151,7 @@ export interface CommandFs {
   /** Why the last change to a file was refused. */
   problem: string;
   /** The content of a file, or why it cannot be read. */
-  readForRedirect(path: string): { content: string } | { error: string };
+  readForRedirect(path: string, bytes?: number): { content: string } | { error: string };
   /** Get a file ready to be written: null, or why it cannot be. */
   openForWrite(path: string, append: boolean): string | null;
   /** A host that only this computer knows, or null. */
@@ -183,7 +193,9 @@ export const readSources = (
   fs: CommandFs,
   files: string[],
   stdin: string | undefined,
-  complain: (name: string, reason: string) => string
+  complain: (name: string, reason: string) => string,
+  /** How many bytes will be used, when that is known. Some devices never end. */
+  bytes?: number
 ): { sources: Source[]; problems: TerminalLine[]; inOrder: (print: (s: Source, i: number) => TerminalLine[]) => TerminalLine[] } => {
   const sources: Source[] = [];
   const problems: TerminalLine[] = [];
@@ -194,7 +206,7 @@ export const readSources = (
       all.push(sources[sources.length - 1]);
       continue;
     }
-    const file = fs.readForRedirect(name);
+    const file = fs.readForRedirect(name, bytes);
     if ("error" in file) problems.push(err(complain(name, file.error)));
     else sources.push({ name, content: file.content });
     all.push("error" in file ? problems[problems.length - 1] : sources[sources.length - 1]);

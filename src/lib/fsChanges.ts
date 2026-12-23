@@ -13,6 +13,8 @@ type Files = Pick<VirtualFileSystem, "getItem" | "list"> & { covers?(abs: string
 const same = (a: FileSystemItem, b: FileSystemItem) =>
   a.type === b.type &&
   a.content === b.content &&
+  a.target === b.target &&
+  a.inode === b.inode &&
   a.permissions === b.permissions &&
   a.owner === b.owner &&
   a.group === b.group &&
@@ -44,7 +46,7 @@ export const applyChanges = (fs: VirtualFileSystem, changes: Changes): void => {
       fs.remove(path, true);
       continue;
     }
-    if (fs.getItem(path) && fs.isDir(path) !== (item.type === "directory")) fs.remove(path, true);
+    if ((fs.getItem(path)?.type === "directory") !== (item.type === "directory")) fs.remove(path, true);
     fs.put(path, { ...item, modified: new Date(item.modified) });
   }
 };

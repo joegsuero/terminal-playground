@@ -1,6 +1,6 @@
 /** The ports of this computer with a program behind them, and whose they are. */
 import type { ShellSession } from "@/lib/ShellSession";
-import { shortName } from "./ps";
+import { shortName } from "@/lib/liveFiles";
 
 export interface Listening {
   protocol: "tcp" | "udp";

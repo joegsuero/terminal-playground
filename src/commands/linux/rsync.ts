@@ -6,7 +6,7 @@ import type { FileSystemItem } from "@/lib/vfs";
 import type { Command, TerminalLine } from "@/types/types";
 import { baseName, err, joinPath, lines, note, parseFlags, save, setTime } from "./util";
 
-const LONG = ["archive", "recursive", "verbose", "dry-run", "delete", "compress", "human-readable", "progress", "update", "times", "perms", "quiet", "checksum", "stats", "ignore-existing", "existing", "itemize-changes", "delete-after", "delete-before", "remove-source-files", "partial", "links", "owner", "group", "mkpath"];
+const LONG = ["archive", "recursive", "verbose", "dry-run", "delete", "compress", "human-readable", "progress", "update", "times", "perms", "quiet", "checksum", "stats", "ignore-existing", "existing", "itemize-changes", "delete-after", "delete-before", "remove-source-files", "partial", "links", "copy-links", "owner", "group", "mkpath"];
 
 /** An --exclude or --include, as a test on the path from the start of the copy. */
 const rule = (pattern: string): ((path: string, dir: boolean) => boolean) => {
@@ -28,7 +28,7 @@ export const rsync: Command = {
   name: "rsync",
   description: "Copy what changed from one directory to another",
   execute: (args, fs: ShellSession) => {
-    const f = parseFlags(args, { bool: "avrntpzhPuqcogDlWiHAXS", value: "ef", long: LONG, longValue: ["exclude", "include", "exclude-from", "rsh", "filter", "bwlimit", "max-size", "chmod"] });
+    const f = parseFlags(args, { bool: "avrntpzhPuqcogDlLWiHAXS", value: "ef", long: LONG, longValue: ["exclude", "include", "exclude-from", "rsh", "filter", "bwlimit", "max-size", "chmod"] });
     const fail = (message: string, code: number, where = "main.c(1330)") => {
       fs.status = code;
       return [err(`${message}\nrsync error: ${code === 1 ? "syntax or usage error" : code === 23 ? "some files/attrs were not transferred (see previous errors)" : "unexplained error"} (code ${code}) at ${where} [client=3.2.7]`)];
@@ -69,6 +69,7 @@ export const rsync: Command = {
     };
 
     const said: string[] = [];
+    const skipped: string[] = [];
     const problems: TerminalLine[] = [];
     let total = 0;
     let moved = 0;
@@ -103,6 +104,20 @@ export const rsync: Command = {
       if (f.has("remove-source-files")) fs.removeItem(from);
     };
 
+    /** A link goes as a link with -l, which -a includes, and is left out without it. */
+    const copyLink = (to: string, shown: string, item: FileSystemItem) => {
+      if (!archive && !has("l", "links")) return void skipped.push(`skipping non-regular file "${shown}"`);
+      const old = fs.getEntry(to);
+      if (old?.type === "link" && old.target === item.target) return;
+      if (verbose) said.push(`${f.has("i", "itemize-changes") ? `cL${old ? "c.t......" : "+++++++++"} ` : ""}${shown} -> ${item.target}`);
+      if (dry) return;
+      if (old) fs.removeItem(to, true);
+      if (!fs.createLink(item.target!, to)) problems.push(err(`rsync: [generator] symlink "${fs.resolvePath(to)}" -> "${item.target}" failed: ${fs.problem} (13)`));
+      else if (times) setTime(fs, to, item.modified);
+    };
+    /** What is at a path: with -L, what its links lead to. */
+    const at = (path: string) => (has("L", "copy-links") ? fs.getFile(path) : null) ?? fs.getEntry(path);
+
     const copyDirectory = (from: string, to: string, path: string) => {
       const item = fs.getFile(from)!;
       const fresh = !fs.pathExists(to) || (path === "" && created !== "");
@@ -113,24 +128,25 @@ export const rsync: Command = {
       const changed = fresh || (times && Math.floor((fs.getFile(to)?.modified.getTime() ?? 0) / 1000) !== Math.floor(item.modified.getTime() / 1000));
       if (changed && verbose) said.push(f.has("i", "itemize-changes") ? `${fresh ? "cd+++++++++" : ".d..t......"} ${path === "" ? "./" : `${path}/`}` : path === "" ? "./" : `${path}/`);
       cleaned.push(to);
-      const inside = [...fs.getDirectory(from)].sort((a, b) => Number(a.type === "directory") - Number(b.type === "directory") || (a.name < b.name ? -1 : 1));
+      const inside = fs.getDirectory(from).map((i) => ({ ...at(joinPath(from, i.name))!, name: i.name })).sort((a, b) => Number(a.type === "directory") - Number(b.type === "directory") || (a.name < b.name ? -1 : 1));
       for (const child of inside) {
-        const at = path ? `${path}/${child.name}` : child.name;
+        const shown = path ? `${path}/${child.name}` : child.name;
         const dir = child.type === "directory";
-        if (!wanted(at, dir)) {
+        if (!wanted(shown, dir)) {
           kept.add(fs.resolvePath(joinPath(to, child.name)));
           continue;
         }
         kept.add(fs.resolvePath(joinPath(to, child.name)));
-        if (dir) copyDirectory(joinPath(from, child.name), joinPath(to, child.name), at);
-        else copyFile(joinPath(from, child.name), joinPath(to, child.name), at, child);
+        if (dir) copyDirectory(joinPath(from, child.name), joinPath(to, child.name), shown);
+        else if (child.type === "link") copyLink(joinPath(to, child.name), shown, child);
+        else copyFile(joinPath(from, child.name), joinPath(to, child.name), shown, child);
       }
       if (times && !dry) setTime(fs, to, item.modified);
     };
 
     const missing: TerminalLine[] = [];
     const known = sources.filter((s) => {
-      if (fs.pathExists(s)) return true;
+      if (fs.getEntry(s)) return true;
       missing.push(err(`rsync: [sender] link_stat "${fs.resolvePath(s)}" failed: ${fs.whyMissing(s)} (2)`));
       return false;
     });
@@ -142,11 +158,12 @@ export const rsync: Command = {
       created = `created directory ${dest.replace(/(.)\/+$/, "$1")}`;
       if (!dry) fs.createDirectory(dest, f.has("mkpath"));
     }
-    const skipped: string[] = [];
     for (const source of known) {
-      const item = fs.getFile(source)!;
+      const item = (source.endsWith("/") ? fs.getFile(source) : at(source))!;
       if (item.type !== "directory") {
-        copyFile(source, several || fs.isDirectory(dest) ? joinPath(dest, baseName(source)) : dest, baseName(source), item);
+        const to = several || fs.isDirectory(dest) ? joinPath(dest, baseName(source)) : dest;
+        if (item.type === "link") copyLink(to, baseName(source), item);
+        else copyFile(source, to, baseName(source), item);
         continue;
       }
       if (!recursive) {

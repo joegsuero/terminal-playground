@@ -17,6 +17,8 @@ export interface ArchiveEntry {
   /** Path inside the archive, without a leading "/". Directories end in "/". */
   path: string;
   content?: string;
+  /** Where a symbolic link points. */
+  target?: string;
   permissions: string;
   owner: string;
   group: string;

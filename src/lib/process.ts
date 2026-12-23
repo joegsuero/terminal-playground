@@ -4,6 +4,7 @@
  * question (sleep, ping, tail -f, read) can pause; the prompt resumes them.
  */
 import type { TerminalLine } from "@/types/types";
+import { join } from "./bytes";
 import type { Interpreter } from "./interpreter";
 import type { Frame } from "./screen/frame";
 import type { ShellSession } from "./ShellSession";
@@ -81,7 +82,7 @@ export class Capture implements Sink {
   constructor(private screen: Sink) {}
   write(line: TerminalLine) {
     if (isNote(line)) this.screen.write(line);
-    else this.text += textOf(line);
+    else this.text = join(this.text, textOf(line));
   }
 }
 

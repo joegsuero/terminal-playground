@@ -98,7 +98,7 @@ describe("arithmetic", () => {
 });
 
 describe("conditions", () => {
-  const scope = { file: () => null, can: () => false, get: () => undefined, set: () => {} };
+  const scope = { file: () => null, isLink: () => false, same: () => false, can: () => false, owns: () => false, option: () => false, get: () => undefined, set: () => {} };
   const test = (...args: string[]) => check(args.map((text) => ({ text })), scope, false);
   it("compares text and numbers", () => {
     expect(test("a", "=", "a")).toBe(true);

@@ -4,7 +4,7 @@ import { globRegex } from "@/lib/glob";
 import { escapeRegex, posixRegex } from "@/lib/regex";
 import { byteLength } from "@/lib/bytes";
 import { rawText } from "@/lib/process";
-import { badFlag, CommandFs, err, joinPath, linesOf, out, parseFlags, ParsedFlags } from "./util";
+import { badFlag, CommandFs, err, info, joinPath, linesOf, out, parseFlags, ParsedFlags } from "./util";
 
 const LONG: Record<string, string> = {
   "ignore-case": "i", "invert-match": "v", "line-number": "n", count: "c", "files-with-matches": "l", "files-without-match": "L",
@@ -79,12 +79,20 @@ export const grep: Command = {
     };
     const matches = (globs: string[], name: string) => globs.some((g) => globRegex(g).test(name));
     const wanted = (name: string) => (f.all("include").length === 0 || matches(f.all("include"), name)) && !matches(f.all("exclude"), name);
-    const walk = (path: string) => {
+    const walk = (path: string, above: string[] = []) => {
+      const real = fs.realPath(path);
+      if (real === null || above.includes(real)) {
+        problems.push(info(`grep: ${path}: warning: recursive directory loop`));
+        return;
+      }
       for (const item of [...fs.getDirectory(path)].sort((a: FileSystemItem, b: FileSystemItem) => a.name.localeCompare(b.name))) {
         const child = path === "." && operands.length === 0 ? item.name : joinPath(path, item.name);
         if (item.type === "directory") {
-          if (!matches(f.all("exclude-dir"), item.name)) walk(child);
-        } else if (wanted(item.name)) read(child);
+          if (!matches(f.all("exclude-dir"), item.name)) walk(child, [...above, real]);
+          // -r leaves the links it finds alone; -R follows them.
+        } else if (item.type === "link" && !f.has("R")) continue;
+        else if (fs.isDirectory(child)) walk(child, [...above, real]);
+        else if (wanted(item.name)) read(child);
       }
     };
     const read = (name: string) => {

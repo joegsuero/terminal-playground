@@ -8,7 +8,7 @@ import { manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
-  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync"],
+  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync ln readlink realpath"],
   ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
   ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
   ["Editors", "nano vim"],
@@ -149,7 +149,7 @@ export const which: Command = {
   description: "Show where a program is",
   execute: (args, session: ShellSession) => {
     const names = args.filter((a) => !a.startsWith("-"));
-    const found = names.map((n) => (session.findCommand(n) ? `/usr/bin/${n}` : session.findProgram(n)));
+    const found = names.map((n) => session.whereIs(n));
     // Like the real one: silence and status 1 for a name that is not there.
     if (names.length === 0 || found.includes(undefined)) session.status = 1;
     return lines(found.filter((p): p is string => p !== undefined));

@@ -71,7 +71,7 @@ describe("issue #1 — output redirection creates files", () => {
 
   it("/dev/null discards without creating a file", () => {
     run("echo noise > /dev/null");
-    expect(sh.vfs.getItem("/dev/null")).toBeNull();
+    expect(sh.vfs.serialize()).not.toContain("\"noise");
     expect(sh.getFile("/dev/null")?.content).toBe("");
   });
 });

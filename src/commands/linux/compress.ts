@@ -16,12 +16,15 @@ interface Format {
   missing: (cmd: string, name: string, reason: string) => string;
   notPacked: (cmd: string, name: string) => string;
   directory: (cmd: string, name: string) => string;
+  /** Said of a symbolic link: it packs only what is really there. */
+  link: (cmd: string, name: string) => string;
   already: (cmd: string, name: string) => string;
   noSuffix: (cmd: string, name: string) => string;
   exists: (cmd: string, name: string) => string;
   /** Exit statuses of a file that is not packed, and of one it leaves alone. */
   bad: number;
   skipped: number;
+  linked: number;
   /** What -v says of a file. */
   report: (name: string, before: number, after: number, target: string, unpack: boolean, keep: boolean) => string;
 }
@@ -35,11 +38,13 @@ const FORMATS: Record<Compression, Format> = {
     missing: (_, name, why) => `gzip: ${name}: ${why}`,
     notPacked: (_, name) => `\ngzip: ${name}: not in gzip format`,
     directory: (_, name) => `gzip: ${name} is a directory -- ignored`,
+    link: (_, name) => `gzip: ${name}: Too many levels of symbolic links`,
     already: (_, name) => `gzip: ${name} already has .gz suffix -- unchanged`,
     noSuffix: (_, name) => `gzip: ${name}: unknown suffix -- ignored`,
     exists: (_, name) => `gzip: ${name} already exists;\tnot overwritten`,
     bad: 1,
     skipped: 2,
+    linked: 1,
     report: (name, before, after, target, _, keep) => `${name}:\t${percent(Math.max(before, after), Math.min(before, after))} -- ${keep ? "created" : "replaced with"} ${target}`,
   },
   bzip2: {
@@ -48,11 +53,13 @@ const FORMATS: Record<Compression, Format> = {
     missing: (cmd, name, why) => `${cmd}: Can't open input file ${name}: ${why}.`,
     notPacked: (cmd, name) => `${cmd}: ${name} is not a bzip2 file.`,
     directory: (cmd, name) => `${cmd}: Input file ${name} is a directory.`,
+    link: (cmd, name) => `${cmd}: Input file ${name} is not a normal file.`,
     already: (cmd, name) => `${cmd}: Input file ${name} already has .bz2 suffix.`,
     noSuffix: (cmd, name) => `${cmd}: Can't guess original name for ${name} -- using ${name}.out`,
     exists: (cmd, name) => `${cmd}: Output file ${name} already exists.`,
     bad: 2,
     skipped: 1,
+    linked: 1,
     report: (name, before, after, _, unpack) => (unpack ? `  ${name}:   done` : `  ${name}:      ${(before / after).toFixed(3)}:1, ${((after * 8) / before).toFixed(3).padStart(6)} bits/byte, ${((1 - after / before) * 100).toFixed(2)}% saved, ${before} in, ${after} out.`),
   },
   xz: {
@@ -61,11 +68,13 @@ const FORMATS: Record<Compression, Format> = {
     missing: (cmd, name, why) => `${cmd}: ${name}: ${why}`,
     notPacked: (cmd, name) => `${cmd}: ${name}: File format not recognized`,
     directory: (cmd, name) => `${cmd}: ${name}: Is a directory, skipping`,
+    link: (cmd, name) => `${cmd}: ${name}: Is a symbolic link, skipping`,
     already: (cmd, name) => `${cmd}: ${name}: File already has \`.xz' suffix, skipping`,
     noSuffix: (cmd, name) => `${cmd}: ${name}: Filename has an unknown suffix, skipping`,
     exists: (cmd, name) => `${cmd}: ${name}: File exists`,
     bad: 1,
     skipped: 2,
+    linked: 2,
     report: (name, before, after, _, unpack) => `${name}: ${unpack ? `${before} B / ${after} B` : `${after} B / ${before} B`} = ${(Math.min(before, after) / Math.max(before, after)).toFixed(3)}`,
   },
 };
@@ -116,6 +125,8 @@ const squeezer = (cmd: string, kind: Compression, { unpack: opens = false, toOut
     const visit = function* (name: string): Running<void> {
       // gzip looks for name.gz too when it is asked to open "name".
       if (unpack && !fs.pathExists(name) && !name.endsWith(format.suffix) && kind === "gzip") name += format.suffix;
+      // They leave links alone, except xz when it is to keep them.
+      if (!print && !list && !test && !o.has("f", "force") && !(keep && kind === "xz") && fs.getEntry(name)?.type === "link") return fail(format.link(cmd, name), format.linked);
       const item = fs.getFile(name);
       if (!item) return fail(format.missing(cmd, name, fs.whyMissing(name)));
       if (item.type === "directory") {
@@ -201,7 +212,7 @@ export const zip: Command = {
     const target = name.endsWith(".zip") ? name : `${name}.zip`;
     const lines: TerminalLine[] = [];
     const entries = paths.flatMap((p) => {
-      const found = collectEntries(fs, p, (path) => lines.push(err(`\tzip warning: could not open for reading: ${path}`)));
+      const found = collectEntries(fs, p, (path) => lines.push(err(`\tzip warning: could not open for reading: ${path}`)), !o.has("y"));
       if (!found) lines.push(err(`\tzip warning: name not matched: ${p}`));
       // Without -r a folder goes in empty, which surprises everyone once.
       return o.has("r") ? found ?? [] : (found ?? []).slice(0, 1);

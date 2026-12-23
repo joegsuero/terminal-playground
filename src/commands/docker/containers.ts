@@ -700,7 +700,9 @@ export const cp: DockerCommandFunction = (args, engine, { session }) => {
   if (from.inside === to.inside) fail(from.inside ? "copying between containers is not supported" : "must specify at least one container source");
   // DIR/. means what is in it.
   const contents = from.given.endsWith("/.");
-  const source = contents ? from.path.replace(/\/\.$/, "") || "/" : from.path;
+  const named = contents ? from.path.replace(/\/\.$/, "") || "/" : from.path;
+  // A link is copied as a link, unless they ask for what it leads to.
+  const source = (contents || o.has("-L", "--follow-link") ? from.fs.resolve(named) : null) ?? named;
   const item = from.fs.getItem(source);
   if (!item) return fail(from.inside ? `Error response from daemon: Could not find the file ${from.path} in container ${from.container!.name}` : `lstat ${from.path}: no such file or directory`);
   let target = to.path;

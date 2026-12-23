@@ -24,9 +24,10 @@ import {
   Running,
   ShellError,
   Sink,
+  textOf,
 } from "./process";
-import type { ShellSession } from "./ShellSession";
-import { BINARY } from "./vfs";
+import { SHELL_COMMANDS, type ShellSession } from "./ShellSession";
+import { BINARY, programIn } from "./vfs";
 import { itemAt, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
 import { Assignment, List, literal, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
 
@@ -48,6 +49,8 @@ export class Interpreter {
   private conditional = 0;
   private steps = 0;
   private callDepth = 0;
+  /** Why what the last command wrote was lost (/dev/full). */
+  private unwritten = "";
   /** The program that runs now, for the list of processes. */
   current = "";
   /** Exit status of the last $(...), which is the status of a bare assignment. */
@@ -170,8 +173,15 @@ export class Interpreter {
     }
 
     switch (n.kind) {
-      case "simple":
-        return yield* this.simple(n, inner);
+      case "simple": {
+        this.unwritten = "";
+        const status = yield* this.simple(n, inner);
+        if (!this.unwritten) return status;
+        const name = n.words[0]?.raw ?? "";
+        this.error(io, `${Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name) ? this.where() : ""}${name}: write error: ${this.unwritten}`);
+        this.unwritten = "";
+        return 1;
+      }
       case "group":
         return yield* this.list(n.body, inner);
       case "subshell":
@@ -350,15 +360,18 @@ export class Interpreter {
     if (Object.hasOwn(builtins, name)) return ((yield* builtins[name](args, this, io)) as number | undefined) ?? 0;
 
     const known = name.match(BIN)?.[3] ?? name;
-    const command = this.sh.findCommand(name) ?? (known !== name && (this.sh.getFile(name)?.content ?? BINARY).startsWith(BINARY) ? this.sh.findCommand(known) : undefined);
+    const command = this.sh.findCommand(name) ?? (known !== name && !this.sh.ownsPrograms && (this.sh.getFile(name)?.content ?? BINARY).startsWith(BINARY) ? this.sh.findCommand(known) : undefined);
     if (command) {
       this.current = argv.join(" ");
+      this.sh.announce(this.current);
       this.sh.status = undefined;
       let failed = false;
       const write = (lines: TerminalLine[]) => {
         for (const l of lines) {
           if (l.type === "error" && !l.info) failed = true;
           if (isNote(l)) this.screen.write(l);
+          // The shell's own commands say where in the script they were.
+          else if (l.type === "error" && l.content.startsWith("bash: ") && SHELL_COMMANDS.has(name)) io.err.write({ ...l, content: this.where() + l.content.slice(6) });
           else (l.type === "error" ? io.err : io.out).write(l);
         }
       };
@@ -462,6 +475,8 @@ export class Interpreter {
     if (!this.sh.can(path, "x")) return refuse("Permission denied", 126);
 
     if (file.content?.startsWith(BINARY)) {
+      const program = programIn(file.content);
+      if (program && Object.hasOwn(builtins, program)) return yield* this.call([program, ...args], io, { functions: false });
       this.screen.write(noteLine(`(${name.split("/").pop()} is installed, but this playground cannot run it)`));
       return 0;
     }
@@ -555,7 +570,9 @@ export class Interpreter {
           this.error(io, `${this.where()}${to}: Bad file descriptor`);
           return null;
         }
-        fds[r.fd as number] = to === "-" ? (r.fd === 0 ? new Input("") : nowhere) : fds[Number(to)];
+        const target = to === "-" ? (r.fd === 0 ? new Input("") : nowhere) : fds[Number(to)];
+        // Errors sent to the output are output from then on.
+        fds[r.fd as number] = r.fd === 2 && target === this.screen ? { write: (line) => this.screen.write(line.type === "error" ? { ...line, type: "output" } : line) } : target;
         continue;
       }
       const names = yield* this.words([r.target], io);
@@ -566,7 +583,7 @@ export class Interpreter {
       const path = names[0];
       if (r.op === "<") {
         if (path === "/dev/null") fds[0] = new Input("");
-        else if (path !== "/dev/stdin" && path !== "/dev/tty") {
+        else if (path !== "/dev/stdin" && !this.isOwnTerminal(path)) {
           const text = this.sh.readForRedirect(path);
           if ("error" in text) {
             this.error(io, `${this.where()}${path}: ${text.error}`);
@@ -580,7 +597,7 @@ export class Interpreter {
       if (path === "/dev/null") sink = nowhere;
       else if (path === "/dev/stdout") sink = fds[1] as Sink;
       else if (path === "/dev/stderr") sink = fds[2] as Sink;
-      else if (path === "/dev/tty") sink = this.screen;
+      else if (this.isOwnTerminal(path)) sink = this.screen;
       else {
         const problem = this.sh.openForWrite(path, r.op === ">>");
         if (problem) {
@@ -591,7 +608,7 @@ export class Interpreter {
         sink = {
           write: (line) => {
             if (isNote(line)) this.screen.write(line);
-            else this.sh.append(absolute, line.raw ? line.content : line.content + "\n");
+            else if (!this.sh.append(absolute, textOf(line))) this.unwritten = this.sh.problem;
           },
         };
       }
@@ -599,6 +616,11 @@ export class Interpreter {
       else fds[r.fd] = sink;
     }
     return { in: fds[0] as Input | null, out: fds[1] as Sink, err: fds[2] as Sink };
+  }
+
+  private isOwnTerminal(path: string): boolean {
+    const device = path.startsWith("/dev/") ? this.sh.getFile(path)?.device : undefined;
+    return device !== undefined && (device === "tty" || device === this.sh.process.tty);
   }
 
   // ---- Expansion ------------------------------------------------------------------
@@ -701,7 +723,7 @@ export class Interpreter {
         const regex = globRegex(segment);
         const names = this.sh
           .getDirectory(base === "" ? "." : base)
-          .filter((it) => (segment.startsWith(".") || !it.name.startsWith(".")) && regex.test(it.name) && (last || it.type === "directory"))
+          .filter((it) => (segment.startsWith(".") || !it.name.startsWith(".")) && regex.test(it.name) && (last || it.type === "directory" || (it.type === "link" && this.sh.isDirectory(base + it.name))))
           .map((it) => it.name)
           .sort((a, b) => a.localeCompare(b));
         next.push(...names.map((n) => base + n + (last ? "" : "/")));

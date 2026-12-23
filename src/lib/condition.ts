@@ -14,13 +14,20 @@ export interface Operand {
 
 export interface ConditionScope {
   file(path: string): FileSystemItem | null;
+  isLink(path: string): boolean;
+  /** Whether both are names of one file. */
+  same(a: string, b: string): boolean;
   /** Whether the user can read, write or run the file. */
   can(path: string, what: "r" | "w" | "x"): boolean;
+  /** Whether the file is the user's, or their group's. */
+  owns(file: FileSystemItem, group?: boolean): boolean;
+  /** Whether a `set -o` option is on. */
+  option(name: string): boolean;
   get(name: string): string | undefined;
   set(name: string, value: string): void;
 }
 
-const UNARY = new Set(["-e", "-a", "-f", "-d", "-r", "-w", "-x", "-s", "-z", "-n", "-L", "-h", "-v", "-t"]);
+const UNARY = new Set(["-e", "-a", "-f", "-d", "-r", "-w", "-x", "-s", "-z", "-n", "-L", "-h", "-v", "-t", "-b", "-c", "-p", "-S", "-u", "-g", "-k", "-O", "-G", "-o"]);
 const BINARY = new Set(["=", "==", "!=", "<", ">", "=~", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef"]);
 
 /**
@@ -45,13 +52,23 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
       case "-n": return arg !== "";
       case "-v": return scope.get(arg) !== undefined;
       case "-t": return true;
+      case "-o": return scope.option(arg);
       case "-e":
       case "-a": return f !== null;
-      case "-f": return f?.type === "file";
+      case "-f": return f?.type === "file" && !f.device;
+      case "-b":
+      case "-c":
+      case "-p":
+      case "-S": return f !== null && f.permissions[0] === (op === "-S" ? "s" : op[1]) && f.device !== undefined;
       case "-d": return f?.type === "directory";
       case "-s": return f !== null && f.size > 0;
+      case "-u": return f !== null && /[sS]/.test(f.permissions[3]);
+      case "-g": return f !== null && /[sS]/.test(f.permissions[6]);
+      case "-k": return f !== null && /[tT]$/.test(f.permissions);
+      case "-O": return f !== null && scope.owns(f);
+      case "-G": return f !== null && scope.owns(f, true);
       case "-L":
-      case "-h": return (f as { link?: string } | null)?.link !== undefined;
+      case "-h": return scope.isLink(arg);
       default: return f !== null && scope.can(arg, op[1] as "r" | "w" | "x");
     }
   };
@@ -76,7 +93,7 @@ export const check = (operands: Operand[], scope: ConditionScope, double: boolea
       }
       case "-nt": return (scope.file(left)?.modified.getTime() ?? 0) > (scope.file(r)?.modified.getTime() ?? 0);
       case "-ot": return (scope.file(left)?.modified.getTime() ?? 0) < (scope.file(r)?.modified.getTime() ?? 0);
-      case "-ef": return scope.file(left) !== null && scope.file(left) === scope.file(r);
+      case "-ef": return scope.same(left, r);
       default: {
         const [a, b] = [integer(left), integer(r)];
         return { "-eq": a === b, "-ne": a !== b, "-lt": a < b, "-le": a <= b, "-gt": a > b, "-ge": a >= b }[op]!;

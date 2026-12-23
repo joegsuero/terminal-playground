@@ -57,15 +57,15 @@ export class ContainerSession extends ShellSession {
 
   /** Where a program is, if the container has it. */
   findBinary(name: string): string | undefined {
-    if (name.includes("/")) return this.vfs.getItem(name)?.content?.startsWith(BINARY) ? name : undefined;
+    if (name.includes("/")) return this.vfs.stat(name)?.content?.startsWith(BINARY) ? name : undefined;
     const dirs = (this.envVars.PATH ?? "/usr/bin:/bin").split(":").filter(Boolean);
-    return dirs.map((d) => `${d}/${name}`).find((p) => this.vfs.getItem(p)?.content?.startsWith(BINARY));
+    return dirs.map((d) => `${d}/${name}`).find((p) => this.vfs.stat(p)?.content?.startsWith(BINARY));
   }
 
   findCommand(name: string): Command | undefined {
     const path = this.findBinary(name);
     const base = name.split("/").pop()!;
-    if (path && this.vfs.getItem(path)!.content!.startsWith(`${BINARY}service`)) return generic(base);
+    if (path && this.vfs.stat(path)!.content!.startsWith(`${BINARY}service`)) return generic(base);
     if (Object.hasOwn(programs, base)) return path ? programs[base] : undefined;
     if (name.includes("/") && !path) return undefined;
     if (OPTIONAL.has(base) && !path) return undefined;
