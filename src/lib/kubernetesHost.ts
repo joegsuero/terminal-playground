@@ -107,6 +107,92 @@ spec:
     port: 80
     targetPort: http
 `,
+  "ingress.yaml": `# Requests for http://web.localhost go to the service "web".
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: web.localhost
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+`,
+  "probes.yaml": `apiVersion: v1
+kind: Pod
+metadata:
+  name: health
+spec:
+  containers:
+  - name: nginx
+    image: nginx:1.25
+    # Is it ready to work? Until it is, no service sends it anything.
+    readinessProbe:
+      httpGet:
+        path: /ready.html
+        port: 80
+      periodSeconds: 2
+    # Is it still alive? If not, it is started again.
+    livenessProbe:
+      httpGet:
+        path: /index.html
+        port: 80
+      periodSeconds: 1
+      failureThreshold: 2
+`,
+  "statefulset.yaml": `# A service without an address of its own gives a name to each pod: db-0.db, db-1.db
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  clusterIP: None
+  selector:
+    app: db
+  ports:
+  - port: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+spec:
+  serviceName: db
+  replicas: 2
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+      - name: redis
+        image: redis:7
+        ports:
+        - containerPort: 6379
+        volumeMounts:
+        - name: data
+          mountPath: /data
+  # Each pod gets a volume of its own, and finds it again when it comes back.
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi
+`,
   "config.yaml": `# Settings for a program, as variables and as a file.
 apiVersion: v1
 kind: ConfigMap

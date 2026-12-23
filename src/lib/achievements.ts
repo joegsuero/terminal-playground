@@ -57,6 +57,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: "🌱",
   },
   {
+    id: "first-deployment",
+    title: "All Hands on Deck",
+    description: "Deploy something with kubectl",
+    icon: "⚓",
+  },
+  {
     id: "vim-user",
     title: "Vim User",
     description: "Open a file with vim",
@@ -92,6 +98,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     description: "Complete every Git lesson",
     icon: "📜",
   },
+  {
+    id: "kubernetes-done",
+    title: "Helmsman",
+    description: "Complete every Kubernetes lesson",
+    icon: "🧭",
+  },
 ];
 
 export const ACHIEVEMENTS_BY_ID: Record<string, Achievement> = Object.fromEntries(
@@ -110,6 +122,7 @@ export interface Stats {
   helpUsed: number;
   dockerUsed: number;
   commitsMade: number;
+  deploymentsMade: number;
 }
 
 export const emptyStats = (): Stats => ({
@@ -124,8 +137,10 @@ export const emptyStats = (): Stats => ({
   helpUsed: 0,
   dockerUsed: 0,
   commitsMade: 0,
+  deploymentsMade: 0,
 });
 
+const KUBECTL = new Set(["kubectl", "k"]);
 const GREP = new Set(["grep", "egrep", "fgrep"]);
 const EDITORS = new Set(["vim", "vi", "nano"]);
 const HELP = new Set(["help", "man"]);
@@ -178,6 +193,7 @@ export const commandStatDeltas = (
       if (HELP.has(name)) bump("helpUsed");
       if (name === "docker") bump("dockerUsed");
       if (name === "git" && args[0] === "commit" && success) bump("commitsMade");
+      if (KUBECTL.has(name) && success && !words.some((w) => w.startsWith("--dry-run")) && (args[0] === "apply" || (args[0] === "create" && /^deploy(ment)?$/.test(args[1] ?? "")))) bump("deploymentsMade");
       if (GREP.has(name) && success) bump("grepUsed");
       if (CREATORS.has(name) && success) bump("filesCreated", args.length);
       if (name === "rm" && success) bump("filesDeleted", args.length);
@@ -203,12 +219,14 @@ const CONDITIONS: Record<string, (ctx: AchievementContext) => boolean> = {
   "pipe-master": (c) => c.stats.pipesUsed >= 1,
   "docker-captain": (c) => c.stats.dockerUsed >= 1,
   "git-keeper": (c) => c.stats.commitsMade >= 1,
+  "first-deployment": (c) => c.stats.deploymentsMade >= 1,
   "vim-user": (c) => c.stats.vimUsed >= 1,
   "help-seeker": (c) => c.stats.helpUsed >= 1,
   "clear-freak": (c) => c.stats.clearUsed >= 10,
   "linux-zen": (c) => c.finished.includes("linux"),
   "docker-done": (c) => c.finished.includes("docker"),
   "git-done": (c) => c.finished.includes("git"),
+  "kubernetes-done": (c) => c.finished.includes("kubernetes"),
 };
 
 /**

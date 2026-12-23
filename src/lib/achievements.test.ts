@@ -81,6 +81,10 @@ describe("commandStatDeltas", () => {
     expect(commandStatDeltas('git commit -m "One"').commitsMade).toBe(1);
     expect(commandStatDeltas("git commit -m One", false).commitsMade).toBeUndefined();
     expect(commandStatDeltas("git status").commitsMade).toBeUndefined();
+    expect(commandStatDeltas("kubectl create deployment web --image=nginx").deploymentsMade).toBe(1);
+    expect(commandStatDeltas("k apply -f web.yaml", false).deploymentsMade).toBeUndefined();
+    expect(commandStatDeltas("kubectl create deployment web --image=nginx --dry-run=client -o yaml").deploymentsMade).toBeUndefined();
+    expect(commandStatDeltas("kubectl get pods").deploymentsMade).toBeUndefined();
   });
 
   it("counts each pipeline of a compound line", () => {
@@ -165,9 +169,10 @@ describe("newlyUnlocked", () => {
         helpUsed: 99,
         dockerUsed: 99,
         commitsMade: 99,
+        deploymentsMade: 99,
       },
       visitedDirectories: 99,
-      finished: ["linux", "docker", "git"],
+      finished: ["linux", "docker", "git", "kubernetes"],
     });
     expect(newlyUnlocked(maxed, []).map((a) => a.id).sort()).toEqual(
       ACHIEVEMENTS.map((a) => a.id).sort()

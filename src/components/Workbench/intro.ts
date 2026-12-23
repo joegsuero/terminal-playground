@@ -5,7 +5,7 @@
 export const HEADLINE = "Break the terminal. Nothing happens here.";
 
 export const TAGLINE =
-  "A sandbox to learn the command line — Linux, Docker and Git today, Kubernetes next.";
+  "A sandbox to learn the command line — Linux, Docker, Git and Kubernetes.";
 
 export const POINTS = [
   ["Nothing to install", "It runs in your browser. No account, no server, no container."],

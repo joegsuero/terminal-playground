@@ -155,7 +155,7 @@ export function* diff(ctx: Context): Running<number | void> {
       decode(o);
       const now = live(ctx, o);
       const before = now?.metadata.annotations?.[LAST_APPLIED];
-      const next = now ? update(ctx.cluster, threeWay(before ? JSON.parse(before) : undefined, o, now) as KObject, { dryRun: true }) : create(ctx.cluster, o, { dryRun: true });
+      const next = now ? update(ctx.cluster, threeWay(before ? JSON.parse(before) : undefined, annotated(o), now) as KObject, { dryRun: true }) : create(ctx.cluster, o, { dryRun: true });
       const show = (x: KObject | undefined) => {
         if (!x) return "";
         const clean = copy(x);

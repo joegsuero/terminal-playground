@@ -5,7 +5,7 @@ import type { ShellSession } from "@/lib/ShellSession";
 import { STYLE } from "@/lib/screen/frame";
 import { page as showText } from "@/lib/screen/pager";
 import { gitManual } from "../git/pages";
-import { manual } from "./manual";
+import { Manual, manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
@@ -50,8 +50,8 @@ Panes (press Ctrl+B, then):
   %  "  split · arrows move · z zoom · x close · c new window · n p 0-9 switch · ? all keys`;
 
 /** The page `man` and `--help` print, or null for a command without one. */
-export const page = (name: string, description: string): string[] => {
-  const m = manual[name];
+export const page = (name: string, description: string, own?: Manual): string[] => {
+  const m = own ?? manual[name];
   const section = (title: string, rows: [string, string][]) => {
     const width = Math.min(26, Math.max(...rows.map(([a]) => a.length)));
     return ["", title, ...rows.map(([a, b]) => `    ${a.padEnd(width)}  ${b}`)];
@@ -86,7 +86,7 @@ export const help: Command = {
     if (args.length > 0) {
       return args.flatMap((name) => {
         const description = describe(session, name);
-        return description ? lines(page(name, description)) : [err(`bash: help: no help topics match \`${name}'`)];
+        return description ? lines(page(name, description, session.findCommand(name)?.manual)) : [err(`bash: help: no help topics match \`${name}'`)];
       });
     }
     const listed = TOPICS.map(([title, names]) => [title, names.split(" ").filter((n) => describe(session, n))] as const);
@@ -100,7 +100,7 @@ export const help: Command = {
 };
 
 /** The page with the titles in bold, for the pager. */
-const styled = (name: string, description: string) => page(name, description).map((l) => (/^[A-Z]+$/.test(l) ? `${STYLE.bold}${l}${STYLE.reset}` : l)).join("\n");
+const styled = (...about: Parameters<typeof page>) => page(...about).map((l) => (/^[A-Z]+$/.test(l) ? `${STYLE.bold}${l}${STYLE.reset}` : l)).join("\n");
 
 /** Everything with a description: programs and what the shell itself has. */
 const described = (session: ShellSession): [name: string, description: string][] =>
@@ -153,13 +153,14 @@ export const man: Command = {
     const pages = names[0] === "git" && names.length === 2 && gitManual(`git-${names[1]}`, false) ? [`git-${names[1]}`] : names;
     for (const name of pages) {
       const description = describe(session, name);
+      const command = session.findCommand(name);
       const own = session.findCommand("git") ? gitManual(name, true) : null;
       if (own) {
         if (!(yield* showText(own, session, io, { prompt: prompt(name) }))) io.write(lines(gitManual(name, false)!.trimEnd().split("\n")));
       } else if (!description) {
         io.write([err(`No manual entry for ${name}`)]);
         status = 16;
-      } else if (!(yield* showText(styled(name, description), session, io, { prompt: prompt(name) }))) io.write(lines(page(name, description)));
+      } else if (!(yield* showText(styled(name, description, command?.manual), session, io, { prompt: prompt(name) }))) io.write(lines(page(name, description, command?.manual)));
     }
     return status;
   },

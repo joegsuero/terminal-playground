@@ -14,7 +14,7 @@ import { autoscale, createKind, expose, run, unknownCreate } from "./generate";
 import { events, get } from "./get";
 import * as info from "./info";
 import * as live from "./live";
-import { HELP, helpFor, optionsHelp, subcommands, topCommands, usageOf } from "./usage";
+import { HELP, helpFor, MANUAL, optionsHelp, subcommands, topCommands, usageOf } from "./usage";
 
 type Handler = (ctx: Context) => Running<number | void>;
 
@@ -97,6 +97,7 @@ export const kubectl: Command = {
   name: "kubectl",
   description: "Control the Kubernetes cluster",
   ownHelp: true,
+  manual: MANUAL,
   execute: () => [],
   *run(args: string[], session: KubernetesSession, io: ProcessIO): Running<number | void> {
     try {

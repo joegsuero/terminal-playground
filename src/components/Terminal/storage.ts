@@ -3,7 +3,7 @@ import type { ReadyEnvironmentId } from "@/lib/environments";
 
 // docker v2: a fresh daemon starts empty, the way the lessons expect. v1 saves
 // held demo containers that clashed with them, so they are dropped.
-export const STORAGE_KEYS: Record<ReadyEnvironmentId, string> = { linux: "linux-vfs-v1", docker: "docker-engine-v2", git: "git-vfs-v1" };
+export const STORAGE_KEYS: Record<ReadyEnvironmentId, string> = { linux: "linux-vfs-v1", docker: "docker-engine-v2", git: "git-vfs-v1", kubernetes: "k8s-cluster-v1" };
 const LEGACY_KEYS = ["docker-engine-v1"];
 
 /** Saves waiting for a pause in the typing. */

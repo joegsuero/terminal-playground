@@ -25,7 +25,7 @@ const pod = (app: string) => run(`kubectl get pods -l app=${app} -o jsonpath='{.
 
 describe("the session", () => {
   it("is a shell with kubectl, k, manifests and an access to the cluster", () => {
-    expect(run("pwd; ls -A; ls manifests; alias k").out).toBe("/home/user\n.bash_history\n.bashrc\n.kube\napp\nkind.yaml\nmanifests\nconfig.yaml\ndeployment.yaml\npod.yaml\nservice.yaml\nalias k='kubectl'");
+    expect(run("pwd; ls -A; ls manifests; alias k").out).toBe("/home/user\n.bash_history\n.bashrc\n.kube\napp\nkind.yaml\nmanifests\nconfig.yaml\ndeployment.yaml\ningress.yaml\npod.yaml\nprobes.yaml\nservice.yaml\nstatefulset.yaml\nalias k='kubectl'");
     expect(run("k get nodes --no-headers | awk '{print $1, $2}'").out).toBe("kind-control-plane Ready");
     expect(run("which kubectl").out).toBe("/usr/bin/kubectl");
     expect(sh.s.getStatus()).toBe("0/0 pods running");
@@ -42,7 +42,7 @@ describe("the session", () => {
   it("is saved, small, and goes on", () => {
     web();
     const json = serializeCluster(sh.cluster);
-    expect(json.length).toBeLessThan(260_000);
+    expect(json.length).toBeLessThan(300_000);
     closeCluster(sh.cluster);
     sh = clusterShell(loadCluster(json));
     expect(run("kubectl get deploy web --no-headers").out).toMatch(/^web +3\/3 +3 +3 /);
@@ -68,6 +68,15 @@ describe("the session", () => {
     expect(run("kubectl get pods")).toMatchObject({ code: 1, err: expect.stringContaining("The connection to the server localhost:8080 was refused - did you specify the right host or port?") });
     expect(run("KUBECONFIG=.kube/other kubectl get ns --no-headers | wc -l").out).toBe("6");
     expect(run("kubectl version --client").out).toBe("Client Version: v1.31.0\nKustomize Version: v5.4.2");
+  });
+});
+
+describe("its pages", () => {
+  it("man, help and whatis know kubectl", () => {
+    expect(run("man kubectl | head -4").out).toMatch(/^kubectl: control the Kubernetes cluster\n\nUSAGE\n {4}kubectl COMMAND/);
+    expect(run("help kubectl").out).toContain("describe TYPE NAME");
+    expect(run("whatis kubectl").out).toContain("kubectl (1)");
+    expect(run("help").out).toContain("cordon          Mark node as unschedulable");
   });
 });
 
@@ -123,8 +132,9 @@ describe("kubectl apply, create and delete", () => {
   });
 
   it("reads folders, standard input and several documents", () => {
-    expect(run("kubectl apply -f manifests").out).toBe("configmap/greeting created\npod/greeter created\ndeployment.apps/web created\npod/hello created\nservice/web created");
-    expect(run("kubectl delete -f manifests --wait=false").out).toBe('configmap "greeting" deleted\npod "greeter" deleted\ndeployment.apps "web" deleted\npod "hello" deleted\nservice "web" deleted');
+    run("mkdir four && cp manifests/{config,deployment,pod,service}.yaml four");
+    expect(run("kubectl apply -f four").out).toBe("configmap/greeting created\npod/greeter created\ndeployment.apps/web created\npod/hello created\nservice/web created");
+    expect(run("kubectl delete -f four --wait=false").out).toBe('configmap "greeting" deleted\npod "greeter" deleted\ndeployment.apps "web" deleted\npod "hello" deleted\nservice "web" deleted');
     expect(run(`kubectl create -f - <<EOF\n${manifest()}EOF`).out).toBe("configmap/c created");
     expect(run(`kubectl create -f - <<EOF\n${manifest()}EOF`).err).toBe('Error from server (AlreadyExists): error when creating "STDIN": configmaps "c" already exists');
     expect(run("kubectl apply -f .kube").err).toBe("error: error reading [.kube]: recognized file extensions are [.json .yaml .yml]");

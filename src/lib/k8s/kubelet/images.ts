@@ -1,11 +1,11 @@
 /** Getting images to a node: from the registries Docker uses, from the computer's own Docker, and those of the cluster itself. */
-import { imageSpec } from "@/commands/docker/catalog";
+import { ImageConfig, imageSpec, PATH } from "@/commands/docker/catalog";
 import { detailsOf } from "@/commands/docker/files";
 import { ensureImage } from "@/commands/docker/images";
 import { executable } from "@/commands/docker/packages";
 import { digestOf, splitName } from "@/commands/docker/registry";
 import { DockerError, findImage, noise, parseRef, parseSize, refString, stableId } from "@/commands/docker/util";
-import { BINARY } from "@/lib/vfs";
+import { BINARY, FileSystemItem, newFile } from "@/lib/vfs";
 import type { DockerImage } from "@/types/types";
 import type { NodeEngine } from "../NodeEngine";
 import type { Cluster } from "../Cluster";
@@ -44,22 +44,44 @@ const system = (engine: NodeEngine, ref: string): DockerImage | undefined => {
   return { id, repository: r.repository, tag: r.tag, size, created: new Date(0).toISOString() };
 };
 
-/** Images that the documentation of Kubernetes uses, and the one of Docker Hub that each behaves like. */
-const LIKE: Record<string, { base: string; cmd?: string[]; adds?: string[] }> = {
+interface Sample {
+  /** The image of Docker Hub it is built on, or "scratch". */
+  base: string;
+  size?: string;
+  /** What it adds to the files of its base. */
+  files?: (version: string) => Record<string, FileSystemItem>;
+  config?: Partial<ImageConfig>;
+}
+/** A server alone in its image. It knows which version it is. */
+const alone = (path: string, size: string, port: number): Sample => ({ base: "scratch", size, files: (version) => ({ [path]: executable(BINARY + version) }), config: { entrypoint: [path], ports: [port] } });
+
+/** Images that the documentation of Kubernetes uses. */
+const SAMPLES: Record<string, Sample> = {
   "registry.k8s.io/nginx-slim": { base: "nginx" },
   "registry.k8s.io/nginx": { base: "nginx" },
   "registry.k8s.io/busybox": { base: "busybox" },
-  "curlimages/curl": { base: "alpine", cmd: ["curl", "--help"], adds: ["/usr/bin/curl"] },
+  "curlimages/curl": { base: "alpine", files: () => ({ "/usr/bin/curl": executable() }), config: { cmd: ["curl", "--help"] } },
+  "gcr.io/google-samples/hello-app": { ...alone("/hello-app", "28.4MB", 8080), config: { cmd: ["/hello-app"], ports: [8080] } },
+  "us-docker.pkg.dev/google-samples/containers/gke/hello-app": { ...alone("/hello-app", "28.4MB", 8080), config: { cmd: ["/hello-app"], ports: [8080] } },
+  "hashicorp/http-echo": alone("/http-echo", "8.4MB", 5678),
+  "registry.k8s.io/e2e-test-images/agnhost": { base: "alpine", size: "128MB", files: () => ({ "/agnhost": executable(), "/usr/bin/curl": executable(), "/usr/bin/dig": executable() }), config: { entrypoint: ["/agnhost"], cmd: ["pause"] } },
+  "registry.k8s.io/hpa-example": {
+    base: "debian", size: "481MB", config: { cmd: ["apache2-foreground"], ports: [80], workdir: "/var/www/html" },
+    files: () => ({ "/usr/local/bin/apache2-foreground": executable(), "/var/www/html/index.php": newFile("", '<?php\n  $x = 0.0001;\n  for ($i = 0; $i <= 1000000; $i++) {\n    $x += sqrt($x);\n  }\n  echo "OK!";\n?>\n', "root") }),
+  },
+  ...Object.fromEntries(["gcr.io/google-samples/kubernetes-bootcamp", "jocatalin/kubernetes-bootcamp"].map((name) => [name, { base: "debian", size: "211MB", files: (version) => ({ "/bootcamp": executable(BINARY + version), "/usr/bin/curl": executable() }), config: { cmd: ["/bootcamp"], ports: [8080] } } satisfies Sample])),
 };
 
 const example = (engine: NodeEngine, ref: string): DockerImage | undefined => {
   const r = parseRef(ref);
-  if (!Object.hasOwn(LIKE, r.repository)) return undefined;
-  const { base, cmd, adds = [] } = LIKE[r.repository];
-  const spec = imageSpec(base)!;
+  if (!Object.hasOwn(SAMPLES, r.repository)) return undefined;
+  const { base, files, config, size } = SAMPLES[r.repository];
+  const spec = imageSpec(base);
   const id = `sha256:${stableId(ref)}`;
-  engine.contents[id] = { base, tag: "latest", changes: Object.fromEntries(adds.map((path) => [path, executable()])), ...(cmd ? { config: { ...spec.config, cmd } } : {}) };
-  return { id, repository: r.repository, tag: r.tag, size: spec.size, created: new Date(0).toISOString() };
+  const version = r.tag.match(/^v?(\d[\d.]*)/)?.[1] ?? "1";
+  const plain = spec?.config ?? { entrypoint: [], cmd: [], env: [`PATH=${PATH}`], workdir: "", user: "", ports: [], volumes: [] };
+  engine.contents[id] = { base, tag: "latest", changes: files?.(version.replace(/^(\d+)(\.\d+)?$/, (_, major, minor) => `${major}${minor ?? ".0"}.0`)) ?? {}, ...(config ? { config: { ...plain, ...config } } : {}) };
+  return { id, repository: r.repository, tag: r.tag, size: size ?? spec!.size, created: new Date(0).toISOString() };
 };
 
 /** The image, if the node has it. What was built with Docker on this computer is on the node too. */
