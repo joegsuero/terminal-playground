@@ -10,6 +10,9 @@ export const quoteText = (s: string): string =>
     ? `$'${s.replace(/[\\']/g, "\\$&").replace(/\n/g, "\\n").replace(/\t/g, "\\t").replace(/\r/g, "\\r").replace(/[\x00-\x1f\x7f]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`)}'` // eslint-disable-line no-control-regex
     : `'${s.replace(/'/g, "'\\''")}'`;
 
+/** A word the way `set -x` shows it: quoted only if the shell would read something else. */
+export const traced = (word: string): string => (word === "" || /[\s'"\\|&;()<>{}*?[\]!$`^]|^[#~]/.test(word) ? `'${word.replace(/'/g, "'\\''")}'` : word);
+
 /** The letters `declare -p` shows for a variable, in its order. */
 export const letterFlags = (sh: ShellSession, name: string, value: Value | undefined = sh.shellVars[name]): string => {
   const own = sh.attributes[name] ?? "";

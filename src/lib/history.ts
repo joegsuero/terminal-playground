@@ -24,8 +24,11 @@ export interface Expansion {
   printOnly: boolean;
 }
 
-/** Replace what refers to the history in a line. Single quotes and a backslash protect the "!". */
-export const expandHistory = (line: string, history: string[]): Expansion => {
+/**
+ * Replace what refers to the history in a line. Single quotes, a backslash and a comment protect the "!".
+ * @param open the quote the line starts inside of, from a line before.
+ */
+export const expandHistory = (line: string, history: string[], open?: "'" | '"'): Expansion => {
   let printOnly = false;
   const last = () => {
     if (history.length === 0) throw missing(line);
@@ -40,14 +43,21 @@ export const expandHistory = (line: string, history: string[]): Expansion => {
   if (!line.includes("!")) return { line, printOnly };
 
   let out = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; ) {
+  let quoted = open === '"';
+  let i = 0;
+  if (open === "'") {
+    const end = line.indexOf("'");
+    i = end === -1 ? line.length : end + 1;
+    out = line.slice(0, i);
+  }
+  while (i < line.length) {
     const c = line[i];
     if (c === "\\") {
       out += line.slice(i, i + 2);
       i += 2;
       continue;
     }
+    if (c === "#" && !quoted && /^[\s;&|()<>]?$/.test(line[i - 1] ?? "")) return { line: out + line.slice(i), printOnly };
     if (c === '"') quoted = !quoted;
     if (c === "'" && !quoted) {
       const end = line.indexOf("'", i + 1);

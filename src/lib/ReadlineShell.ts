@@ -195,9 +195,12 @@ export class ReadlineShell {
 
   /** Draw prompt and input over what was there, however many rows it takes. */
   private draw(prompt: string, input: string, cursor: number) {
-    const text = prompt + input;
+    // A pasted tab always takes the same room, so that it is known where each row ends.
+    const shown = (part: string) => prompt + part.replace(/\t/g, "    ");
+    const text = shown(input);
+    const before = shown(input.slice(0, cursor));
     const end = this.position(text);
-    const target = this.position(prompt + input.slice(0, cursor));
+    const target = this.position(before);
     const up = this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
 
     let out = (up > 0 ? `\x1b[${up}A` : "") + "\r" + (this.column > 0 ? `\x1b[${this.column}C` : "") + "\x1b[J" + text.replace(/\n/g, "\r\n");
@@ -206,7 +209,7 @@ export class ReadlineShell {
     if (end.row > target.row) out += `\x1b[${end.row - target.row}A`;
     if (end.row !== target.row || end.col !== target.col) out += "\r" + (target.col > 0 ? `\x1b[${target.col}C` : "");
     this.term.write(out);
-    this.drawn = { text, cursor: prompt.length + cursor };
+    this.drawn = { text, cursor: before.length };
   }
 
   /** Leave the input line as it is and go to the line below it. */
@@ -323,7 +326,7 @@ export class ReadlineShell {
   private paste(data: string): number {
     const end = data.indexOf(PASTE.end);
     const text = end === -1 ? data : data.slice(0, end);
-    if (text) this.insert(text.replace(/\r\n?/g, "\n").replace(/\t/g, "    "));
+    if (text) this.insert(text.replace(/\r\n?/g, "\n"));
     if (end === -1) return data.length;
     this.pasting = false;
     // The last line break of a copied command is not part of it.

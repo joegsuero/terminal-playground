@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { ReadlineShell } from "./ReadlineShell";
 import { ShellSession } from "./ShellSession";
@@ -250,6 +250,26 @@ describe("history", () => {
   });
 });
 
+describe("a command that asks for a line", () => {
+  it.each(["cat", "read x; echo $x", "read -t 5 x; echo $x"])("%s waits for it as long as it takes", (command) => {
+    vi.useFakeTimers();
+    try {
+      const { screen, session } = open(80);
+      screen.type(`clear; ${command}\r`);
+      vi.advanceTimersByTime(3000);
+      for (const key of "hola") {
+        screen.type(key);
+        vi.advanceTimersByTime(300);
+      }
+      screen.type("\r");
+      expect(screen.text.slice(0, 2)).toEqual(["hola", "hola"]);
+      expect(session.commandHistory).toEqual([`clear; ${command}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("paste", () => {
   it("of several lines waits for Enter", () => {
     const { screen, session } = open(80);
@@ -257,6 +277,14 @@ describe("paste", () => {
     expect(session.commandHistory).toEqual([]);
     screen.type("\r");
     expect(screen.text.slice(-3)).toEqual(["a", "b", "me$"]);
+  });
+
+  it("keeps tabs, for Makefiles and <<-", () => {
+    const { screen, session } = open(80);
+    screen.type("\x1b[200~cat > a <<-X\n\tone\ttwo\n\tX\x1b[201~");
+    expect(screen.text.slice(0, 3)).toEqual(["me$ cat > a <<-X", "    one    two", "    X"]);
+    screen.type("\x1b[A\x1b[B\r");
+    expect(session.getFile("a")?.content).toBe("one\ttwo\n");
   });
 });
 

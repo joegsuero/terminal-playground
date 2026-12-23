@@ -28,7 +28,7 @@ import { modeToNumber, modeToString } from "./mode";
 import { SIGNALS, Exit, Interrupt, IO, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
 import { LONG_OPTIONS, SET_ALWAYS, SET_AT_PROMPT, SHOPT_AT_PROMPT } from "./shellOptions";
 import type { ReplSession, Attachable, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
-import { expandHistory, remembered } from "./history";
+import { expandHistory, Expansion, remembered } from "./history";
 import { Incomplete, List, Node, parse, SyntaxFailure, RESERVED } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, itemsOf, textOfVar, Value, withItem } from "./variables";
@@ -948,7 +948,7 @@ export class ShellSession implements ReplSession {
     let line = this.pending ? input : input.trim();
     let echo: string | undefined;
     try {
-      const { line: expanded, printOnly } = this.options.has("H") ? expandHistory(line, this.commandHistory) : { line, printOnly: false };
+      const { line: expanded, printOnly } = this.withHistory(line);
       if (expanded !== line) echo = line = expanded;
       if (printOnly) {
         this.remember(line);
@@ -978,6 +978,30 @@ export class ShellSession implements ReplSession {
     this.pending = "";
     this.remember(typed);
     return { ...this.launch(program, source ?? line), echo, source };
+  }
+
+  /** Lines with `!!` and its family replaced, but for those inside a here-document. */
+  private withHistory(typed: string): Expansion {
+    if (!this.options.has("H")) return { line: typed, printOnly: false };
+    let before = this.pending;
+    let printOnly = false;
+    const done = typed.split("\n").map((line) => {
+      const open = before && line.includes("!") ? this.openAfter(before) : undefined;
+      const expansion = open === "<<" ? { line, printOnly: false } : expandHistory(line, this.commandHistory, open);
+      before += (before && "\n") + expansion.line;
+      printOnly ||= expansion.printOnly;
+      return expansion.line;
+    });
+    return { line: done.join("\n"), printOnly };
+  }
+
+  /** The quote or here-document that `source` leaves open. */
+  private openAfter(source: string): Incomplete["open"] {
+    try {
+      parse(source, (name) => this.aliases[name], this.shopts.has("extglob"));
+    } catch (e) {
+      if (e instanceof Incomplete) return e.open;
+    }
   }
 
   /** Keep a line in the history, if HISTCONTROL lets it. */
@@ -1016,7 +1040,7 @@ export class ShellSession implements ReplSession {
     const { next, done, ...first } = pass({ next: stream?.delay ?? null, done: !stream, ...result });
     // Leaving is not a failure, whatever the last command in there ended with.
     if (done) return run === guest.opener ? { ...first, code: 0 } : first;
-    return { ...first, stream: { delay: next ?? 0, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), signal: () => {
+    return { ...first, stream: { delay: next, tick: (answer) => pass(run!.tick(answer)), interrupt: () => run!.interrupt(), signal: () => {
           const step = run!.signal ? run!.signal() : { lines: run!.interrupt(), next: null, done: true };
           return step && pass(step);
         }, suspend: () => run!.suspend?.() ?? [] } };
@@ -1042,7 +1066,7 @@ export class ShellSession implements ReplSession {
     /** The command in the list of processes, once it takes its time. */
     let process: Process | undefined;
     let killed = "";
-    let last: Pause | undefined;
+    let last: { pause: Pause; due: number } | undefined;
 
     /** Resume it, and say what it printed and why it stopped. */
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
@@ -1067,7 +1091,8 @@ export class ShellSession implements ReplSession {
       if (done) lines.push(...this.jobNews());
       if (done && value !== "exit") lines.push(...this.beforePrompt());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
-      const pause = (last = value as Pause);
+      const pause = value as Pause;
+      last = { pause, due: Date.now() + (waitOf(pause) ?? 0) };
       if (!process && source && this.interactive && !this.jobs.foreground) {
         process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: shell.current || source, ...this.whereabouts() });
         process.kill = (signal) => {
@@ -1113,7 +1138,7 @@ export class ShellSession implements ReplSession {
             return: (code: number) => status(running.return() ?? { done: true, value: code }),
           } as unknown as Running;
           const taken = process ?? this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command: source });
-          this.jobs.pause(this.jobs.start(taken, source, body, false), last);
+          this.jobs.pause(Object.assign(this.jobs.start(taken, source, body, false), last));
           process = undefined;
           this.lastExit = lastExit;
         }
@@ -1123,7 +1148,7 @@ export class ShellSession implements ReplSession {
       },
     };
     const { next, done, ...first } = step(() => running.next());
-    return done ? first : { ...first, stream: { ...stream, delay: next ?? 0 } };
+    return done ? first : { ...first, stream: { ...stream, delay: next } };
   }
 
   /** Whether a signal does nothing here: `trap '' INT`. */

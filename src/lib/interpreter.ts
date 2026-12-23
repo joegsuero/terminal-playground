@@ -31,7 +31,7 @@ import {
 import { SHELL_COMMANDS, type ShellSession } from "./ShellSession";
 import { expandPrompt } from "./prompt";
 import { SET_ALWAYS, SHOPT_ALWAYS } from "./shellOptions";
-import { letterFlags, menu, quoteText, splitFields, splitPath } from "./shellText";
+import { letterFlags, menu, quoteText, splitFields, splitPath, traced } from "./shellText";
 import { BINARY, type FileSystemItem, programIn } from "./vfs";
 import { itemAt, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
 import { Assignment, List, makeWord, Node, parse, Part, Pipeline, Redirection, SyntaxFailure, Word } from "./syntax";
@@ -64,6 +64,8 @@ export class Interpreter {
   private streams: { fd: number; src?: string; io: IO; kept?: boolean }[] = [];
   /** Exit status of the last $(...), which is the status of a bare assignment. */
   private substitutionStatus = 0;
+  /** How many $(...) deep it is: `set -x` shows it with as many + signs. */
+  private depth = 0;
 
   constructor(
     readonly sh: ShellSession,
@@ -72,6 +74,13 @@ export class Interpreter {
   ) {}
 
   // ---- Messages -------------------------------------------------------------
+
+  /** What `set -x` says before a command runs. */
+  private trace(text: string, io: IO) {
+    if (!this.sh.options.has("x")) return;
+    const sign = textOfVar(this.sh.getVar("PS4")) ?? "+ ";
+    io.err.write({ ...rawText(`${sign.slice(0, 1).repeat(this.depth)}${sign}${text}\n`, "error"), info: true });
+  }
 
   /** "bash: " at the prompt, "script.sh: line 3: " in a script. */
   where(): string {
@@ -352,6 +361,7 @@ export class Interpreter {
         let status = 0;
         const items = n.items ? yield* this.words(n.items, inner) : [...this.sh.positional];
         for (const item of items) {
+          this.trace(`for ${n.name} in ${(n.items ?? []).map((w) => w.raw).join(" ") || '"$@"'}`, io);
           this.sh.setVar(n.name, item);
           const turn = yield* this.turn(n.body, inner);
           status = turn.status;
@@ -361,17 +371,18 @@ export class Interpreter {
       }
       case "cfor": {
         let status = 0;
-        yield* this.arithmetic(n.init, inner);
-        while (n.test.trim() === "" || (yield* this.arithmetic(n.test, inner)) !== 0) {
+        yield* this.arithmetic(n.init, inner, true);
+        while (n.test.trim() === "" || (yield* this.arithmetic(n.test, inner, true)) !== 0) {
           const turn = yield* this.turn(n.body, inner);
           status = turn.status;
           if (turn.stop) break;
-          yield* this.arithmetic(n.step, inner);
+          yield* this.arithmetic(n.step, inner, true);
         }
         return status;
       }
       case "case": {
         const subject = yield* this.text(n.subject, inner);
+        this.trace(`case ${n.subject.raw} in`, io);
         const flags = this.sh.shopts.has("nocasematch") ? "i" : "";
         let status = 0;
         let falling = false;
@@ -390,14 +401,14 @@ export class Interpreter {
         return 0;
       case "arith":
         yield* this.about(`((${n.src}))`, io);
-        return Number((yield* this.arithmetic(n.src, inner)) === 0);
+        return Number((yield* this.arithmetic(n.src, inner, true)) === 0);
       case "test": {
         const operands: Operand[] = [];
         for (const w of n.words) {
           const operator = /^(&&|\|\||[()<>])$/.test(w.raw);
           operands.push({ text: yield* this.text(w, inner), pattern: yield* this.pattern(w, inner), regex: operands[operands.length - 1]?.text === "=~" ? yield* this.regex(w, inner) : undefined, operator });
         }
-        return Number(!check(operands, this.sh.conditionScope, true));
+        return Number(!check(operands, this.sh.conditionScope, true, (term) => this.trace(`[[ ${term} ]]`, io)));
       }
     }
   }
@@ -406,6 +417,7 @@ export class Interpreter {
   private *select(n: Node & { kind: "select" }, io: IO): Running {
     const items = n.items ? yield* this.words(n.items, io) : [...this.sh.positional];
     if (items.length === 0) return 0;
+    this.trace(`select ${n.name} in ${(n.items ?? []).map((w) => w.raw).join(" ") || '"$@"'}`, io);
     const say = (text: string) => io.err.write({ ...rawText(text, "error"), info: true });
     let status = 0;
     for (let ask = true; ; ) {
@@ -456,9 +468,11 @@ export class Interpreter {
     }
   }
 
-  *arithmetic(src: string, io: IO): Running {
+  /** @param shown whether `set -x` shows it: the ones between (( and )). */
+  *arithmetic(src: string, io: IO, shown = false): Running {
     // $(...) and ${...} inside are expanded first, like in double quotes.
     const text = /[$`]/.test(src) ? yield* this.text(makeWord('"' + src.replace(/"/g, "") + '"'), io) : src;
+    if (shown && text.trim()) this.trace(`(( ${text.trim()} ))`, io);
     return evaluate(text, this.sh.arithScope);
   }
 
@@ -487,9 +501,11 @@ export class Interpreter {
         next = Number(key) + 1;
       }
       this.sh.setVar(a.name, value);
+      this.trace(`${a.name}${a.append ? "+" : ""}=(${a.value.map((w) => w.raw).join(" ")})`, io);
       return;
     }
     let value = yield* this.text(a.value, io, true);
+    this.trace(`${a.name}${a.index ? `[${a.index.raw}]` : ""}${a.append ? "+" : ""}=${value && traced(value)}`, io);
     if (a.index) {
       const key = yield* this.key(old, yield* this.text(a.index, io), io);
       this.sh.setVar(a.name, withItem(old, key, (a.append ? itemAt(old, key) ?? "" : "") + value));
@@ -511,10 +527,7 @@ export class Interpreter {
     }
 
     this.sh.lastWord = last;
-    if (this.sh.options.has("x")) {
-      const quoted = argv.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w}'`));
-      io.err.write({ ...rawText(`+ ${quoted.join(" ")}\n`, "error"), info: true });
-    }
+    if (n.assignments.length === 0) this.trace(argv.map(traced).join(" "), io);
 
     if (n.declared) {
       const status = yield* this.call(argv, io);
@@ -529,6 +542,7 @@ export class Interpreter {
       yield* this.assign(a, io, true);
       delete this.sh.shellVars[a.name];
     }
+    this.trace(argv.map(traced).join(" "), io);
     try {
       return yield* this.call(argv, io);
     } finally {
@@ -603,7 +617,13 @@ export class Interpreter {
       }
 
       let input = io.in?.rest();
-      if (io.in === null && this.isLive(io, true) && command.readsKeyboard?.(args)) input = yield* this.typed();
+      if (io.in === null && this.isLive(io, true) && command.readsKeyboard?.(args)) {
+        if (command.byLine?.(args)) {
+          yield* this.typed((line) => write(command.execute(args, this.sh, this.sh.commandHistory, line)));
+          return status();
+        }
+        input = yield* this.typed();
+      }
       write(command.execute(args, this.sh, this.sh.commandHistory, input));
       return status();
     }
@@ -617,12 +637,13 @@ export class Interpreter {
   }
 
   /** Lines typed until Ctrl+D: what `cat` and friends read with no file. */
-  *typed(): Running<string> {
+  *typed(each?: (line: string) => void): Running<string> {
     let text = "";
     for (;;) {
       const line = yield { ask: { prompt: "" } };
       if (line === null || line === undefined) return text;
       text += line + "\n";
+      each?.(line + "\n");
     }
   }
 
@@ -1022,7 +1043,12 @@ export class Interpreter {
     const inner: IO = { ...io, out: capture };
     // $(< file) is its content.
     const file = p.src.match(/^\s*<\s*([^\s<>|;&()]+)\s*$/)?.[1];
-    this.substitutionStatus = yield* this.isolated((own) => this.source(file ? `cat < ${file}` : p.src, own), inner);
+    this.depth++;
+    try {
+      this.substitutionStatus = yield* this.isolated((own) => this.source(file ? `cat < ${file}` : p.src, own), inner);
+    } finally {
+      this.depth--;
+    }
     this.sh.interactive = interactive;
     this.sh.lastExit = this.substitutionStatus;
     return capture.text.replace(/\n+$/, "");

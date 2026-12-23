@@ -384,15 +384,19 @@ const nc: Command = {
     };
     if (f.unknown) return fail(`nc: invalid option -- '${f.unknown}'\nusage: nc [-46CDdFhklNnrStUuvZz] [-I length] [-i interval] [-M ttl]\n\t  [-m minttl] [-O length] [-P proxy_username] [-p source_port]\n\t  [-q seconds] [-s sourceaddr] [-T keyword] [-V rtable] [-W recvlimit]\n\t  [-w timeout] [-X proxy_protocol] [-x proxy_address[:port]]\n\t  [destination] [port]`);
     if (f.has("l")) return fail("nc: the playground has no other computer to connect to this one: -l is not available");
-    const [name, ports] = f.operands;
-    if (ports === undefined) return fail(name === undefined ? "usage: nc [-46CDdFhklNnrStUuvZz] [-w timeout] [destination] [port]" : "nc: missing port number");
-    const [first, last = first] = ports.split("-").map(Number);
-    if (!(first > 0 && last <= 65_535 && last >= first)) return fail(`nc: port number invalid: ${ports}`);
+    const [name, ...ports] = f.operands;
+    if (ports.length === 0) return fail(name === undefined ? "usage: nc [-46CDdFhklNnrStUuvZz] [-w timeout] [destination] [port]" : "nc: missing port number");
+    const wanted: number[] = [];
+    for (const range of ports) {
+      const [first, last = first] = range.split("-").map(Number);
+      if (!(first > 0 && last <= 65_535 && last >= first)) return fail(`nc: port number invalid: ${range}`);
+      for (let port = first; port <= Math.min(last, first + 1023); port++) wanted.push(port);
+    }
     const address = resolve(session, name);
     const kind = f.has("u") ? "udp" : "tcp";
-    if (!address) return fail(`nc: getaddrinfo for host "${name}" port ${ports}: Name or service not known`);
+    if (!address) return fail(`nc: getaddrinfo for host "${name}" port ${ports[0]}: Name or service not known`);
     let any = false;
-    for (let port = first; port <= Math.min(last, first + 1023); port++) {
+    for (const port of wanted) {
       const found = reach(session, name, port);
       const where = f.has("n") || name === address ? name : `${name} (${address})`;
       if (found !== "open") {

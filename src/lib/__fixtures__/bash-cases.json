@@ -1533,6 +1533,21 @@
       "script": "#!/bin/bash\n# Number guessing driven by a pipe\nsecret=42\nguess() {\n  local n tries=0\n  while read -rp \"guess: \" n; do\n    ((tries++))\n    if ! [[ $n =~ ^[0-9]+$ ]]; then echo \"not a number: $n\"; continue; fi\n    if (( n < secret )); then echo higher\n    elif (( n > secret )); then echo lower\n    else echo \"found in $tries\"; return; fi\n  done\n  echo \"out of guesses\"\n}\nprintf '%s\\n' 10 abc 90 42 | guess\necho 1 | guess",
       "output": "higher\nnot a number: abc\nlower\nfound in 4\nhigher\nout of guesses\n",
       "status": 0
+    },
+    {
+      "script": "cat > x.sh <<'E'\nx=1; y=(a b); y[2]=\"c d\"\nz=$x cat < /dev/null\nfor i in 1 2; do :; done\nif [[ $x == 1 && -n a ]]; then ((x++)); fi\ncase $x in 2) a=$(echo \"$(echo hi)\");; esac\nx+=5\nfor ((i=0;i<1;i++)); do :; done\necho \"a b\" 'it'\\''s' > /dev/null\nE\nbash -x x.sh 2>&1; bash -xc 'v=hi; [ \"$v\" = hi ] && y=\"${v}s *\"' 2>&1",
+      "output": "+ x=1\n+ y=(a b)\n+ y[2]='c d'\n+ z=1\n+ cat\n+ for i in 1 2\n+ :\n+ for i in 1 2\n+ :\n+ [[ 1 == 1 ]]\n+ [[ -n a ]]\n+ (( x++ ))\n+ case $x in\n+++ echo hi\n++ echo hi\n+ a=hi\n+ x+=5\n+ (( i=0 ))\n+ (( i<1 ))\n+ :\n+ (( i++ ))\n+ (( i<1 ))\n+ echo 'a b' 'it'\\''s'\n+ v=hi\n+ '[' hi = hi ']'\n+ y='his *'\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'echo no' > g.sh; echo 'if x' > bad.sh; bash -n g.sh; echo $?; bash -n bad.sh 2>&1; echo $?; bash -o pipefail -c 'false | true'; echo $?; bash -euo pipefail -c 'echo $nope' 2>&1",
+      "output": "0\nbad.sh: line 2: syntax error: unexpected end of file\n2\n1\nbash: line 1: nope: unbound variable\n",
+      "status": 1
+    },
+    {
+      "script": "x=\"hello world\"; [[ $x =~ ^[0-9]+$ && $x -gt 5 ]] && echo y || echo n; [[ -n $x || $x -gt 1 ]] && echo ok",
+      "output": "n\nok\n",
+      "status": 0
     }
   ]
 }

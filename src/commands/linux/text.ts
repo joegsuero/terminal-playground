@@ -28,6 +28,7 @@ export const cat: Command = {
   name: "cat",
   description: "Print files, one after another",
   readsKeyboard: fromKeyboard(""),
+  byLine: (args) => args.length === 0,
   execute: (args, fs: CommandFs, _history, stdin) => {
     const f = parseFlags(args, { bool: "nbsEATvetu", long: ["number", "number-nonblank", "squeeze-blank", "show-ends", "show-tabs", "show-all", "show-nonprinting"] });
     if (f.unknown) return [badFlag("cat", f.unknown)];
@@ -100,6 +101,7 @@ export const rev: Command = {
   name: "rev",
   description: "Reverse the characters of every line",
   readsKeyboard: fromKeyboard(""),
+  byLine: () => true,
   execute: (args, fs: CommandFs, _history, stdin) => {
     const { sources, problems } = readSources(fs, args, stdin, (n, why) => `rev: cannot open ${n}: ${why}`);
     return [...problems, ...lines(sources.flatMap((s) => linesOf(s.content).map((l) => [...l].reverse().join(""))))];
@@ -406,6 +408,7 @@ export const tr: Command = {
   name: "tr",
   description: "Replace or delete characters",
   readsKeyboard: () => true,
+  byLine: () => true,
   execute: (args, _fs, _history, stdin) => {
     const f = parseFlags(args, { bool: "cCdst", long: ["complement", "delete", "squeeze-repeats", "truncate-set1"] });
     if (f.unknown) return [badFlag("tr", f.unknown)];
