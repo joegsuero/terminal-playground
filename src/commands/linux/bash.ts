@@ -37,7 +37,11 @@ const shell = (name: "bash" | "sh"): Command => ({
       return yield* io.interpreter.script(setup + file.content, args[i], args.slice(i + 1), io);
     }
     if (io.in) return yield* io.interpreter.script(setup + io.in.rest(), name, [], io);
-    io.write([note(`You are already in a shell. Use "${name} script.sh" to run a script.`)]);
+    if (!session.interactive) return;
+    const shell = session.openShell();
+    shell.shellName = name;
+    yield { attach: shell };
+    return shell.lastExit;
   },
 });
 

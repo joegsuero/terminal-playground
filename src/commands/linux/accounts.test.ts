@@ -8,7 +8,7 @@ const run = (cmd: string) => sh.execute(cmd).lines.map((l) => l.content).join("\
 /** What a line says, and its exit status, without the notes of the simulator. */
 const both = (cmd: string) => {
   const { lines } = sh.execute(cmd);
-  return `${lines.filter((l) => l.segments?.[0]?.color !== "note").map((l) => l.content).join("\n")}\n=> ${sh.lastExit}`;
+  return `${lines.filter((l) => l.segments?.[0]?.color !== "note").map((l) => l.content).join("\n")}\n=> ${sh.current.lastExit}`;
 };
 
 /** Answer the questions of a command. Returns everything it said, questions too. */

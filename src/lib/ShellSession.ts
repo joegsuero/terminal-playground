@@ -148,7 +148,6 @@ export class ShellSession implements ReplSession {
   /** Who runs the commands. `sudo` and `su` change it. */
   user: User;
   /** Users to go back to when the shells `su` and `sudo -i` opened are left. */
-  private outer: { user: User; envVars: Record<string, string>; cwd: string }[] = [];
   /** Permission bits new files do not get. */
   umask = 0o022;
   /** Why the last change to a file was refused. */
@@ -915,20 +914,30 @@ export class ShellSession implements ReplSession {
 
   // ---- Users ----------------------------------------------------------------
 
-  /** Open a shell as another user, until `exit`. A login shell starts at home. */
-  /** @param named whether $USER becomes theirs too. */
-  enterUser(user: User, login: boolean, named = login): void {
-    this.outer.push({ user: this.user, envVars: { ...this.envVars }, cwd: this.cwd });
-    this.user = user;
-    Object.assign(this.envVars, { HOME: user.home, ...(named ? { USER: user.name, LOGNAME: user.name } : {}) });
-    if (login) this.setCurrentPath(this.vfs.isDir(user.home) ? user.home : "/");
-  }
-
-  private leaveUser(): boolean {
-    const back = this.outer.pop();
-    if (!back) return false;
-    Object.assign(this, back);
-    return true;
+  /**
+   * The shell that `bash`, `su` or `sudo -i` open in this one: a command gives it
+   * with `{ attach }`, and goes on when it is left. A login shell starts at home.
+   * @param named whether $USER becomes theirs too.
+   */
+  openShell(user: User = this.user, login = false, named = login): ShellSession {
+    const shell = this.fork();
+    const own = {
+      user, functions: {}, aliases: {}, attributes: {}, traps: {}, readonly: new Set<string>(), dirStack: [], calls: [], pipeStatus: ["0"], locals: [], positional: [], script: undefined, subshell: 0,
+      options: new Set(SET_AT_PROMPT), shopts: new Set(SHOPT_AT_PROMPT), startedAt: Date.now(), lastExit: 0, busy: false, io: { in: null, out: this.screen, err: this.screen.stderr },
+    };
+    Object.assign(shell, own);
+    // Only what is exported goes in, and what every new shell has.
+    shell.shellVars = { OPTIND: "1", ...Object.fromEntries(["PS1", "PS2", "HISTCONTROL", "HISTSIZE", "HISTFILESIZE"].flatMap((n) => (this.shellVars[n] === undefined ? [] : [[n, this.shellVars[n]]]))) };
+    if (user !== this.user) Object.assign(shell.envVars, { HOME: user.home, ...(named ? { USER: user.name, LOGNAME: user.name } : {}) });
+    if (login) shell.setCurrentPath(this.vfs.isDir(user.home) ? user.home : "/");
+    const startup = shell.getFile(`${user.home}/.bashrc`)?.content;
+    if (startup) {
+      // They write on the same screen: what is on it stays.
+      const written = this.screen.flush();
+      shell.runQuietly(startup);
+      for (const l of written) this.screen.write(l.partial ? { ...l, partial: undefined, raw: true } : l);
+    }
+    return shell;
   }
 
   // ---- Execution ----------------------------------------------------------
@@ -1164,7 +1173,7 @@ export class ShellSession implements ReplSession {
     } catch (e) {
       if (e instanceof Exit) {
         this.lastExit = e.code;
-        return this.leaveUser() ? undefined : "exit";
+        return "exit";
       }
       if (e instanceof Interrupt) {
         this.lastExit = 128 + (SIGNALS[e.signal] ?? 2);

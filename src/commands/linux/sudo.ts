@@ -32,6 +32,14 @@ function* runAs(session: ShellSession, io: ProcessIO, user: User, words: string[
   }
 }
 
+/** Open the shell of a user until they leave it, or let it read its commands when there is no keyboard. */
+export function* openShell(session: ShellSession, io: ProcessIO, user: User, login: boolean, named = login): Running {
+  if (io.in || !session.interactive) return yield* runAs(session, io, user, [shellOf(session, user.shell)], {}, login && session.vfs.isDir(user.home) ? user.home : session.cwd);
+  const shell = session.openShell(user, login, named);
+  yield { attach: shell };
+  return shell.lastExit;
+}
+
 /** The program of a user's shell, or sh where that one is missing (Alpine has no bash). */
 const shellOf = (session: ShellSession, path = "/bin/sh") => {
   const name = path.split("/").pop()!;
@@ -71,7 +79,7 @@ function* become(args: string[], session: ShellSession, io: ProcessIO, asker: Us
   }
   authLog(session, "su", `(to ${name}) ${asker.name} on ${tty}`);
   const command = f.get("c", "command");
-  if (command === undefined) return session.enterUser(user, login, login || user.uid !== 0);
+  if (command === undefined) return yield* openShell(session, io, user, login, login || user.uid !== 0);
   return yield* runAs(session, io, user, [shellOf(session, f.get("s", "shell") ?? user.shell), "-c", command, ...f.operands.slice(1)], {}, login && session.vfs.isDir(user.home) ? user.home : session.cwd);
 }
 
@@ -279,8 +287,7 @@ export const sudo: Command = {
         io.write(lines(["This account is currently not available."]));
         return 1;
       }
-      session.enterUser(target, has("i"), true);
-      return;
+      return yield* openShell(session, io, target, has("i"), true);
     }
     // Its shell takes the place of this one, so it cannot run inside.
     if (path === "/usr/bin/su") return yield* become(rest, session, io, target);
