@@ -1,7 +1,7 @@
 /** The volumes of a pod: directories of its node. */
 import { transfer } from "@/lib/mounts";
 import { modeToString } from "@/lib/mode";
-import { newFile } from "@/lib/vfs";
+import { newDirectory, newFile } from "@/lib/vfs";
 import type { Cluster } from "../Cluster";
 import type { NodeEngine } from "../NodeEngine";
 import type { Container, Loose, Pod, Volume } from "../types";
@@ -71,13 +71,22 @@ const versionOf = (cluster: Cluster, pod: Pod, v: Loose): string => {
   return sources.map((s: Loose) => (s.configMap ? cluster.find("ConfigMap", pod.metadata.namespace, s.configMap.name) : s.secret ? cluster.find("Secret", pod.metadata.namespace, s.secret.secretName ?? s.secret.name) : undefined)?.metadata.resourceVersion ?? "").join(",");
 };
 
+/** Make a directory of the node, with the ones above it: they belong to root. */
+export const makeDirectory = (engine: NodeEngine, path: string, mode = "drwxr-xr-x") => {
+  const parts = path.split("/").slice(1);
+  parts.forEach((_, i) => {
+    const at = `/${parts.slice(0, i + 1).join("/")}`;
+    if (!engine.host.exists(at)) engine.host.put(at, newDirectory("", i === parts.length - 1 ? mode : "drwxr-xr-x", "root"));
+  });
+};
+
 const write = (engine: NodeEngine, dir: string, files: Files, mode: number) => {
   const { host } = engine;
-  host.mkdir(dir, true);
+  makeDirectory(engine, dir);
   for (const old of host.list(dir)) if (!Object.keys(files).some((f) => f.split("/")[0] === old.name)) host.remove(`${dir}/${old.name}`, true);
   for (const [path, f] of Object.entries(files)) {
     const at = `${dir}/${path}`;
-    host.mkdir(at.slice(0, at.lastIndexOf("/")), true);
+    makeDirectory(engine, at.slice(0, at.lastIndexOf("/")));
     host.put(at, newFile("", f.content, "root", modeToString(f.mode ?? mode, "-")));
   }
 };
@@ -99,16 +108,13 @@ export const mountVolumes = (cluster: Cluster, engine: NodeEngine, pod: Pod): st
       if (type === "Directory" && item?.type !== "directory") return refuse("directory");
       if (type === "File" && item?.type !== "file") return refuse("file");
       if (type === "FileOrCreate" && !item) engine.host.writeFile(at, "");
-      else if (!item) engine.host.mkdir(at, true);
+      else if (!item) makeDirectory(engine, at);
     } else if (isWritten(v)) {
       const files = filesOfSource(cluster, pod, v);
       if (typeof files === "string") return `MountVolume.SetUp failed for volume "${v.name}" : ${files}`;
       write(engine, at, files, v.configMap?.defaultMode ?? v.secret?.defaultMode ?? v.projected?.defaultMode ?? 0o644);
       seen[v.name] = versionOf(cluster, pod, v);
-    } else if (!engine.host.exists(at)) {
-      engine.host.mkdir(at, true);
-      engine.host.chmod(at, "drwxrwxrwx");
-    }
+    } else makeDirectory(engine, at, "drwxrwxrwx");
   }
   return null;
 };
@@ -138,12 +144,12 @@ export const mountsOf = (cluster: Cluster, engine: NodeEngine, pod: Pod, c: Cont
       if (isWritten(v)) {
         // A copy: these files do not follow the ConfigMap any more.
         source = `${podDirectory(pod)}/volume-subpaths/${v.name}/${c.name}/${i}`;
-        engine.host.mkdir(source.slice(0, source.lastIndexOf("/")), true);
+        makeDirectory(engine, source.slice(0, source.lastIndexOf("/")));
         engine.host.remove(source, true);
         transfer(engine.host, part, engine.host, source);
       } else {
         source = part;
-        if (!engine.host.exists(source)) engine.host.mkdir(source, true);
+        makeDirectory(engine, source);
       }
     }
     return `${source}:${m.mountPath.replace(/(.)\/+$/, "$1")}${m.readOnly || isWritten(v) || v.persistentVolumeClaim?.readOnly ? ":ro" : ""}`;

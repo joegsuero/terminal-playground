@@ -1,4 +1,5 @@
 /** Getting images to a node: from the registries Docker uses, from the computer's own Docker, and those of the cluster itself. */
+import { imageSpec } from "@/commands/docker/catalog";
 import { detailsOf } from "@/commands/docker/files";
 import { ensureImage } from "@/commands/docker/images";
 import { executable } from "@/commands/docker/packages";
@@ -43,6 +44,24 @@ const system = (engine: NodeEngine, ref: string): DockerImage | undefined => {
   return { id, repository: r.repository, tag: r.tag, size, created: new Date(0).toISOString() };
 };
 
+/** Images that the documentation of Kubernetes uses, and the one of Docker Hub that each behaves like. */
+const LIKE: Record<string, { base: string; cmd?: string[]; adds?: string[] }> = {
+  "registry.k8s.io/nginx-slim": { base: "nginx" },
+  "registry.k8s.io/nginx": { base: "nginx" },
+  "registry.k8s.io/busybox": { base: "busybox" },
+  "curlimages/curl": { base: "alpine", cmd: ["curl", "--help"], adds: ["/usr/bin/curl"] },
+};
+
+const example = (engine: NodeEngine, ref: string): DockerImage | undefined => {
+  const r = parseRef(ref);
+  if (!Object.hasOwn(LIKE, r.repository)) return undefined;
+  const { base, cmd, adds = [] } = LIKE[r.repository];
+  const spec = imageSpec(base)!;
+  const id = `sha256:${stableId(ref)}`;
+  engine.contents[id] = { base, tag: "latest", changes: Object.fromEntries(adds.map((path) => [path, executable()])), ...(cmd ? { config: { ...spec.config, cmd } } : {}) };
+  return { id, repository: r.repository, tag: r.tag, size: spec.size, created: new Date(0).toISOString() };
+};
+
 /** The image, if the node has it. What was built with Docker on this computer is on the node too. */
 export const imageOn = (cluster: Cluster, engine: NodeEngine, ref: string): DockerImage | undefined => {
   const here = findImage(engine, ref) ?? system(engine, ref);
@@ -70,8 +89,11 @@ export const sizeOf = (image: DockerImage) => Math.round(parseSize(image.size) *
 
 /** Pull it. Returns what the runtime says when it cannot. */
 export const pullImage = (engine: NodeEngine, cluster: Cluster, ref: string): { image: DockerImage } | { problem: string } => {
-  const mine = Object.hasOwn(SYSTEM_IMAGES, ref) && imageOn(cluster, engine, ref);
-  if (mine) return { image: mine };
+  const mine = system(engine, ref) ?? example(engine, ref);
+  if (mine) {
+    put(engine, mine);
+    return { image: mine };
+  }
   const name = longName(ref);
   const failed = `failed to pull and unpack image "${name}": failed to resolve reference "${name}"`;
   const { domain, path } = splitName(parseRef(ref).repository);

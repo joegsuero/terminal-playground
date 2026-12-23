@@ -159,8 +159,8 @@ class PodWorker {
       case "running":
         return this.watch(c, r, init);
       case "exited":
-        // An init container that did its work lets the next one start at once.
-        if (r.due <= now || (init && r.ended!.exitCode === 0)) this.afterEnd(c, r, init);
+        // What is not started again is done at once.
+        if (r.due <= now || !this.startsAgain(c, r, init)) this.afterEnd(c, r, init);
         return;
       case "backoff":
         if (r.due <= now) {
@@ -298,12 +298,15 @@ class PodWorker {
     this.wait(r, "backoff", ms);
   }
 
-  private afterEnd(c: Container, r: ContainerRun, init: boolean): void {
-    r.waiting = undefined;
+  private startsAgain(c: Container, r: ContainerRun, init: boolean): boolean {
     const { restartPolicy = "Always" } = this.pod.spec!;
     const good = r.ended!.exitCode === 0;
-    const again = isSidecar(c) || (init ? !good && restartPolicy !== "Never" : restartPolicy === "Always" || (restartPolicy === "OnFailure" && !good));
-    if (!again) return void (r.step = "done");
+    return isSidecar(c) || (init ? !good && restartPolicy !== "Never" : restartPolicy === "Always" || (restartPolicy === "OnFailure" && !good));
+  }
+
+  private afterEnd(c: Container, r: ContainerRun, init: boolean): void {
+    r.waiting = undefined;
+    if (!this.startsAgain(c, r, init)) return void (r.step = "done");
     if (this.cluster.now() - r.startedAt! > FORGIVEN) r.crashes = 0;
     // The first time it is started again at once.
     if (r.crashes++ === 0) return this.next(r, 0);
@@ -321,14 +324,16 @@ class PodWorker {
     const now = cluster.now();
     if (run.endAt === undefined) {
       let deaf = false;
+      let ran = false;
       for (const c of [...pod.spec!.containers, ...(pod.spec!.initContainers ?? [])]) {
         const r = run.containers[c.name];
         if (r?.step !== "running") continue;
+        ran = true;
         this.event(c, "Normal", "Killing", `Stopping container ${c.name}`);
         if (!this.end(c, r)) deaf = true;
       }
       // One that does not listen gets the whole grace period before it is killed.
-      run.endAt = deaf ? Date.parse(pod.metadata.deletionTimestamp!) + CLEANUP : now + CLEANUP;
+      run.endAt = deaf ? Date.parse(pod.metadata.deletionTimestamp!) + CLEANUP : now + (ran ? CLEANUP : 0);
     }
     if (run.endAt > now) {
       cluster.wakeAt(run.endAt);
