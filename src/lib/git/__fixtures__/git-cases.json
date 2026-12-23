@@ -1770,7 +1770,7 @@
   {"name": "log dates and people", "lines": [
     ["mkdir repo && cd repo && git init -q", "", 0],
     ["for i in 1 2 3 4; do echo $i > f; git add f; GIT_AUTHOR_DATE=\"2026-01-0$i 10:00:00 +0200\" GIT_COMMITTER_DATE=\"2026-01-0$i 10:00:00 +0200\" git commit -qm \"Day $i\" --author=\"P$((i%2)) <p$((i%2))@example.com>\"; done", "", 0],
-    ["git log --since=2026-01-03 --format=%s", "Day 4\nDay 3\n", 0],
+    ["git log --since=2026-01-03T00:00 --format=%s", "Day 4\nDay 3\n", 0],
     ["git log --until='2026-01-02 09:00' --format=%s", "Day 2\nDay 1\n", 0],
     ["git log --after=2026-01-01T23:00 --before=2026-01-03T23:00 --format='%s %ad' --date=short", "Day 3 2026-01-03\nDay 2 2026-01-02\n", 0],
     ["git log --author=P1 --oneline", "b760253 Day 3\n86bfa3f Day 1\n", 0],
