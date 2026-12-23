@@ -16,9 +16,9 @@ kept in `localStorage`. This document explains how the pieces fit together.
        │ ReplSession (src/lib/repl.ts)
        ▼
 ┌──────────────────────────── Engine (src/lib, src/commands) — no React ─────┐
-│  ShellSession ─ parser → pipelines → commands/linux/*  ─┐                  │
-│                                                         ├─ VirtualFileSystem│
-│  DockerSession ─ commands/docker/* ─ DockerEngine        │  (shared by panes)│
+│  ShellSession ─ parser → interpreter → commands/linux/* ─┐                 │
+│                                                          ├─ virtual files  │
+│  DockerSession ─ commands/docker/* ─ DockerEngine       (panes share both) │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -34,10 +34,8 @@ Both environments implement `ReplSession` (`src/lib/repl.ts`): `execute(line)`,
 `prompt()`, `welcome()`, `complete()` and `getStatus()`. The terminal UI knows
 nothing else about them, which is what makes adding an environment cheap.
 
-- **`ShellSession`** owns a cwd, environment variables, aliases and history. It
-  tokenises and parses the line (`src/lib/shell.ts`: quoting, escapes, globs,
-  braces, `$VAR`, `$(…)`, `!!`, pipes, `&&` / `||` / `;`, redirects including
-  `2>`, `&>` and `2>&1`) and runs each pipeline stage through a command module.
+- **`ShellSession`** owns a cwd, variables, aliases, functions and history. It
+  hands each line to the shell language described below.
 - **`DockerSession`** runs the simulated `docker` CLI on a host prompt, and after
   `docker run -it` / `docker exec -it` attaches to a small shell inside the
   container until `exit` or Ctrl+D.
@@ -46,6 +44,31 @@ Every pane gets its own session, but all Linux panes share one
 `VirtualFileSystem` and all Docker panes share one `DockerEngine`. Writing a
 file in one pane is visible in the next, as on a real machine.
 
+## The shell language
+
+A line, or a whole script, goes through three steps:
+
+1. **`syntax.ts`** parses it into a tree: words, redirections, here-documents,
+   pipelines, `if` / `for` / `while` / `case`, functions, `[[ ]]` and `(( ))`.
+   `Incomplete` means the user has more to type, and the prompt becomes `> `.
+2. **`interpreter.ts`** runs the tree: expansions (`$VAR`, `${x%.*}`, `$(…)`,
+   globs), subshells, exit statuses. `arith.ts`, `condition.ts` and `glob.ts` do
+   the arithmetic, the tests and the patterns.
+3. A name resolves to a function, a **builtin** (`builtins.ts`: what has to
+   change the shell itself, like `export` or `read`), a module in
+   `commands/linux`, or a script in the virtual file system.
+
+Everything that runs is a generator. When it has to wait (`sleep`), needs a line
+(`read`, `cat` alone) or opens an editor, it yields a `Pause` (`process.ts`);
+the session returns to `ReadlineShell`, which resumes it later. Ctrl+C throws
+`Interrupt` into the generator.
+
+Output is text, line breaks included: files end with a line break as on a real
+system, so `wc -l`, `>>` and `diff` need no special cases.
+
+`__fixtures__/bash-cases.json` holds scripts with the output and status a real
+bash gave them, and `interpreter.test.ts` holds the sandbox to them.
+
 ## Commands
 
 A Linux command is a module exporting a `Command` (`src/types/types.ts`):
@@ -53,20 +76,21 @@ A Linux command is a module exporting a `Command` (`src/types/types.ts`):
 ```ts
 execute(args, fs, history, stdin): TerminalLine[]
 follow?(args, fs): { lines, stream } | null   // optional: live output
+run?(args, session, io): Running<number>      // optional: runs commands, asks, waits
 ```
 
 `fs` is the session's file-system facade (`resolvePath`, `getFile`,
-`createFile`, …). Lines with `type: "error"` are stderr: the pipeline engine
-routes them for `2>` and `2>&1` and sets the exit status from them.
+`createFile`, …). Lines with `type: "error"` are stderr. The exit status is 1
+after an error and 0 otherwise; a command with other statuses sets `fs.status`
+(`grep` finding nothing is 1 without an error).
 
 ### Live output
 
 `ping` and `tail -f` keep printing until they finish or the user presses Ctrl+C.
 A command opts in with `follow`, which returns its first lines and a
-`CommandStream { delay, tick(), interrupt() }`. The session only uses it when the
-command runs alone and straight to the screen: no pipe, no redirect, not inside
-`$(…)`, nothing after it on the line. Otherwise `execute` runs and the command
-terminates as before. `ReadlineShell` drives the stream with timers, ignores
+`CommandStream { delay, tick(), interrupt() }`. It is used when the command writes
+straight to the screen: no pipe, no redirect, not inside `$(…)`. Otherwise
+`execute` runs and the command ends at once. `ReadlineShell` drives the stream with timers, ignores
 input except Ctrl+C, and cancels it when the pane closes.
 
 ## The Docker simulator

@@ -21,8 +21,9 @@ describe("ls", () => {
     expect(run("ls | wc -l").trim()).toBe("5");
     expect(run("ls | grep txt")).toBe("welcome.txt");
     expect(run("ls | head -2")).toBe("Documents\nDownloads");
+    // The shell creates list.txt before ls runs, so it lists itself too.
     run("ls > list.txt");
-    expect(run("grep -c . list.txt")).toBe("5");
+    expect(run("grep -c . list.txt")).toBe("6");
   });
 
   it("-l works on a file, and says so when one of several is missing", () => {
@@ -136,6 +137,9 @@ describe("archives", () => {
 describe("curl and wget", () => {
   it("curl prints the page, saves with -o, and pipes", () => {
     expect(run("curl -s https://example.com | grep title").trim()).toBe("<title>Example Domain</title>");
+    // The page exactly as it is: no line break of our own at the end.
+    expect(run("curl -s example.com | wc -l")).toBe(run("curl -s -o page.html example.com; wc -l < page.html"));
+    expect(run("wget -qO- example.com | wc -l")).toBe(run("wc -l < page.html"));
     run("curl -s -o page.html example.com");
     expect(run("cat page.html")).toContain("Example Domain");
     expect(run("curl -s -o /dev/null -w '%{http_code}' httpbin.org/status/404")).toBe("404");

@@ -26,6 +26,9 @@ export interface FileSystemData {
 
 export const HOME = "/home/user";
 
+/** Version of the saved format. Saves without one hold just the tree. */
+const FORMAT = 2;
+
 const dirItem = (name: string, perms = "drwxr-xr-x", owner = "user"): FileSystemItem => ({
   name,
   type: "directory",
@@ -63,7 +66,7 @@ export const createInitialData = (): FileSystemData => ({
     dirItem("projects"),
     fileItem(
       "welcome.txt",
-      "Welcome to the Linux Terminal Playground!\nThis is a simulated environment for learning Linux commands.\nTry: ls, cat welcome.txt, help, or open a split with Ctrl+B then %"
+      "Welcome to the Linux Terminal Playground!\nThis is a simulated environment for learning Linux commands.\nTry: ls, cat welcome.txt, help, or open a split with Ctrl+B then %\n"
     ),
     fileItem("notes.md", "# Notes\n- learn pipes\n- learn redirection\n- master tmux\n"),
   ],
@@ -264,17 +267,22 @@ export class VirtualFileSystem {
 
   // ---- Persistence ----
   serialize(): string {
-    return JSON.stringify(this.data, (key, value) =>
-      key === "modified" && value instanceof Date ? value.toISOString() : value
-    );
+    return JSON.stringify({ version: FORMAT, data: this.data });
   }
 
   static deserialize(json: string): VirtualFileSystem {
     try {
-      const parsed = JSON.parse(json) as FileSystemData;
+      const saved = JSON.parse(json);
+      const parsed = (saved.version ? saved.data : saved) as FileSystemData;
       Object.values(parsed).forEach((items) =>
         items.forEach((item) => {
           item.modified = new Date(item.modified);
+          // Saves from before files kept their last line break: give it back,
+          // or the next `>>` would continue the last line.
+          if (!saved.version && item.content && !item.content.endsWith("\n")) {
+            item.content += "\n";
+            item.size = contentSize(item.content);
+          }
         })
       );
       return new VirtualFileSystem(parsed);

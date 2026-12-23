@@ -29,7 +29,7 @@ beforeEach(() => {
 describe("issue #1 — output redirection creates files", () => {
   it("echo > file creates the file with the text", () => {
     expect(run("echo hello > out.txt")).toBe("");
-    expect(read(`${HOME}/out.txt`)).toBe("hello");
+    expect(read(`${HOME}/out.txt`)).toBe("hello\n");
   });
 
   it("the file is visible to ls and cat afterwards", () => {
@@ -41,31 +41,31 @@ describe("issue #1 — output redirection creates files", () => {
   it(">> appends instead of truncating", () => {
     run("echo one > out.txt");
     run("echo two >> out.txt");
-    expect(read(`${HOME}/out.txt`)).toBe("one\ntwo");
+    expect(read(`${HOME}/out.txt`)).toBe("one\ntwo\n");
   });
 
   it("> truncates an existing file", () => {
     run("echo one > out.txt");
     run("echo two > out.txt");
-    expect(read(`${HOME}/out.txt`)).toBe("two");
+    expect(read(`${HOME}/out.txt`)).toBe("two\n");
   });
 
   it("redirection works with a quoted string", () => {
     run('echo "hello world" > out.txt');
-    expect(read(`${HOME}/out.txt`)).toBe("hello world");
+    expect(read(`${HOME}/out.txt`)).toBe("hello world\n");
   });
 
   it("redirection resolves relative and absolute paths", () => {
     run("echo x > Documents/rel.txt");
     run(`echo y > ${HOME}/abs.txt`);
-    expect(read(`${HOME}/Documents/rel.txt`)).toBe("x");
-    expect(read(`${HOME}/abs.txt`)).toBe("y");
+    expect(read(`${HOME}/Documents/rel.txt`)).toBe("x\n");
+    expect(read(`${HOME}/abs.txt`)).toBe("y\n");
   });
 
   it("redirects the output of a pipeline, not just of echo", () => {
     run("cat Documents/todo.txt | sort > sorted.txt");
     expect(read(`${HOME}/sorted.txt`)).toBe(
-      "buy milk\nread a book\nwrite code\nwrite code"
+      "buy milk\nread a book\nwrite code\nwrite code\n"
     );
   });
 
@@ -173,11 +173,11 @@ describe("stderr redirection", () => {
     expect(both).toMatch(/Welcome to the Linux Terminal Playground/);
   });
 
-  it("2> accumulates stderr from every stage of a pipeline", () => {
-    run("cat ghost1.txt | cat ghost2.txt 2> err.txt");
-    const err = read(`${HOME}/err.txt`) ?? "";
-    expect(err).toMatch(/ghost1\.txt/);
-    expect(err).toMatch(/ghost2\.txt/);
+  it("2> belongs to the command it is written on; a group covers them all", () => {
+    expect(errors("cat ghost1.txt | cat ghost2.txt 2> err.txt")).toMatch(/ghost1\.txt/);
+    expect(read(`${HOME}/err.txt`)).toBe("cat: ghost2.txt: No such file or directory\n");
+    expect(errors("{ cat ghost1.txt | cat ghost2.txt; } 2> err.txt")).toBe("");
+    expect(read(`${HOME}/err.txt`)).toMatch(/ghost1\.txt[^]*ghost2\.txt/);
   });
 
   it("2>&1 folds stderr into the redirected stdout", () => {
@@ -289,14 +289,14 @@ describe("file commands", () => {
   it("cp duplicates a file", () => {
     run("echo data > src.txt");
     run("cp src.txt copy.txt");
-    expect(read(`${HOME}/copy.txt`)).toBe("data");
-    expect(read(`${HOME}/src.txt`)).toBe("data");
+    expect(read(`${HOME}/copy.txt`)).toBe("data\n");
+    expect(read(`${HOME}/src.txt`)).toBe("data\n");
   });
 
   it("mv renames a file", () => {
     run("echo data > src.txt");
     run("mv src.txt renamed.txt");
-    expect(read(`${HOME}/renamed.txt`)).toBe("data");
+    expect(read(`${HOME}/renamed.txt`)).toBe("data\n");
     expect(sh.pathExists("src.txt")).toBe(false);
   });
 
@@ -310,8 +310,9 @@ describe("errors", () => {
     expect(errors("definitelynotacommand")).toMatch(/command not found/);
   });
 
-  it("reports a syntax error for a dangling pipe", () => {
-    expect(errors("ls |")).toMatch(/syntax error/);
+  it("reports a syntax error for a pipe with nothing before it", () => {
+    expect(errors("| ls")).toBe("bash: syntax error near unexpected token `|'");
+    expect(run("echo $?")).toBe("2");
   });
 
   it("ignores an empty line", () => {
@@ -342,7 +343,7 @@ describe("session state sharing", () => {
     const a = new ShellSession(vfs);
     const b = new ShellSession(vfs);
     a.execute("echo shared > shared.txt");
-    expect(b.getFile(`${HOME}/shared.txt`)?.content).toBe("shared");
+    expect(b.getFile(`${HOME}/shared.txt`)?.content).toBe("shared\n");
   });
 
   it("each session keeps its own cwd", () => {

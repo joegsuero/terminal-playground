@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { ProcessIO, Running } from "@/lib/process";
+
 export type TrainingMode = "linux" | "docker";
 
 export interface DockerContainer {
@@ -42,7 +44,7 @@ export interface DockerImage {
 export interface TerminalSegment {
   text: string;
   /** "note" renders dimmed: asides from the simulator, not program output. */
-  color?: 'dir' | 'exec' | 'link' | 'compressed' | 'note' | 'default';
+  color?: 'dir' | 'exec' | 'link' | 'compressed' | 'note' | 'match' | 'file' | 'number' | 'separator' | 'default';
 }
 
 export interface TerminalLine {
@@ -52,6 +54,10 @@ export interface TerminalLine {
   segments?: TerminalSegment[];
   /** On an "error" line: goes to stderr but is not a failure (wget's progress). */
   info?: boolean;
+  /** `content` is the exact text: no line break is added after it. */
+  raw?: boolean;
+  /** Screen only: the text did not end its line, so the next one continues it. */
+  partial?: boolean;
   timestamp: Date;
 }
 
@@ -84,6 +90,14 @@ export interface Command {
    * back to `execute`: bad arguments, or nothing to follow.
    */
   follow?: (args: string[], fs: any) => { lines: TerminalLine[]; stream: CommandStream | null } | null;
+  /**
+   * For commands that run other commands, ask questions or open an editor.
+   * Used instead of `execute`. Returns the exit status (default: 1 if it wrote
+   * an error, 0 otherwise).
+   */
+  run?: (args: string[], session: any, io: ProcessIO) => Running<number | void>;
+  /** With these arguments it reads what the user types until Ctrl+D (`cat` alone). */
+  readsKeyboard?: (args: string[]) => boolean;
 }
 
 export interface Lesson {

@@ -15,15 +15,15 @@ describe("which lines stream", () => {
     expect(s.execute("ping localhost").stream).toBeDefined();
     expect(s.execute("tail -f log.txt").stream).toBeDefined();
     expect(s.execute("echo hi && ping -c 2 localhost").stream).toBeDefined();
+    expect(s.execute("ping -c 2 localhost && echo done").stream).toBeDefined();
   });
 
-  it("pipes, redirects, substitution and a command after it do not", () => {
+  it("pipes, redirects and substitution do not", () => {
     const s = sh();
     s.execute("echo a > log.txt");
     expect(s.execute("ping localhost | head -2").stream).toBeUndefined();
     expect(s.execute("ping -c 2 localhost > out.txt").stream).toBeUndefined();
     expect(s.getFile("out.txt")?.content).toContain("2 packets transmitted");
-    expect(s.execute("ping -c 2 localhost && echo done").stream).toBeUndefined();
     expect(s.execute("echo $(ping -c 1 localhost)").stream).toBeUndefined();
     expect(s.execute("tail log.txt").stream).toBeUndefined();
   });

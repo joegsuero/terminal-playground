@@ -1,0 +1,438 @@
+{
+  "files": {
+    "nums.txt": "10\n9\n100\n1\n",
+    "people.txt": "ana 31 madrid\nluis 25 lima\neva 42 madrid\nbob 26 quito\n",
+    "csv.csv": "id,name,qty\n1,pen,10\n2,ink,5\n3,cap,20\n",
+    "a.txt": "one\ntwo\nthree\nfour\nfive\n",
+    "noeol.txt": "x\ny",
+    "dir/b.txt": "beta two\n",
+    "dir/sub/c.txt": "gamma\n"
+  },
+  "cases": [
+    {
+      "script": "echo \"a  b\" c; echo 'x $HOME'; X=5; echo $X \"${X}y\" '$X'",
+      "output": "a  b c\nx $HOME\n5 5y $X\n",
+      "status": 0
+    },
+    {
+      "script": "for i in 1 2 3; do echo \"n $i\"; done",
+      "output": "n 1\nn 2\nn 3\n",
+      "status": 0
+    },
+    {
+      "script": "i=0; while [ $i -lt 3 ]; do i=$((i+1)); [ $i -eq 2 ] && continue; echo $i; done",
+      "output": "1\n3\n",
+      "status": 0
+    },
+    {
+      "script": "if grep -q ana people.txt; then echo yes; else echo no; fi; if [ -f nope ]; then echo a; elif [ -d dir ]; then echo dir; fi",
+      "output": "yes\ndir\n",
+      "status": 0
+    },
+    {
+      "script": "f() { local x=1; echo \"$1 $x $#\"; return 3; }; x=9; f a b; echo $? $x",
+      "output": "a 1 2\n3 9\n",
+      "status": 0
+    },
+    {
+      "script": "grep nada a.txt && echo found; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "false || echo or; true && echo and; ! true; echo $?",
+      "output": "or\nand\n1\n",
+      "status": 0
+    },
+    {
+      "script": "ls | wc -l; ls dir",
+      "output": "7\nb.txt\nsub\n",
+      "status": 0
+    },
+    {
+      "script": "cat <<END\nhi $((1+2)) $(echo sub)\n  two\nEND\ncat <<'END'\nraw $X\nEND",
+      "output": "hi 3 sub\n  two\nraw $X\n",
+      "status": 0
+    },
+    {
+      "script": "echo {1..5} {a,b}{1,2} x{,y} {01..03} {5..1..2}",
+      "output": "1 2 3 4 5 a1 a2 b1 b2 x xy 01 02 03 5 3 1\n",
+      "status": 0
+    },
+    {
+      "script": "set -- a \"b c\" d; for x in \"$@\"; do echo \"<$x>\"; done; echo \"$*\" $#; shift; echo $1",
+      "output": "<a>\n<b c>\n<d>\na b c d 3\nb c\n",
+      "status": 0
+    },
+    {
+      "script": "a=(x \"y z\" w); echo ${#a[@]} \"${a[1]}\" ${a[@]}; for i in \"${a[@]}\"; do echo \"[$i]\"; done; a+=(q); echo ${!a[@]}",
+      "output": "3 y z x y z w\n[x]\n[y z]\n[w]\n0 1 2 3\n",
+      "status": 0
+    },
+    {
+      "script": "s=hello.tar.gz; echo ${s%.*} ${s%%.*} ${s#*.} ${s##*.} ${s/l/L} ${s//l/L} ${s:1:3} ${#s} ${s^^} ${s^}",
+      "output": "hello.tar hello tar.gz gz heLlo.tar.gz heLLo.tar.gz ell 12 HELLO.TAR.GZ Hello.tar.gz\n",
+      "status": 0
+    },
+    {
+      "script": "echo ${U:-def} ${U:=set} $U ${U:+alt} ${NO+x}",
+      "output": "def set set alt\n",
+      "status": 0
+    },
+    {
+      "script": "case \"file.txt\" in *.md) echo md;; *.txt|*.log) echo text;; *) echo other;; esac",
+      "output": "text\n",
+      "status": 0
+    },
+    {
+      "script": "echo $((2**10)) $((7/2)) $((7%3)) $((1<2)) $((5>3?10:20)) $((-2**2)); ((3>5)); echo $?",
+      "output": "1024 3 1 1 10 4\n1\n",
+      "status": 0
+    },
+    {
+      "script": "x=$(printf '%s\\n' a b c); echo \"$x\"; echo $x",
+      "output": "a\nb\nc\na b c\n",
+      "status": 0
+    },
+    {
+      "script": "echo err >&2; echo out 2>/dev/null; ls nope 2>&1 | wc -l; cat nope; echo $?",
+      "output": "out\n1\n1\n",
+      "status": 0
+    },
+    {
+      "script": "nocmd; echo $?; ./case2.sh; echo $?; ls nope; echo $?",
+      "output": "127\n127\n2\n",
+      "status": 0
+    },
+    {
+      "script": "echo -n a; echo -n b; echo; echo -e 'x\\ty\\nz'; printf '%5d|%-5s|%05.1f|%x\\n' 42 ab 3.14159 255; printf '%s-' a b c; echo",
+      "output": "ab\nx\ty\nz\n   42|ab   |003.1|ff\na-b-c-\n",
+      "status": 0
+    },
+    {
+      "script": "exec 3>&1; echo hi",
+      "output": "hi\n",
+      "status": 0
+    },
+    {
+      "script": "set -e; echo one; false; echo two",
+      "output": "one\n",
+      "status": 1
+    },
+    {
+      "script": "set -u; echo $undefined; echo after",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "set -o pipefail; false | true; echo $?",
+      "output": "1\n",
+      "status": 0
+    },
+    {
+      "script": "(cd dir; echo x > new; ls); ls dir; pwd | sed 's/.*\\///' >/dev/null",
+      "output": "b.txt\nnew\nsub\nb.txt\nnew\nsub\n",
+      "status": 0
+    },
+    {
+      "script": "while read name age city; do echo \"$city:$name\"; done < people.txt",
+      "output": "madrid:ana\nlima:luis\nmadrid:eva\nquito:bob\n",
+      "status": 0
+    },
+    {
+      "script": "IFS=, ; while read -r a b c; do echo \"$b\"; done < csv.csv",
+      "output": "name\npen\nink\ncap\n",
+      "status": 0
+    },
+    {
+      "script": "cat people.txt | while read -r l; do n=$((n+1)); done; echo \"n=$n\"",
+      "output": "n=\n",
+      "status": 0
+    },
+    {
+      "script": "[[ abc == a* ]] && echo glob; [[ \"a b\" =~ ^a\\ (.)$ ]] && echo ${BASH_REMATCH[1]}; [[ -z \"\" && 2 -gt 1 ]] && echo ok; [ a = b -o 1 = 1 ]; echo $?",
+      "output": "glob\nb\nok\n0\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"a\" > f; echo b >> f; cat f; cat < f | tr a-z A-Z; wc -l < f",
+      "output": "a\nb\nA\nB\n2\n",
+      "status": 0
+    },
+    {
+      "script": "echo *.txt; echo n*; echo \"*.txt\"; echo [ap]*; echo nomatch*; echo */",
+      "output": "a.txt noeol.txt nums.txt people.txt\nnoeol.txt nums.txt\n*.txt\na.txt people.txt\nnomatch*\ndir/\n",
+      "status": 0
+    },
+    {
+      "script": "test -e a.txt; echo $?; [ -s noeol.txt ] && echo s; [ \"\" ]; echo $?",
+      "output": "0\ns\n1\n",
+      "status": 0
+    },
+    {
+      "script": "echo a; exit 4; echo b",
+      "output": "a\n",
+      "status": 4
+    },
+    {
+      "script": "let x=3+4; echo $x; ((x++)); echo $x; echo $((x+=2))",
+      "output": "7\n8\n10\n",
+      "status": 0
+    },
+    {
+      "script": "for ((i=0;i<3;i++)); do for j in a b; do [ $j = b ] && break; echo $i$j; done; done",
+      "output": "0a\n1a\n2a\n",
+      "status": 0
+    },
+    {
+      "script": "until [ \"$n\" = \"xxx\" ]; do n=x$n; done; echo $n",
+      "output": "xxx\n",
+      "status": 0
+    },
+    {
+      "script": "f() { echo \"in f\"; }; f | tr a-z A-Z; f > o; cat o",
+      "output": "IN F\nin f\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"tab\tx\" | cut -f2; echo 'a:b:c' | cut -d: -f1,3; echo hello | cut -c2-4; cut -d, -f2- csv.csv",
+      "output": "x\na:c\nell\nname,qty\npen,10\nink,5\ncap,20\n",
+      "status": 0
+    },
+    {
+      "script": "X=1 bash -c 'echo $X'; Y=2; bash -c 'echo [$Y]'; export Y; bash -c 'echo [$Y]'",
+      "output": "1\n[]\n[2]\n",
+      "status": 0
+    },
+    {
+      "script": "echo $(( $(echo 3) + 1 )) `echo back`; echo \"$(echo \"nested $(echo q)\")\"",
+      "output": "4 back\nnested q\n",
+      "status": 0
+    },
+    {
+      "script": "echo a \\\n b; echo \"l1\nl2\"; echo 'it'\"'\"'s'",
+      "output": "a b\nl1\nl2\nit's\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo bye' EXIT; echo hi",
+      "output": "hi\nbye\n",
+      "status": 0
+    },
+    {
+      "script": "eval \"x=3; echo \\$x\"; type cd; command -v ls >/dev/null && echo found; type nofoo; echo $?",
+      "output": "3\ncd is a shell builtin\nfound\n1\n",
+      "status": 0
+    },
+    {
+      "script": "source dir/b.txt; echo $?",
+      "output": "127\n",
+      "status": 0
+    },
+    {
+      "script": "echo 'echo in $1' > s.sh; ./s.sh; echo $?; chmod +x s.sh; ./s.sh z; bash s.sh q; . ./s.sh w",
+      "output": "126\nin z\nin q\nin w\n",
+      "status": 0
+    },
+    {
+      "script": "echo ~ | wc -c; echo a~; x=~/q; echo $x",
+      "output": "11\na~\n/home/user/q\n",
+      "status": 0
+    },
+    {
+      "script": "sleep 0; echo done & wait; echo end",
+      "output": "done\nend\n",
+      "status": 0
+    },
+    {
+      "script": "readonly R=1; R=2; echo \"after $R\"",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "echo hi # comment\necho a#b\n# only comment",
+      "output": "hi\na#b\n",
+      "status": 0
+    },
+    {
+      "script": "if true; then echo a; fi | cat; { echo g1; echo g2; } | tac",
+      "output": "a\ng2\ng1\n",
+      "status": 0
+    },
+    {
+      "script": "a=1; a=2 echo $a; echo ${a}b \"$a\"'q'",
+      "output": "1\n1b 1q\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"${x:-\"a b\"}\" ${#} \"$(ls dir | head -1)\"",
+      "output": "a b 0 b.txt\n",
+      "status": 0
+    },
+    {
+      "script": "printf \"%s %s\\n\" a b c; printf \"%d\\n\" 0x1f 010 abc; printf '%b\\n' 'a\\tb'; printf \"%.2f%%\\n\" 12.345",
+      "output": "a b\nc \n31\n8\n0\na\tb\n12.35%\n",
+      "status": 0
+    },
+    {
+      "script": "for f in *.txt; do echo \"${f%.txt}\"; done; for x; do echo $x; done",
+      "output": "a\nnoeol\nnums\npeople\n",
+      "status": 0
+    },
+    {
+      "script": "f() { if [ $1 -le 1 ]; then echo 1; else echo $(( $1 * $(f $(($1-1))) )); fi; }; f 5",
+      "output": "120\n",
+      "status": 0
+    },
+    {
+      "script": "echo $'a\\nb' \"$'x'\"; echo a{b; echo }",
+      "output": "a\nb $'x'\na{b\n}\n",
+      "status": 0
+    },
+    {
+      "script": "ls -1 *.txt | while read f; do echo \"$(wc -l < $f) $f\"; done",
+      "output": "5 a.txt\n1 noeol.txt\n4 nums.txt\n4 people.txt\n",
+      "status": 0
+    },
+    {
+      "script": "trap 'echo bye' EXIT; echo hi; exit 3",
+      "output": "hi\nbye\n",
+      "status": 3
+    },
+    {
+      "script": "nocmd; echo $?; ./case2.sh; echo $?; ls nope; echo $?; ls nope a.txt; echo $?",
+      "output": "127\n127\n2\na.txt\n2\n",
+      "status": 0
+    },
+    {
+      "script": "echo err >&2; (echo x; echo y >&2) 2>/dev/null; { echo q >&2; } 2>&1 | tr q Q; echo z 1>&2 2>/dev/null",
+      "output": "x\nQ\n",
+      "status": 0
+    },
+    {
+      "script": "x=5; ((x > 3)) && echo big; echo \"$((x*2))\"; y=$((x+$x)); echo $y; echo $((0x10 + 010)); z=; echo $((z+1))",
+      "output": "big\n10\n10\n24\n1\n",
+      "status": 0
+    },
+    {
+      "script": "arr=(one two three); echo \"${arr[-1]}\" \"${arr[@]:1:2}\"; unset arr[1]; echo ${#arr[@]}; arr[5]=x; echo ${arr[5]}; for i in ${!arr[*]}; do echo -n \"$i \"; done; echo",
+      "output": "three two three\n2\nx\n0 2 5 \n",
+      "status": 0
+    },
+    {
+      "script": "declare -A m; m[a]=1; m[b]=2; echo ${m[a]} ${#m[@]}; for k in \"${!m[@]}\"; do echo $k; done | sort",
+      "output": "1 2\na\nb\n",
+      "status": 0
+    },
+    {
+      "script": "cmd=\"echo hi\"; $cmd; v=\"a   b\"; echo $v; echo \"$v\"; e=\"\"; echo $e x; [ -n \"$e\" ] || echo empty",
+      "output": "hi\na b\na   b\nx\nempty\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"a\\\"b\" 'c\"d' a\\ b \"\\$x\" \"\\\\\"; echo \"`echo \"x y\"`\"",
+      "output": "a\"b c\"d a b $x \\\nx y\n",
+      "status": 0
+    },
+    {
+      "script": "echo one; if ! grep -q zz a.txt; then echo none; fi; while :; do break; done; echo $?",
+      "output": "one\nnone\n0\n",
+      "status": 0
+    },
+    {
+      "script": "case $1 in \"\") echo no arg;; esac; case 5 in [0-9]) echo digit;; esac; case ab in a?) echo q;; esac",
+      "output": "no arg\ndigit\nq\n",
+      "status": 0
+    },
+    {
+      "script": "function g { echo \"g:$@\"; }; g 1 2; h() { return; }; false; h; echo $?; unset -f g; g; echo $?",
+      "output": "g:1 2\n1\n127\n",
+      "status": 0
+    },
+    {
+      "script": "f() { x=1; local x=2; y=3; }; f; echo $x$y; echo ${#x}",
+      "output": "13\n1\n",
+      "status": 0
+    },
+    {
+      "script": "if [[ -f a.txt && ! -d a.txt ]]; then echo f; fi; [[ 10 -gt 9 ]] && echo n; [[ b > a ]] && echo s; [ 10 -gt x ]; echo $?",
+      "output": "f\nn\ns\n2\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"$0\"; echo $# \"$@\"; echo ${1-none}",
+      "output": "case.sh\n0\nnone\n",
+      "status": 0
+    },
+    {
+      "script": "a=5; a+=3; echo $a; s=ab; s+=cd; echo $s; printf -v q '%03d' 7; echo $q",
+      "output": "53\nabcd\n007\n",
+      "status": 0
+    },
+    {
+      "script": "select=1; echo $select; echo {a..e..2}; echo a{1..3}b; echo {a}",
+      "output": "1\na c e\na1b a2b a3b\n{a}\n",
+      "status": 0
+    },
+    {
+      "script": "cat a.txt > /dev/null; cat <<< \"here $((1+1))\"; cat <<-X\n\ttab\n\tX",
+      "output": "here 2\ntab\n",
+      "status": 0
+    },
+    {
+      "script": "ls -d */; ls -a dir | cat; echo \"$(cat a.txt)\" | wc -l; cat a.txt nope 2>/dev/null; echo $?",
+      "output": "dir/\n.\n..\nb.txt\nsub\n5\none\ntwo\nthree\nfour\nfive\n1\n",
+      "status": 0
+    },
+    {
+      "script": "true && false || echo x; true || echo no && echo yes; (exit 7); echo $?; { false; }; echo $?",
+      "output": "x\nyes\n7\n1\n",
+      "status": 0
+    },
+    {
+      "script": "echo \"unterminated",
+      "output": "",
+      "status": 2
+    },
+    {
+      "script": "for i in $(seq 3); do echo $i; done | paste -sd+ | sed 's/$/=/' ; seq 3 | while read n; do s=$((s+n)); echo $s; done",
+      "output": "1+2+3=\n1\n3\n6\n",
+      "status": 0
+    },
+    {
+      "script": "read x <<< \"hello world\"; echo $x; read a b <<< \"1 2 3\"; echo $b; echo \"a:b\" | { IFS=: read p q; echo $q; }",
+      "output": "hello world\n2 3\nb\n",
+      "status": 0
+    },
+    {
+      "script": "n=3; while ((n-- > 0)); do echo $n; done; echo $n",
+      "output": "2\n1\n0\n-1\n",
+      "status": 0
+    },
+    {
+      "script": "echo ${x?missing}; echo after",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "test 1 -eq 1 && echo eq; test a \\< b && echo lt; [ ! -f nope ] && echo nf; [ -x case.sh ]; echo $?",
+      "output": "eq\nlt\nnf\n1\n",
+      "status": 0
+    },
+    {
+      "script": "mapfile -t L < a.txt; echo ${#L[@]} ${L[1]}",
+      "output": "5 two\n",
+      "status": 0
+    },
+    {
+      "script": "echo $((1/0)); echo $?; echo next",
+      "output": "",
+      "status": 1
+    },
+    {
+      "script": "string=\"a,b,c\"; IFS=',' read -ra P <<< \"$string\"; echo ${P[1]}; echo ${string//,/ }; echo ${string/%c/X} ${string/#a/Y}",
+      "output": "b\na b c\na,b,X Y,b,c\n",
+      "status": 0
+    }
+  ]
+}

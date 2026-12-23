@@ -93,8 +93,10 @@ export const ls: Command = {
     const dirs: string[] = [];
     for (const path of operands) {
       const item = fs.getFile(path);
-      if (!item) lines.push(err(`ls: cannot access '${path}': No such file or directory`));
-      else if (item.type === "directory" && !itself) dirs.push(path);
+      if (!item) {
+        fs.status = 2;
+        lines.push(err(`ls: cannot access '${path}': No such file or directory`));
+      } else if (item.type === "directory" && !itself) dirs.push(path);
       else files.push({ ...item, name: path });
     }
 

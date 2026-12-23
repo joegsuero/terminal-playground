@@ -1,6 +1,7 @@
 /** Small helpers shared by the Linux command modules. */
 import type { TerminalLine, TerminalSegment } from "@/types/types";
 import type { FileSystemItem } from "@/lib/vfs";
+import { rawText } from "@/lib/process";
 import { generateId } from "@/lib/terminalUtils";
 
 const line = (type: TerminalLine["type"], content: string): TerminalLine => ({
@@ -108,7 +109,52 @@ export interface CommandFs {
   createFile(path: string, content?: string): boolean;
   removeItem(path: string, recursive?: boolean): boolean;
   setPermissions(path: string, permissions: string): boolean;
+  /** The content of a file, or why it cannot be read. */
+  readForRedirect(path: string): { content: string } | { error: string };
+  /** Get a file ready to be written: null, or why it cannot be. */
+  openForWrite(path: string, append: boolean): string | null;
+  /** Exit status, when it is not simply 1 after an error and 0 otherwise. */
+  status?: number;
 }
 
 export const joinPath = (dir: string, name: string) => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
 export const baseName = (path: string) => path.replace(/\/+$/, "").split("/").pop() || "/";
+
+/** Text with its line breaks as they are: nothing is added at the end. */
+export const text = (content: string): TerminalLine[] => (content === "" ? [] : [rawText(content)]);
+
+/** Whole lines, each ended with a line break. */
+export const lines = (list: string[]): TerminalLine[] => (list.length === 0 ? [] : [out(list.join("\n"))]);
+
+/** The lines of a text. The last one may or may not end in a line break. */
+export const linesOf = (content: string): string[] => (content === "" ? [] : content.replace(/\n$/, "").split("\n"));
+
+export interface Source {
+  /** As the user wrote it; "-" for standard input. */
+  name: string;
+  content: string;
+}
+
+/**
+ * Read the files a filter was given, or standard input when there are none.
+ * `complain` words the message for a file that cannot be read.
+ */
+export const readSources = (
+  fs: CommandFs,
+  files: string[],
+  stdin: string | undefined,
+  complain: (name: string, reason: string) => string
+): { sources: Source[]; problems: TerminalLine[] } => {
+  const sources: Source[] = [];
+  const problems: TerminalLine[] = [];
+  for (const name of files.length > 0 ? files : ["-"]) {
+    if (name === "-" || name === "/dev/stdin") {
+      sources.push({ name: "-", content: stdin ?? "" });
+      continue;
+    }
+    const file = fs.readForRedirect(name);
+    if ("error" in file) problems.push(err(complain(name, file.error)));
+    else sources.push({ name, content: file.content });
+  }
+  return { sources, problems };
+};

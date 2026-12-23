@@ -31,6 +31,15 @@ const segmentColor = (color: TerminalSegment["color"]): string => {
       return ANSI.red;
     case "note":
       return ANSI.dim;
+    // The colors grep uses.
+    case "match":
+      return ANSI.bold + ANSI.red;
+    case "file":
+      return ANSI.magenta;
+    case "number":
+      return ANSI.green;
+    case "separator":
+      return ANSI.cyan;
     default:
       return "";
   }
