@@ -142,13 +142,17 @@ export interface Host {
   name: string;
 }
 
-export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" | "reset" };
+export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" | "reset" | "timeout" };
 
 /** The names a computer has for itself. */
 export const LOCAL = /^(localhost|ip6-localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/;
 
-/** @param from address the request comes from. 127.0.0.1 is the same computer. */
-export const askServer = (server: Server | undefined, url: ParsedUrl, method: string, data: string | undefined, from: string): WebResult => {
+/**
+ * @param server "asleep" when its container is paused: it takes the connection and says nothing.
+ * @param from address the request comes from. 127.0.0.1 is the same computer.
+ */
+export const askServer = (server: Server | "asleep" | undefined, url: ParsedUrl, method: string, data: string | undefined, from: string): WebResult => {
+  if (server === "asleep") return { error: "timeout" };
   if (!server || (server.local && from !== "127.0.0.1")) return { error: "refused" };
   const host = url.port === 80 ? url.host : `${url.host}:${url.port}`;
   return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1" }) ?? { error: "empty" };

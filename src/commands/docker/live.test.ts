@@ -37,7 +37,7 @@ describe("--format", () => {
   it("works on the lists", () => {
     run("docker run -d --name web --label app=shop -p 8080:80 nginx");
     expect(run("docker ps --format '{{.Names}} {{.Image}} {{.Ports}}'").out).toBe("web nginx 0.0.0.0:8080->80/tcp");
-    expect(run("docker ps --format 'table {{.Names}}\\t{{.Image}}'").out).toBe("NAMES   IMAGE\nweb     nginx");
+    expect(run("docker ps --format 'table {{.Names}}\\t{{.Image}}'").out).toBe("NAMES     IMAGE\nweb       nginx");
     expect(JSON.parse(run("docker ps --format json").out)).toMatchObject({ Names: "web", State: "running", Labels: "app=shop" });
     expect(run("docker ps --format '{{.Foo}}'").err).toContain("can't evaluate field Foo");
     expect(run("docker images --format '{{.Repository}}:{{.Tag}}'").out).toBe("nginx:latest");
@@ -141,21 +141,21 @@ describe("cp, diff, rename, top, wait and push", () => {
   });
 
   it("diff lists what a container changed", () => {
-    run("docker run --name c alpine sh -c 'echo x > /tmp/a; echo y >> /etc/hostname; rm /etc/os-release'");
-    const { out } = run("docker diff c");
+    run("docker run --name c1 alpine sh -c 'echo x > /tmp/a; echo y >> /etc/hostname; rm /etc/os-release'");
+    const { out } = run("docker diff c1");
     expect(out).toContain("A /tmp/a");
     expect(out).toContain("D /etc/os-release");
     expect(out).toContain("C /etc\n");
   });
 
   it("rename, top, wait and push", () => {
-    run("docker run -d --name a alpine sh -c 'exit 4'; docker run -d --name b redis");
-    expect(run("docker wait a").out).toBe("4");
-    expect(run("docker rename a b").err).toContain('Conflict. The container name "/b" is already in use');
-    run("docker rename a z");
-    expect(run("docker ps -a --format '{{.Names}}'").out).toBe("b\nz");
-    expect(run("docker top b").out).toMatch(/UID\s+PID[\s\S]*redis-server/);
-    expect(run("docker top z").err).toContain("is not running");
+    run("docker run -d --name a1 alpine sh -c 'exit 4'; docker run -d --name b1 redis");
+    expect(run("docker wait a1").out).toBe("4");
+    expect(run("docker rename a1 b1").err).toContain('Conflict. The container name "/b1" is already in use');
+    run("docker rename a1 z1");
+    expect(run("docker ps -a --format '{{.Names}}'").out).toBe("b1\nz1");
+    expect(run("docker top b1").out).toMatch(/UID\s+PID[\s\S]*redis-server/);
+    expect(run("docker top z1").err).toContain("is not running");
     expect(run("docker push redis").err).toBe("denied: requested access to the resource is denied");
     expect(run("docker push nope").err).toContain("does not exist locally");
   });

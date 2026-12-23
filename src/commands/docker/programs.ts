@@ -1,6 +1,6 @@
 /** The programs well-known images bring: their servers, and the clients of those. */
 import type { ContainerSession } from "@/lib/ContainerSession";
-import { ProcessIO, Running } from "@/lib/process";
+import { FOREVER, ProcessIO, Running } from "@/lib/process";
 import { reply } from "@/lib/web";
 import { newDirectory, newFile } from "@/lib/vfs";
 import type { Command } from "@/types/types";
@@ -9,7 +9,8 @@ import { apps } from "./apps";
 import { HELLO } from "./catalog";
 import { nginx, NGINX_SETUP } from "./nginx";
 import { packageManagers } from "./packages";
-import { say, serve, stamp } from "./serve";
+import { parseBytes } from "./util";
+import { say, serve, stamp, takes } from "./serve";
 
 const program = (name: string, description: string, run: (args: string[], session: ContainerSession, io: ProcessIO) => Running<number | void>): Command => ({
   name,
@@ -47,6 +48,7 @@ const postgres = program("postgres", "PostgreSQL database server", function* (ar
     return;
   }
   const log = (text: string) => say(io.err, `${stamp.postgres()} [${session.pid}] LOG:  ${text}`);
+  takes(session, 27);
   log(`starting PostgreSQL ${version} on x86_64-pc-linux-gnu, compiled by gcc, 64-bit`);
   log('listening on IPv4 address "0.0.0.0", port 5432');
   log('listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"');
@@ -87,6 +89,7 @@ PostgreSQL init process complete; ready for start up.
 const mysqld = (name: "mysqld" | "mariadbd") =>
   program(name, "MySQL database server", function* (_args, session, io) {
     const version = (session.envVars.MYSQL_VERSION ?? session.envVars.MARIADB_VERSION ?? "8.2.0").replace(/^1:|[-+].*$/g, "");
+    takes(session, name === "mysqld" ? 365 : 96);
     const log = (text: string) => say(io.err, `${new Date().toISOString()} 0 [System] [Server] ${text}`);
     log(`/usr/sbin/${name} (${name} ${version}) starting as process ${session.pid}`);
     log("InnoDB initialization has ended.");
@@ -196,6 +199,7 @@ const redisServer = program("redis-server", "Redis key-value store", function* (
   }
   const log = (mark: string, text: string) => say(io.out, `${session.pid}:M ${stamp.redis()} ${mark} ${text}`);
   const keys = Object.keys(readStore(session)).length;
+  takes(session, 7);
   log("*", "oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo");
   log("*", `Redis version=${version}, bits=64, commit=00000000, modified=0, pid=${session.pid}, just started`);
   log("*", "Running mode=standalone, port=6379.");
@@ -222,6 +226,25 @@ const redisCli = program("redis-cli", "Talk to a redis server", function* (args,
     const words = line.match(/"[^"]*"|'[^']*'|\S+/g)?.map((w) => w.replace(/^(["'])(.*)\1$/, "$2")) ?? [];
     if (words.length > 0) io.write(lines([redisCommand(target, words)]));
   }
+});
+
+// ---- stress -------------------------------------------------------------------------
+
+/** What people use to see what --memory and --cpus do. */
+const stress = program("stress", "Keep the processor and the memory busy", function* (args, session, io) {
+  const f = parseFlags(args, { bool: "vq", value: "citmd", long: ["verbose", "quiet"], longValue: ["cpu", "io", "vm", "vm-bytes", "vm-hang", "vm-keep", "timeout", "hdd"] });
+  const n = (...names: string[]) => Number(f.get(...names) ?? 0);
+  const [cpu, vm] = [n("c", "cpu"), n("m", "vm")];
+  if (args.length === 0) {
+    io.write(lines(["`stress' imposes certain types of compute stress on your system\n\nUsage: stress [OPTION [ARG]] ...\n -c, --cpu N        spawn N workers spinning on sqrt()\n -m, --vm N         spawn N workers spinning on malloc()/free()\n     --vm-bytes B   malloc B bytes per vm worker (default is 256MB)\n -t, --timeout N    timeout after N seconds\n\nExample: stress --cpu 8 --io 4 --vm 2 --vm-bytes 128M --timeout 10s"]));
+    return;
+  }
+  say(io.out, `stress: info: [${session.pid}] dispatching hogs: ${cpu} cpu, ${n("i", "io")} io, ${vm} vm, ${n("d", "hdd")} hdd`);
+  takes(session, 1 + (vm * (parseBytes(f.get("vm-bytes") ?? "256m") ?? 0)) / 1024 ** 2);
+  session.process.busy = cpu + vm;
+  const seconds = parseFloat(f.get("t", "timeout") ?? "") || undefined;
+  yield { wait: seconds === undefined ? FOREVER : seconds * 1000 };
+  say(io.out, `stress: info: [${session.pid}] successful run completed in ${seconds}s`);
 });
 
 // ---- The rest -----------------------------------------------------------------------
@@ -296,4 +319,5 @@ export const programs: Record<string, Command> = {
   "httpd-foreground": httpd,
   "docker-entrypoint.sh": entrypoint,
   hello,
+  stress,
 };

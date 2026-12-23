@@ -12,12 +12,22 @@ import { Machine } from "@/lib/machine";
 import { FOREVER, Input, Interrupt, IO, isNote, Pause, Running, Sink, textOf, waitOf } from "@/lib/process";
 import { newFile } from "@/lib/vfs";
 import type { DockerContainer, LogEntry } from "@/types/types";
-import { detailsOf, filesOf } from "./files";
-import { networkFor } from "./net";
-import { assignAddresses, attachments, containerIp, DockerError, shortId } from "./util";
+import { emitContainer, emitNetworks, emit } from "./events";
+import { detailsOf, filesOf, mountTmpfs, parseMount } from "./files";
+import { startChecks, stopChecks } from "./health";
+import { gatewayOf, networkFor } from "./net";
+import { memoryOf, OutOfMemory } from "./serve";
+import { assignAddresses, attachments, containerIp, DockerError, parseBytes, shortId } from "./util";
 
 const SHELLS = /^(\/(usr\/)?bin\/)?(ba|a|z)?sh$/;
-const SIGNALS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, KILL: 9, TERM: 15 };
+const SIGNALS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, KILL: 9, USR1: 10, USR2: 12, TERM: 15, WINCH: 28 };
+/** "SIGTERM", "term" or "15" -> "TERM", or null when there is no such signal. */
+export const signalName = (text: string): string | null => {
+  const name = text.toUpperCase().replace(/^SIG/, "");
+  if (Object.hasOwn(SIGNALS, name)) return name;
+  return Object.keys(SIGNALS).find((k) => String(SIGNALS[k]) === name) ?? (/^([1-9]|[1-5]\d|6[0-4])$/.test(name) ? name : null);
+};
+export const signalNumber = (name: string): number => SIGNALS[name] ?? (Number(name) || 15);
 /** Lines a container keeps in its log. */
 const MAX_LOGS = 1000;
 /** How often someone watching a container sees what is new. */
@@ -26,9 +36,22 @@ const REFRESH = 200;
 /** Whether these words open a shell for someone to type in, and not to run something. */
 export const opensShell = (argv: string[]) => SHELLS.test(argv[0]) && argv.slice(1).every((a) => ["-l", "-i", "--login"].includes(a));
 
+/** What the settings of a container change in its main process. */
+export interface ProcessLimits {
+  /** --init: signals end a program that does not listen to them. */
+  init: boolean;
+  /** Characters its log keeps, when max-size says so. */
+  log?: number;
+}
+
+const NO_LIMITS: ProcessLimits = { init: false };
+
 export class ContainerProcess {
   /** Exit status, once it ended. */
   code?: number;
+  /** The kernel killed it for using too much memory. */
+  oom = false;
+  private frozen = false;
   /** Shells opened with `docker exec` and `docker attach`. */
   readonly guests = new Set<ContainerSession>();
   /** Terminals that show what it prints. */
@@ -50,7 +73,8 @@ export class ContainerProcess {
     private readonly container: { tty?: boolean; logs: LogEntry[] },
     stdin: Input | null,
     private readonly ended: (code: number, asked: boolean) => void,
-    muted = false
+    muted = false,
+    private readonly limits: ProcessLimits = NO_LIMITS
   ) {
     this.muted = muted;
     const out = this.output(false);
@@ -81,16 +105,40 @@ export class ContainerProcess {
       else logs.push({ at: Date.now(), text: piece, ...(err ? { err } : {}) });
     }
     if (logs.length > MAX_LOGS) logs.splice(0, logs.length - MAX_LOGS);
+    if (this.limits.log !== undefined) {
+      let size = logs.reduce((n, l) => n + l.text.length, 0);
+      while (size > this.limits.log && logs.length > 1) size -= logs.shift()!.text.length;
+    }
+  }
+
+  /** `docker pause`: nothing moves until `thaw`. */
+  freeze(): void {
+    this.frozen = true;
+    clearTimeout(this.timer);
+  }
+  thaw(): void {
+    this.frozen = false;
+    this.schedule();
   }
 
   /** Run it until it has to wait, or ends. */
   step(answer?: string | null): void {
     clearTimeout(this.timer);
     while (this.code === undefined) {
-      const { done, value } = this.body.next(answer);
+      let result: IteratorResult<Pause, number>;
+      try {
+        result = this.body.next(answer);
+        // `docker update` may have lowered the limit since the last time.
+        if (!result.done && memoryOf(this.session) > (this.session.memoryLimit?.() ?? Infinity)) throw new OutOfMemory();
+      } catch (e) {
+        if (!(e instanceof OutOfMemory)) throw e;
+        this.oom = true;
+        this.body.return(0);
+        return this.finish(137);
+      }
       this.muted = false;
-      if (done) return this.finish(value as number);
-      const pause = (this.pause = value as Pause);
+      if (result.done) return this.finish(result.value as number);
+      const pause = (this.pause = result.value as Pause);
       const wait = waitOf(pause) ?? ("frame" in pause ? FOREVER : undefined);
       if (wait !== undefined) {
         this.due = Date.now() + wait;
@@ -105,7 +153,7 @@ export class ContainerProcess {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    if (this.code !== undefined || this.watched > 0 || !this.pause || (waitOf(this.pause) ?? FOREVER) >= FOREVER) return;
+    if (this.code !== undefined || this.frozen || this.watched > 0 || !this.pause || (waitOf(this.pause) ?? FOREVER) >= FOREVER) return;
     this.timer = setTimeout(() => this.step(), Math.max(0, this.due - Date.now()));
   }
 
@@ -135,9 +183,10 @@ export class ContainerProcess {
     } catch (e) {
       if (!(e instanceof Interrupt)) throw e;
     }
+    // An init passes the signal on, and a program that is not number 1 dies of it.
     if (result?.done) this.finish(result.value as number);
-    else this.finish(signal === "TERM" ? 137 : 128 + (SIGNALS[signal] ?? 15));
-    return result?.done === true;
+    else this.finish(signal === "TERM" && !this.limits.init ? 137 : 128 + signalNumber(signal));
+    return result?.done === true || this.limits.init;
   }
 
   private finish(code: number): void {
@@ -161,7 +210,8 @@ export class ContainerProcess {
       if (!this.pause) this.step();
       while (this.code === undefined) {
         const pause = this.pause!;
-        if ("frame" in pause && options.keyboard) this.step(yield pause);
+        if (this.frozen) yield { wait: REFRESH };
+        else if ("frame" in pause && options.keyboard) this.step(yield pause);
         else if ("wait" in pause || "frame" in pause) {
           yield { wait: Math.max(0, Math.min(this.due - Date.now(), REFRESH)) };
           if (this.code === undefined && Date.now() >= this.due) this.step();
@@ -229,6 +279,8 @@ export const openSession = (engine: DockerEngine, c: DockerContainer, argv: stri
     env: { ...pairs(config.env), HOSTNAME: c.hostname ?? shortId(c.id), ...(o.tty ? { TERM: "xterm" } : {}), ...pairs(c.env ?? []), ...pairs(o.env ?? []), HOME: user.home },
     network: networkFor(engine, c.id),
   });
+  session.memoryLimit = () => (engine.containers.find((o) => o.id === c.id)?.host?.Memory as number | undefined) || undefined;
+  session.process.memory = spec.os === "alpine" ? 700 : 1_900;
   if (o.tty) session.size = o.size ?? { columns: 80, rows: 24 };
   return session;
 };
@@ -256,8 +308,17 @@ const writeManaged = (engine: DockerEngine, c: DockerContainer) => {
   });
   if (!fs.isDir("/etc")) return;
   file("/etc/hostname", `${name}\n`);
-  file("/etc/hosts", `127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n${links.join("")}${attachments(c).filter((a) => a.ip).map((a) => `${a.ip}\t${name}\n`).join("")}`);
-  file("/etc/resolv.conf", attachments(c)[0]?.name === "bridge" ? "nameserver 192.168.65.7\n" : "nameserver 127.0.0.11\noptions ndots:0\n");
+  file("/etc/hosts", `127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n${(c.host?.ExtraHosts as string[] | undefined ?? []).map((h) => `${addressOfHost(engine, c, h)}\t${h.slice(0, h.indexOf(":"))}\n`).join("")}${links.join("")}${attachments(c).filter((a) => a.ip).map((a) => `${a.ip}\t${name}\n`).join("")}`);
+  const dns = (c.host?.Dns as string[] | undefined) ?? [];
+  const search = (c.host?.DnsSearch as string[] | undefined) ?? [];
+  const own = attachments(c)[0]?.name !== "bridge";
+  file("/etc/resolv.conf", `${own ? "nameserver 127.0.0.11\n" : (dns.length > 0 ? dns : ["192.168.65.7"]).map((d) => `nameserver ${d}\n`).join("")}${search.length > 0 ? `search ${search.join(" ")}\n` : ""}${own ? "options ndots:0\n" : ""}`);
+};
+
+/** "db:10.0.0.5", "host.docker.internal:host-gateway" -> the address. */
+export const addressOfHost = (engine: DockerEngine, c: DockerContainer, entry: string): string => {
+  const ip = entry.slice(entry.indexOf(":") + 1);
+  return ip === "host-gateway" ? gatewayOf(engine, attachments(c)[0]?.name) : ip;
 };
 
 /** Entrypoint and command of a container, in words. */
@@ -271,12 +332,18 @@ export const argvOf = (engine: DockerEngine, c: DockerContainer): string[] => {
  * Create the main process of a container. It has not run yet: call `step` or
  * `watch`. Returns the reason when it cannot start.
  */
-export const createProcess = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; size?: PaneSize; muted?: boolean } = {}): ContainerProcess | { reason: string; code: number } => {
+export const createProcess = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; size?: PaneSize; muted?: boolean; machine?: Machine } = {}): ContainerProcess | { reason: string; code: number } => {
   writeManaged(engine, c);
+  mountTmpfs(engine, c);
   const argv = argvOf(engine, c);
-  const session = openSession(engine, c, argv, new Machine(true), { tty: c.tty, size: options.size });
+  const host = c.host ?? {};
+  const machine = options.machine ?? new Machine(true);
+  if (host.Init) machine.start({ ppid: 0, user: "root", tty: "?", command: `/sbin/docker-init -- ${argv.join(" ")}`, memory: 4 });
+  const session = openSession(engine, c, argv, machine, { tty: c.tty, size: options.size });
   const problem = cannotStart(session, argv);
   if (problem) return problem;
+  const now = () => engine.containers.find((o) => o.id === c.id);
+  const log = (host.LogConfig as { Config?: Record<string, string> } | undefined)?.Config;
   c.logs ??= [];
   const process = new ContainerProcess(
     session,
@@ -285,16 +352,41 @@ export const createProcess = (engine: DockerEngine, c: DockerContainer, options:
     options.stdin ?? null,
     (code, asked) => {
       engine.processes.delete(c.id);
-      const now = engine.containers.find((o) => o.id === c.id);
-      if (!now) return;
-      if (now.autoRemove) forget(engine, c.id);
-      else engine.update(c.id, { status: "stopped", exitCode: code, finishedAt: new Date().toISOString() });
-      if (!asked && !now.autoRemove) startAgain(engine, engine.containers.find((o) => o.id === c.id)!);
+      stopChecks(engine, c.id);
+      const last = now();
+      if (!last) return;
+      const { oom } = process;
+      if (oom) emitContainer(engine, last, "oom");
+      emitContainer(engine, last, "die", { execDuration: String(Math.round((Date.now() - Date.parse(last.startedAt ?? "")) / 1000) || 0), exitCode: String(code) });
+      emitNetworks(engine, last, "disconnect");
+      emitMounts(engine, last, "unmount");
+      if (last.autoRemove) forget(engine, c.id);
+      else engine.update(c.id, { status: "stopped", exitCode: code, finishedAt: new Date().toISOString(), paused: undefined, oomKilled: oom || undefined });
+      if (!asked && !last.autoRemove) startAgain(engine, now()!);
     },
-    options.muted
+    options.muted,
+    {
+      init: !!host.Init,
+      log: log?.["max-size"] ? (parseBytes(log["max-size"]) ?? Infinity) * Number(log["max-file"] ?? 1) : undefined,
+    }
   );
   engine.processes.set(c.id, process);
   return process;
+};
+
+const emitMounts = (engine: DockerEngine, c: DockerContainer, action: "mount" | "unmount") => {
+  for (const m of (c.mounts ?? []).map(parseMount)) {
+    if (m.isVolume) emit(engine, "volume", action, m.source, { container: c.id, driver: "local", ...(action === "mount" && { destination: m.target, propagation: "", "read/write": String(!m.readOnly) }) });
+  }
+};
+
+/** A container is up: tell whoever listens, and look after its health. */
+export const announceStart = (engine: DockerEngine, id: string) => {
+  const c = engine.containers.find((o) => o.id === id)!;
+  emitMounts(engine, c, "mount");
+  emitNetworks(engine, c, "connect");
+  emitContainer(engine, c, "start");
+  startChecks(engine, c);
 };
 
 /** What --restart asks for when a container ends by itself. Each try waits twice as long. */
@@ -311,8 +403,10 @@ const startAgain = (engine: DockerEngine, c: DockerContainer) => {
       if (!now?.restarting) return;
       engine.update(c.id, { restarting: undefined, restarts: tries + 1, status: "running", startedAt: new Date().toISOString() });
       const process = createProcess(engine, engine.containers.find((o) => o.id === c.id)!);
-      if ("step" in process) process.step();
-      else engine.update(c.id, { status: "stopped", exitCode: process.code });
+      if ("step" in process) {
+        announceStart(engine, c.id);
+        process.step();
+      } else engine.update(c.id, { status: "stopped", exitCode: process.code });
     }, wait)
   );
 };
@@ -332,6 +426,7 @@ export const forget = (engine: DockerEngine, id: string) => {
   engine.files.delete(id);
   // The volumes it did not give a name to go with `--rm`.
   if (c?.autoRemove) engine.removeAnonymousVolumes(c);
+  if (c) emitContainer(engine, c, "destroy");
 };
 
 /** Bring back the main processes of the containers that were running. */
@@ -345,17 +440,22 @@ export const wake = (engine: DockerEngine) => {
     const running = engine.processes.get(c.id);
     if (running) {
       running.resume();
+      engine.checks.get(c.id)?.resume();
       continue;
     }
     // What it says when it starts is in its log already, unless an older save had none.
     const muted = (c.logs?.length ?? 0) > 0;
     const process = createProcess(engine, engine.containers.find((o) => o.id === id)!, { muted });
-    if ("step" in process) process.step();
-    else engine.update(c.id, { status: "stopped", exitCode: process.code, finishedAt: new Date().toISOString() });
+    if ("step" in process) {
+      process.step();
+      if (engine.processes.has(c.id)) startChecks(engine, c);
+      if (c.paused) process.freeze();
+    } else engine.update(c.id, { status: "stopped", exitCode: process.code, finishedAt: new Date().toISOString() });
   }
 };
 
 export const sleep = (engine: DockerEngine) => {
   for (const p of engine.processes.values()) p.hold();
+  for (const check of engine.checks.values()) check.stop();
   for (const timer of engine.restarts.values()) clearTimeout(timer);
 };

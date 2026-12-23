@@ -45,7 +45,7 @@ describe("Docker lessons", () => {
         outputs.set(`${lesson.id}.${i + 1}`, `${info}${out}`);
       })
     );
-    expect(outputs.get("2.1")).toBe("REPOSITORY   TAG   IMAGE ID   CREATED   SIZE");
+    expect(outputs.get("2.1")).toBe("REPOSITORY   TAG       IMAGE ID   CREATED   SIZE");
     expect(outputs.get("3.1")).toContain("Unable to find image 'hello-world:latest' locally");
     expect(outputs.get("3.1")).toContain("Hello from Docker!");
     expect(outputs.get("3.3")).toMatch(/0\.0\.0\.0:8080->80\/tcp\s+my-nginx/);
@@ -79,9 +79,9 @@ describe("docker run", () => {
 
   it("refuses a host port that is taken, leaving the container Created", () => {
     const s = fresh();
-    run(s, "docker run -d -p 8080:80 --name a nginx");
-    expect(run(s, "docker run -d -p 8080:80 --name b nginx").err).toContain("Bind for 0.0.0.0:8080 failed: port is already allocated");
-    expect(run(s, "docker ps -a").out).toMatch(/Created\s+b/);
+    run(s, "docker run -d -p 8080:80 --name a1 nginx");
+    expect(run(s, "docker run -d -p 8080:80 --name b1 nginx").err).toContain("Bind for 0.0.0.0:8080 failed: port is already allocated");
+    expect(run(s, "docker ps -a").out).toMatch(/Created\s+b1/);
   });
 
   it("does not know images that are not on Docker Hub", () => {
@@ -90,9 +90,9 @@ describe("docker run", () => {
 
   it("-d with a shell image exits at once, like the real thing", () => {
     const s = fresh();
-    run(s, "docker run -d --name u ubuntu");
-    expect(run(s, "docker ps").out).not.toContain(" u");
-    expect(run(s, "docker ps -a").out).toMatch(/Exited \(0\).*\su$/m);
+    run(s, "docker run -d --name u1 ubuntu");
+    expect(run(s, "docker ps").out).not.toContain(" u1");
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(0\).*\su1$/m);
   });
 
   it("--rm removes the container when it exits", () => {
@@ -124,23 +124,23 @@ describe("docker run", () => {
 
   it("a container lives as long as its command", () => {
     const s = fresh();
-    run(s, "docker run -d --name a alpine echo hi");
-    run(s, "docker run -d --name b alpine sleep 100");
-    run(s, "docker run -d --name c alpine sh -c 'exit 3'");
-    run(s, "docker run -dit --name d ubuntu");
-    expect(run(s, "docker ps --filter name=a -a").out).toMatch(/Exited \(0\).*a$/m);
-    expect(run(s, "docker ps").out).toMatch(/"sleep 100".*Up.*b$/m);
-    expect(run(s, "docker ps -a").out).toMatch(/Exited \(3\).*c$/m);
-    expect(run(s, "docker ps").out).toMatch(/Up.*d$/m);
-    run(s, "docker run -d --name e alpine tail -f /dev/null");
-    expect(run(s, "docker ps").out).toMatch(/Up.*e$/m);
-    expect(run(s, "docker logs a").out).toBe("hi");
+    run(s, "docker run -d --name a1 alpine echo hi");
+    run(s, "docker run -d --name b1 alpine sleep 100");
+    run(s, "docker run -d --name c1 alpine sh -c 'exit 3'");
+    run(s, "docker run -dit --name d1 ubuntu");
+    expect(run(s, "docker ps --filter name=a1 -a").out).toMatch(/Exited \(0\).*a1$/m);
+    expect(run(s, "docker ps").out).toMatch(/"sleep 100".*Up.*b1$/m);
+    expect(run(s, "docker ps -a").out).toMatch(/Exited \(3\).*c1$/m);
+    expect(run(s, "docker ps").out).toMatch(/Up.*d1$/m);
+    run(s, "docker run -d --name e1 alpine tail -f /dev/null");
+    expect(run(s, "docker ps").out).toMatch(/Up.*e1$/m);
+    expect(run(s, "docker logs a1").out).toBe("hi");
   });
 
   it("a command that does not listen to signals is killed: 137", () => {
     const s = fresh();
-    run(s, "docker run -d --name a alpine sleep 100");
-    expect(run(s, "docker stop a").note).toContain("waits 10 seconds");
+    run(s, "docker run -d --name a1 alpine sleep 100");
+    expect(run(s, "docker stop a1").note).toContain("waits 10 seconds");
     expect(run(s, "docker ps -a").out).toContain("Exited (137)");
     run(s, "docker run -d --name web nginx");
     expect(run(s, "docker stop web").note).toBe("");
@@ -340,10 +340,10 @@ describe("volumes and folders of the host", () => {
 
   it("two containers share one", () => {
     const s = fresh();
-    run(s, "docker run -d --name a -v shared:/x alpine sleep 100");
-    run(s, "docker run -d --name b -v shared:/y alpine sleep 100");
-    run(s, "docker exec a sh -c 'echo ping > /x/f'");
-    expect(run(s, "docker exec b cat /y/f").out).toBe("ping");
+    run(s, "docker run -d --name a1 -v shared:/x alpine sleep 100");
+    run(s, "docker run -d --name b1 -v shared:/y alpine sleep 100");
+    run(s, "docker exec a1 sh -c 'echo ping > /x/f'");
+    expect(run(s, "docker exec b1 cat /y/f").out).toBe("ping");
   });
 
   it("a new volume starts with what the image has there", () => {
@@ -370,9 +370,9 @@ describe("volumes and folders of the host", () => {
     run(s, "docker rm -f one");
     run(s, "docker run -d --name two -v pg:/var/lib/postgresql/data postgres");
     expect(run(s, "docker logs two").out).toContain("Skipping initialization");
-    run(s, "docker run -d --name r -v cache:/data redis");
-    expect(run(s, "docker exec r redis-cli set color green").out).toBe("OK");
-    run(s, "docker rm -f r");
+    run(s, "docker run -d --name r1 -v cache:/data redis");
+    expect(run(s, "docker exec r1 redis-cli set color green").out).toBe("OK");
+    run(s, "docker rm -f r1");
     run(s, "docker run -d --name r2 -v cache:/data redis");
     expect(run(s, "docker exec r2 redis-cli get color").out).toBe('"green"');
   });
@@ -426,8 +426,8 @@ describe("images", () => {
 describe("the Docker shell", () => {
   it("substitutes $(...) and backticks", () => {
     const s = fresh();
-    run(s, "docker run -d --name a nginx");
-    run(s, "docker run -d --name b nginx");
+    run(s, "docker run -d --name a1 nginx");
+    run(s, "docker run -d --name b1 nginx");
     expect(run(s, "docker stop $(docker ps -q)").out.split("\n")).toHaveLength(2);
     expect(run(s, "docker rm `docker ps -aq`").out.split("\n")).toHaveLength(2);
   });
@@ -456,7 +456,7 @@ describe("the Docker shell", () => {
     const s = fresh();
     expect(run(s, "docker network rm bridge").err).toContain("pre-defined network");
     run(s, "docker network create n1");
-    run(s, "docker run -d --network n1 --name w nginx");
+    run(s, "docker run -d --network n1 --name w1 nginx");
     expect(run(s, "docker network rm n1").err).toContain("has active endpoints");
   });
 

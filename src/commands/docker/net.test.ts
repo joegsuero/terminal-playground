@@ -78,8 +78,8 @@ describe("between containers", () => {
   });
 
   it("an address belongs to one container at a time", () => {
-    run("docker run -d --name a alpine sleep 9 && docker run -d --name b alpine sleep 9 && docker stop a && docker run -d --name c alpine sleep 9 && docker start a");
-    const ips = run("docker inspect -f '{{.NetworkSettings.IPAddress}}' a b c").out.split("\n");
+    run("docker run -d --name a1 alpine sleep 9 && docker run -d --name b1 alpine sleep 9 && docker stop a1 && docker run -d --name c1 alpine sleep 9 && docker start a1");
+    const ips = run("docker inspect -f '{{.NetworkSettings.IPAddress}}' a1 b1 c1").out.split("\n");
     expect(new Set(ips).size).toBe(3);
   });
 

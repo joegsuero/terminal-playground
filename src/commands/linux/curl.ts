@@ -17,9 +17,14 @@ const OTHERS = ["compressed", "http1.1", "http2", "ipv4", "ipv6", "fail-with-bod
 const OTHERS_VALUE = ["data-raw", "data-binary", "data-urlencode", "json", "connect-timeout", "max-redirs", "retry", "retry-delay", "url", "oauth2-bearer", "output-dir", "resolve", "cacert"];
 const REASON: Record<string, string> = { empty: "curl: (52) Empty reply from server", reset: "curl: (56) Recv failure: Connection reset by peer" };
 
-/** What was wrong with a request, with the exit status curl gives it in brackets. */
-const trouble = (u: ParsedUrl, res: WebResult & { error: string }) =>
-  res.error === "dns" ? `curl: (6) Could not resolve host: ${u.host}` : REASON[res.error] ?? `curl: (7) Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`;
+/**
+ * What was wrong with a request, with the exit status curl gives it in brackets.
+ * @param patience how many seconds it waits for an answer.
+ */
+const trouble = (u: ParsedUrl, res: WebResult & { error: string }, patience: number) =>
+  res.error === "dns" ? `curl: (6) Could not resolve host: ${u.host}`
+  : res.error === "timeout" ? `curl: (28) Failed to connect to ${u.host} port ${u.port} after ${patience * 1000 + 2} ms: Couldn't connect to server`
+  : REASON[res.error] ?? `curl: (7) Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`;
 
 const title = (name: string) => name.toLowerCase().replace(/(^|-)([a-z])/g, (_, dash, c) => dash + c.toUpperCase());
 
@@ -121,9 +126,9 @@ export const curl: Command = {
         const authority = [80, 443].includes(u.port) ? u.host : `${u.host}:${u.port}`;
         res = fs.request({ ...u, headers }, method === "HEAD" ? "GET" : method, content);
         if ("error" in res) {
-          failure = trouble(u, res);
+          failure = trouble(u, res, Number(o.get("m", "connect-timeout") ?? 130));
           if (res.error === "dns") said.push(`* Could not resolve host: ${u.host}`, "* Closing connection 0");
-          else said.push(`*   Trying ${ip}:${u.port}...`, ...(res.error === "refused" ? [`* connect to ${ip} port ${u.port} failed: Connection refused`, `* Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`] : [`* Connected to ${u.host} (${ip}) port ${u.port} (#0)`]), "* Closing connection 0");
+          else said.push(`*   Trying ${ip}:${u.port}...`, ...(res.error === "refused" || res.error === "timeout" ? [`* connect to ${ip} port ${u.port} failed: Connection ${res.error === "timeout" ? "timed out" : "refused"}`, `* ${failure.replace(/^curl: \(\d+\) /, "")}`] : [`* Connected to ${u.host} (${ip}) port ${u.port} (#0)`]), "* Closing connection 0");
           break;
         }
         const size = contentSize(res.body);

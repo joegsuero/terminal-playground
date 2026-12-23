@@ -1,11 +1,13 @@
 /** The files of images and containers, and what is mounted in them. */
-import type { DockerEngine, ImageContent } from "@/lib/DockerEngine";
+import type { BuildLayer, DockerEngine, DockerVolume, ImageContent } from "@/lib/DockerEngine";
 import { applyChanges, Changes, diffFiles } from "@/lib/fsChanges";
 import { MountedFileSystem, transfer } from "@/lib/mounts";
 import { newDirectory, newFile, VirtualFileSystem } from "@/lib/vfs";
 import type { DockerContainer, DockerImage } from "@/types/types";
 import { ImageConfig, ImageSpec, imageSpec, PATH } from "./catalog";
+import { emit } from "./events";
 import { buildRootfs } from "./rootfs";
+import { parseSize, stableId } from "./util";
 
 /** Docker writes these itself in every container. */
 const MANAGED = new Set(["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"]);
@@ -25,7 +27,7 @@ export interface ImageDetails extends ImageContent {
 export const detailsOf = (engine: DockerEngine, id: string | undefined, ref: string): ImageDetails => {
   const image = engine.images.find((i) => i.id === id);
   const content: ImageContent = (id && engine.contents[id]) || contentByName(image, ref);
-  const spec = content.base === "scratch" ? SCRATCH : imageSpec(content.base, content.tag)!;
+  const spec = content.base === "scratch" ? { ...SCRATCH, os: content.os ?? SCRATCH.os } : imageSpec(content.base, content.tag)!;
   return { ...content, spec, config: content.config ?? spec.config };
 };
 
@@ -52,6 +54,38 @@ const contentByName = (image: DockerImage | undefined, ref: string): ImageConten
     },
     config: { ...app.config, cmd: ["npm", "start"], workdir: "/app", ports: [3000] },
   };
+};
+
+/** Weight of the system an image is built on. */
+const SYSTEM = { alpine: 7_380_000, debian: 74_800_000, ubuntu: 77_900_000 };
+const list = (words: string[]) => `[${words.map((w) => JSON.stringify(w)).join(" ")}]`;
+
+/** The steps an image was made with. For those of the catalog, the ones that would give what they have. */
+export const historyOf = (engine: DockerEngine, image: ImageDetails, id: string | undefined): BuildLayer[] => {
+  if (image.history) return image.history;
+  const { spec } = image;
+  const { config } = spec;
+  const found = engine.images.find((i) => i.id === id);
+  const total = parseSize(found?.size ?? spec.size);
+  const created = found?.created;
+  const layer = (command: string, size = 0): BuildLayer => ({ command, size, created, comment: "buildkit.dockerfile.v0" });
+  if (spec.name === "scratch") return [];
+  if (spec.name === "hello-world") return [layer("COPY hello / # buildkit", total), layer(`CMD ${list(config.cmd)}`)];
+  const plain = ["alpine", "debian", "ubuntu", "busybox"].includes(spec.name);
+  const system = plain ? total : Math.min(SYSTEM[spec.os], total);
+  const variables = config.env.filter((e) => !e.startsWith("PATH="));
+  return [
+    layer(`/bin/sh -c #(nop) ADD file:${stableId(`${spec.os}/rootfs`)} in / `, system),
+    ...(plain ? [] : [layer(spec.os === "alpine" ? 'CMD ["/bin/sh"]' : 'CMD ["bash"]')]),
+    ...variables.map((e) => layer(`ENV ${e}`)),
+    ...(plain ? [] : [layer(`RUN /bin/sh -c set -eux; install ${spec.name} ${spec.version} # buildkit`, total - system)]),
+    ...config.volumes.map((v) => layer(`VOLUME [${v}]`)),
+    ...(config.workdir ? [layer(`WORKDIR ${config.workdir}`)] : []),
+    ...(config.entrypoint.length > 0 ? [layer(`COPY ${config.entrypoint[0].split("/").pop()} ${config.entrypoint[0].startsWith("/") ? "/" : "/usr/local/bin/"} # buildkit`), layer(`ENTRYPOINT ${list(config.entrypoint)}`)] : []),
+    ...(config.ports.length > 0 ? [layer(`EXPOSE map[${config.ports.map((p) => `${p}/tcp:{}`).join(" ")}]`)] : []),
+    ...(config.stopSignal ? [layer(`STOPSIGNAL ${config.stopSignal}`)] : []),
+    layer(`CMD ${list(config.cmd)}`),
+  ];
 };
 
 const pristine = new Map<string, VirtualFileSystem>();
@@ -84,7 +118,17 @@ const makeHostDirectory = (host: VirtualFileSystem, path: string) => {
   });
 };
 
-export const createVolumeFiles = (engine: DockerEngine, name: string) => makeHostDirectory(engine.host, volumePath(name));
+export const isVolumeName = (name: string) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name);
+export const badVolumeName = (name: string) => `create ${name}: "${name}" includes invalid characters for a local volume name, only "[a-zA-Z0-9][a-zA-Z0-9_.-]" are allowed. If you intended to pass a host directory, use absolute path`;
+
+/** The volume with this name: made now, if there was none. */
+export const createVolume = (engine: DockerEngine, name: string, more: Partial<DockerVolume> = {}) => {
+  if (!engine.volumes.some((v) => v.name === name)) {
+    engine.volumes = [...engine.volumes, { name, driver: "local", createdAt: new Date().toISOString(), ...more }];
+    emit(engine, "volume", "create", name, { driver: "local" });
+  }
+  makeHostDirectory(engine.host, volumePath(name));
+};
 export const removeVolumeFiles = (engine: DockerEngine, name: string) => engine.host.remove(`${VOLUMES}/${name}`, true);
 
 export interface MountSpec {
@@ -112,6 +156,16 @@ const mountAll = (engine: DockerEngine, c: DockerContainer, fs: MountedFileSyste
   }
 };
 
+/** The directories it keeps in memory, empty again each time it starts. */
+export const mountTmpfs = (engine: DockerEngine, c: DockerContainer) => {
+  const fs = filesOf(engine, c);
+  for (const at of c.tmpfs ?? []) {
+    const memory = new VirtualFileSystem({ "/": [] });
+    memory.put("/tmpfs", newDirectory("", "drwxrwxrwt", "root"));
+    fs.mount({ at, source: "/tmpfs", from: memory });
+  }
+};
+
 /** The files a container sees: its image's, its own changes and its mounts. */
 export const filesOf = (engine: DockerEngine, c: DockerContainer): MountedFileSystem => {
   let fs = engine.files.get(c.id);
@@ -119,6 +173,7 @@ export const filesOf = (engine: DockerEngine, c: DockerContainer): MountedFileSy
     fs = imageFiles(detailsOf(engine, c.imageId, c.image));
     applyChanges(fs, c.changes ?? {});
     mountAll(engine, c, fs);
+    fs.readOnly = !!c.host?.ReadonlyRootfs;
     engine.files.set(c.id, fs);
   }
   return fs;

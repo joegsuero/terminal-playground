@@ -6,7 +6,7 @@ import { reply, Server } from "@/lib/web";
 import type { Command } from "@/types/types";
 import { err, lines, note, text } from "@/commands/linux/util";
 import { AppPlan, planNode, planPython } from "./appSource";
-import { say, serve } from "./serve";
+import { say, serve, takes } from "./serve";
 
 type Run = (args: string[], session: ContainerSession, io: ProcessIO) => Running<number | void>;
 const program = (name: string, description: string, run: Run): Command => ({ name, description, ownHelp: true, execute: () => [], run });
@@ -16,8 +16,16 @@ const NO_ENGINE = (language: string) => `(simulated: this playground reads simpl
 const nodeVersion = (s: ContainerSession) => s.envVars.NODE_VERSION ?? "18.19.0";
 const pythonVersion = (s: ContainerSession) => s.envVars.PYTHON_VERSION ?? "3.11.2";
 
+/** What a program asks for by itself, in MiB: `Buffer.alloc(200 * 1024 * 1024)`, `bytearray(10**8)`, or without end in a loop. */
+const memoryIn = (source: string): number => {
+  if (/while\s*\(?\s*(true|True|1)\s*\)?/.test(source) && /\.(push|append)\(|alloc\(|\+=/.test(source) && !/sleep|await|setTimeout/.test(source)) return Infinity;
+  const sizes = [...source.matchAll(/(?:Buffer\.alloc(?:Unsafe)?|new Uint8Array|bytearray|bytes)\(([\d_\s*]+)[),]/g)].map((m) => m[1].replace(/_/g, "").split("**").reduce((n, part, i) => (i === 0 ? part.split("*").reduce((x, y) => x * Number(y), 1) : n ** Number(part)), 0));
+  return sizes.reduce((n, x) => n + x, 0) / 1024 ** 2;
+};
+
 /** Print, listen and answer as the plan says. */
-function* follow(plan: AppPlan, session: ContainerSession, io: ProcessIO, inUse: (port: number) => string): Running {
+function* follow(plan: AppPlan, source: string, size: number, session: ContainerSession, io: ProcessIO, inUse: (port: number) => string): Running {
+  takes(session, size + memoryIn(source));
   for (const line of plan.prints) say(io.out, line);
   if (plan.port === undefined) return 0;
   if (session.machine.servers.has(plan.port)) {
@@ -67,7 +75,7 @@ const node = program("node", "Run JavaScript", function* (args, session, io) {
     return 1;
   }
   if (plan.unclear || (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "")) io.write([note(NO_ENGINE("JavaScript"))]);
-  return yield* follow(plan, session, io, (port) => `Error: listen EADDRINUSE: address already in use :::${port}`);
+  return yield* follow(plan, source, 38, session, io, (port) => `Error: listen EADDRINUSE: address already in use :::${port}`);
 });
 
 interface Package {
@@ -198,7 +206,7 @@ const python = program("python3", "Run Python", function* (args, session, io) {
     return 1;
   }
   if (plan.unclear || (plan.prints.length === 0 && plan.port === undefined && source.trim() !== "")) io.write([note(NO_ENGINE("Python"))]);
-  return yield* follow(plan, session, io, (port) => `Address already in use\nPort ${port} is in use by another program.`);
+  return yield* follow(plan, source, 9, session, io, (port) => `Address already in use\nPort ${port} is in use by another program.`);
 });
 
 const pip: Command = program("pip", "Install Python packages", function* (args, session, io) {

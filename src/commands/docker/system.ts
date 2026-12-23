@@ -1,279 +1,324 @@
 /** `docker --help`, `version`, `info`, `system …` and the generic `inspect`. */
 import type { DockerEngine } from "@/lib/DockerEngine";
-import { containerJson } from "./containers";
-import { removeVolumeFiles } from "./files";
-import { imageJson } from "./images";
-import { findNetwork, networkJson, volumeJson, volumeSize } from "./objects";
-import { applyFormat } from "./template";
+import type { DockerContainer, DockerImage } from "@/types/types";
+import { cacheRecords, cacheTable, pruneCache } from "./builder";
+import { commandText, containerJson, createdText, isUp, statusText } from "./containers";
+import { events } from "./events";
+import { imageJson, pruneImages } from "./images";
+import { findNetwork, networkJson, pruneNetworks, pruneVolumes, volumeJson, volumeSize, volumeUsers } from "./objects";
+import { sizesOf } from "./ps";
+import { HUB } from "./registry";
 import { forget } from "./runtime";
+import { CPUS, TOTAL_MEMORY } from "./runOptions";
+import { applyFormat, formatRows } from "./template";
+import { describe, GROUPS, usageFor } from "./usage";
 import {
+  ago,
   DockerCommandFunction,
   fail,
   findContainer,
   findImage,
+  formatBinary,
   formatSize,
   group,
-  isOn,
-  parseOptions,
+  parseRef,
   parseSize,
   pruneCommand,
+  readOptions,
   refString,
   requireArgs,
+  shortId,
   table,
 } from "./util";
 
-export const VERSION_LINE = "Docker version 24.0.7, build afdd53b";
+const VERSION = "27.3.1";
+export const VERSION_LINE = `Docker version ${VERSION}, build ce12230`;
+
+const COMMON = ["run", "exec", "ps", "build", "pull", "push", "images", "login", "logout", "search", "version", "info"];
+const COMMANDS = "attach commit cp create diff events export history import inspect kill load logs pause port rename restart rm rmi save start stats stop tag top unpause update wait".split(" ");
+const row = (name: string, about: string) => `  ${name.padEnd(11)} ${about}`;
 
 export const HELP = `Usage:  docker [OPTIONS] COMMAND
 
 A self-sufficient runtime for containers (simulated in your browser)
 
 Common Commands:
-  run         Create and run a new container from an image
-  exec        Execute a command in a running container
-  ps          List containers
-  build       Build an image from a Dockerfile
-  pull        Download an image from a registry
-  images      List images
-  info        Display system-wide information
-  version     Show the Docker version information
+${COMMON.map((c) => row(c, c === "build" ? "Build an image from a Dockerfile" : describe(c))).join("\n")}
 
 Management Commands:
-  compose     Run the containers of a compose.yaml together
-  container   Manage containers
-  image       Manage images
-  network     Manage networks
-  system      Manage Docker
-  volume      Manage volumes
+${[...Object.keys(GROUPS), "compose"].sort().map((g) => row(g + (g === "compose" || g === "buildx" ? "*" : ""), g === "compose" ? "Docker Compose" : g === "buildx" ? "Docker Buildx" : GROUPS[g].split("\n")[0])).join("\n")}
 
 Commands:
-  attach      Attach local standard input, output, and error streams to a running container
-  commit      Create a new image from a container's changes
-  cp          Copy files between a container and the host
-  create      Create a new container
-  diff        List the files a container changed
-  history     Show the history of an image
-  inspect     Return low-level information on Docker objects
-  kill        Kill one or more running containers
-  load        Load an image from a tar archive
-  logs        Fetch the logs of a container
-  port        List port mappings for the container
-  push        Upload an image to a registry
-  rename      Rename a container
-  restart     Restart one or more containers
-  rm          Remove one or more containers
-  rmi         Remove one or more images
-  save        Save one or more images to a tar archive
-  start       Start one or more stopped containers
-  stats       Display a live stream of container resource usage
-  stop        Stop one or more running containers
-  tag         Create a tag TARGET_IMAGE that refers to SOURCE_IMAGE
-  top         Display the running processes of a container
-  wait        Block until containers stop, then print their exit codes
+${COMMANDS.map((c) => row(c, describe(c))).join("\n")}
 
 Global Options:
-  -v, --version   Print version information and quit
+      --config string      Location of client config files (default "/home/user/.docker")
+  -c, --context string     Name of the context to use to connect to the daemon
+  -D, --debug              Enable debug mode
+  -H, --host list          Daemon socket to connect to
+  -l, --log-level string   Set the logging level ("debug", "info", "warn", "error", "fatal") (default "info")
+  -v, --version            Print version information and quit
 
-Run 'docker COMMAND --help' for more information on a command.`;
+Run 'docker COMMAND --help' for more information on a command.
 
-/** One-line usage and summary for `docker COMMAND --help`. */
-export const USAGE: Record<string, [string, string]> = {
-  run: ["docker run [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create and run a new container from an image\n\nOptions:\n  -d, --detach         Run container in background and print container ID\n  -e, --env list       Set environment variables\n  -i, --interactive    Keep STDIN open even if not attached\n      --link list      Add link to another container\n      --name string    Assign a name to the container\n      --network string Connect a container to a network\n  -p, --publish list   Publish a container's port(s) to the host\n      --restart string Restart policy: always, unless-stopped, on-failure[:max]\n      --rm             Automatically remove the container when it exits\n  -t, --tty            Allocate a pseudo-TTY\n  -v, --volume list    Bind mount a volume"],
-  attach: ["docker attach [OPTIONS] CONTAINER", "Attach local standard input, output, and error streams to a running container"],
-  create: ["docker create [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create a new container"],
-  cp: ["docker cp [OPTIONS] CONTAINER:SRC_PATH DEST_PATH\n\tdocker cp [OPTIONS] SRC_PATH CONTAINER:DEST_PATH", "Copy files/folders between a container and the local filesystem"],
-  diff: ["docker diff CONTAINER", "Inspect changes to files or directories on a container's filesystem\n\n  A  added\n  C  changed\n  D  deleted"],
-  rename: ["docker rename CONTAINER NEW_NAME", "Rename a container"],
-  top: ["docker top CONTAINER [ps OPTIONS]", "Display the running processes of a container"],
-  wait: ["docker wait CONTAINER [CONTAINER...]", "Block until one or more containers stop, then print their exit codes"],
-  push: ["docker push [OPTIONS] NAME[:TAG]", "Upload an image to a registry"],
-  ps: ["docker ps [OPTIONS]", "List containers\n\nOptions:\n  -a, --all       Show all containers (default shows just running)\n  -f, --filter    Filter output (status=, name=, ancestor=, network=, volume=, label=, exited=)\n      --format    Format output using a Go template, or json\n  -l, --latest    Show the latest created container\n  -n, --last int  Show n last created containers\n  -q, --quiet     Only display container IDs"],
-  start: ["docker start [OPTIONS] CONTAINER [CONTAINER...]", "Start one or more stopped containers"],
-  stop: ["docker stop [OPTIONS] CONTAINER [CONTAINER...]", "Stop one or more running containers"],
-  restart: ["docker restart [OPTIONS] CONTAINER [CONTAINER...]", "Restart one or more containers"],
-  kill: ["docker kill [OPTIONS] CONTAINER [CONTAINER...]", "Kill one or more running containers"],
-  rm: ["docker rm [OPTIONS] CONTAINER [CONTAINER...]", "Remove one or more containers\n\nOptions:\n  -f, --force   Force the removal of a running container"],
-  logs: ["docker logs [OPTIONS] CONTAINER", "Fetch the logs of a container\n\nOptions:\n  -f, --follow       Follow log output\n  -n, --tail string  Number of lines to show from the end of the logs\n  -t, --timestamps   Show timestamps"],
-  exec: ["docker exec [OPTIONS] CONTAINER COMMAND [ARG...]", "Execute a command in a running container\n\nOptions:\n  -i, --interactive  Keep STDIN open even if not attached\n  -t, --tty          Allocate a pseudo-TTY"],
-  inspect: ["docker inspect [OPTIONS] NAME|ID [NAME|ID...]", "Return low-level information on Docker objects\n\nOptions:\n  -f, --format string  Format output using a Go template, e.g. '{{.State.Status}}'\n      --type string    Only inspect objects of the given type"],
-  stats: ["docker stats [OPTIONS] [CONTAINER...]", "Display a live stream of container(s) resource usage statistics\n\nOptions:\n  -a, --all         Show all containers (default shows just running)\n      --no-stream   Disable streaming stats and only pull the first result"],
-  port: ["docker port CONTAINER [PRIVATE_PORT[/PROTO]]", "List port mappings or a specific mapping for the container"],
-  commit: ["docker commit [OPTIONS] CONTAINER [REPOSITORY[:TAG]]", "Create a new image from a container's changes"],
-  pull: ["docker pull [OPTIONS] NAME[:TAG|@DIGEST]", "Download an image from a registry"],
-  images: ["docker images [OPTIONS] [REPOSITORY[:TAG]]", "List images\n\nOptions:\n  -a, --all     Show all images\n      --format  Format output using a Go template, or json\n  -q, --quiet   Only show image IDs"],
-  rmi: ["docker rmi [OPTIONS] IMAGE [IMAGE...]", "Remove one or more images\n\nOptions:\n  -f, --force   Force removal of the image"],
-  tag: ["docker tag SOURCE_IMAGE[:TAG] TARGET_IMAGE[:TAG]", "Create a tag TARGET_IMAGE that refers to SOURCE_IMAGE"],
-  build: ["docker buildx build [OPTIONS] PATH | URL | -", "Start a build\n\nOptions:\n  -f, --file string   Name of the Dockerfile\n      --no-cache      Do not use cache when building the image\n      --build-arg list   Set build-time variables\n      --target string    Set the target build stage to build\n  -t, --tag list      Name and optionally a tag (format: \"name:tag\")"],
-  history: ["docker history [OPTIONS] IMAGE", "Show the history of an image\n\nOptions:\n      --no-trunc   Don't truncate output"],
-  save: ["docker save [OPTIONS] IMAGE [IMAGE...]", "Save one or more images to a tar archive (streamed to STDOUT by default)\n\nOptions:\n  -o, --output string   Write to a file, instead of STDOUT"],
-  load: ["docker load [OPTIONS]", "Load an image from a tar archive or STDIN\n\nOptions:\n  -i, --input string   Read from tar archive file, instead of STDIN"],
-  info: ["docker info [OPTIONS]", "Display system-wide information"],
-  version: ["docker version [OPTIONS]", "Show the Docker version information"],
-};
+For more help on how to use Docker, head to https://docs.docker.com/go/guides/`;
 
-export const usageFor = (cmd: string): string | null => {
-  const u = USAGE[cmd];
-  return u ? `Usage:  ${u[0]}\n\n${u[1]}` : null;
-};
+// ---- version and info -------------------------------------------------------------
 
-export const version: DockerCommandFunction = () => `Client: Docker Engine - Community
- Version:           24.0.7
- API version:       1.43
- Go version:        go1.20.10
- Git commit:        afdd53b
- Built:             Thu Oct 26 09:08:01 2023
+const BUILT = "Fri Sep 20 11:40:59 2024";
+const COMPONENTS: [name: string, version: string, commit: string][] = [
+  ["containerd", "1.7.22", "7f7fdf5fed64eb6a7caf99b3e12efcf9d60e311c"],
+  ["runc", "1.1.14", "v1.1.14-0-g2c9f560"],
+  ["docker-init", "0.19.0", "de40ad0"],
+];
+
+export const version: DockerCommandFunction = (args) => {
+  const format = readOptions("version", args).get("-f", "--format");
+  if (format) {
+    const common = { Version: VERSION, ApiVersion: "1.47", GoVersion: "go1.22.7", Os: "linux", Arch: "amd64" };
+    const client = { Platform: { Name: "Docker Engine - Community" }, ...common, DefaultAPIVersion: "1.47", GitCommit: "ce12230", BuildTime: BUILT, Context: "default" };
+    const server = {
+      Platform: { Name: "Docker Engine - Community" },
+      Components: [{ Name: "Engine", Version: VERSION }, ...COMPONENTS.map(([Name, Version, GitCommit]) => ({ Name, Version, Details: { GitCommit } }))],
+      ...common, MinAPIVersion: "1.24", GitCommit: "41ca978", KernelVersion: "6.5.0-playground", BuildTime: "2024-09-20T11:40:59.000000000+00:00",
+    };
+    return applyFormat(format, { Client: client, Server: server }, true);
+  }
+  return `Client: Docker Engine - Community
+ Version:           ${VERSION}
+ API version:       1.47
+ Go version:        go1.22.7
+ Git commit:        ce12230
+ Built:             ${BUILT}
  OS/Arch:           linux/amd64
  Context:           default
 
 Server: Docker Engine - Community
  Engine:
-  Version:          24.0.7
-  API version:      1.43 (minimum version 1.12)
-  Go version:       go1.20.10
-  Git commit:       311b9ff
-  Built:            Thu Oct 26 09:08:01 2023
+  Version:          ${VERSION}
+  API version:      1.47 (minimum version 1.24)
+  Go version:       go1.22.7
+  Git commit:       41ca978
+  Built:            ${BUILT}
   OS/Arch:          linux/amd64
- containerd:
-  Version:          1.6.25
- runc:
-  Version:          1.1.10`;
+  Experimental:     false
+${COMPONENTS.map(([name, v, commit]) => ` ${name}:\n  Version:          ${v}\n  GitCommit:        ${commit}`).join("\n")}`;
+};
 
 export const info: DockerCommandFunction = (args, engine) => {
-  parseOptions("info", args, { value: ["-f", "--format"] });
-  const running = engine.containers.filter((c) => c.status === "running").length;
+  const format = readOptions("info", args).get("-f", "--format");
+  const running = engine.containers.filter((c) => c.status === "running" && !c.paused).length;
+  const paused = engine.containers.filter((c) => c.paused).length;
+  const facts = {
+    Containers: engine.containers.length,
+    ContainersRunning: running,
+    ContainersPaused: paused,
+    ContainersStopped: engine.containers.length - running - paused,
+    Images: new Set(engine.images.map((i) => i.id)).size,
+    Driver: "overlay2",
+    LoggingDriver: "json-file",
+    CgroupDriver: "systemd",
+    CgroupVersion: "2",
+    KernelVersion: "6.5.0-playground",
+    OperatingSystem: "Terminal Playground (simulated in your browser)",
+    OSType: "linux",
+    Architecture: "x86_64",
+    IndexServerAddress: HUB,
+    NCPU: CPUS,
+    MemTotal: TOTAL_MEMORY,
+    DockerRootDir: "/var/lib/docker",
+    Name: "docker-playground",
+    ServerVersion: VERSION,
+    DefaultRuntime: "runc",
+    Swarm: { LocalNodeState: "inactive" },
+  };
+  if (format) return applyFormat(format, facts, true);
+  const user = engine.logins[HUB];
   return `Client: Docker Engine - Community
- Version:    24.0.7
+ Version:    ${VERSION}
  Context:    default
  Debug Mode: false
+ Plugins:
+  buildx: Docker Buildx (Docker Inc.)
+    Version:  v0.17.1
+    Path:     /usr/libexec/docker/cli-plugins/docker-buildx
+  compose: Docker Compose (Docker Inc.)
+    Version:  v2.29.7
+    Path:     /usr/libexec/docker/cli-plugins/docker-compose
 
 Server:
- Containers: ${engine.containers.length}
+ Containers: ${facts.Containers}
   Running: ${running}
-  Paused: 0
-  Stopped: ${engine.containers.length - running}
- Images: ${engine.images.length}
- Server Version: 24.0.7
+  Paused: ${paused}
+  Stopped: ${facts.ContainersStopped}
+ Images: ${facts.Images}
+ Server Version: ${VERSION}
  Storage Driver: overlay2
+  Backing Filesystem: extfs
+  Supports d_type: true
+  Using metacopy: false
+  Native Overlay Diff: true
+  userxattr: false
  Logging Driver: json-file
  Cgroup Driver: systemd
- Volume: local
- Network: bridge host ipvlan macvlan null overlay
- Kernel Version: 6.5.0-playground
- Operating System: Terminal Playground (simulated in your browser)
+ Cgroup Version: 2
+ Plugins:
+  Volume: local
+  Network: bridge host ipvlan macvlan null overlay
+  Log: json-file local none
+ Swarm: inactive
+ Runtimes: io.containerd.runc.v2 runc
+ Default Runtime: runc
+ Init Binary: docker-init
+ containerd version: ${COMPONENTS[0][2]}
+ runc version: ${COMPONENTS[1][2]}
+ init version: ${COMPONENTS[2][2]}
+ Kernel Version: ${facts.KernelVersion}
+ Operating System: ${facts.OperatingSystem}
  OSType: linux
  Architecture: x86_64
- CPUs: 4
- Total Memory: 7.63GiB
- Name: docker-playground
- Docker Root Dir: /var/lib/docker
- Registry: https://index.docker.io/v1/`;
+ CPUs: ${CPUS}
+ Total Memory: ${formatBinary(TOTAL_MEMORY)}
+ Name: ${facts.Name}
+ Docker Root Dir: ${facts.DockerRootDir}
+ Debug Mode: false${user ? `\n Username: ${user}` : ""}
+ Experimental: false
+ Insecure Registries:
+  127.0.0.0/8
+ Live Restore Enabled: false`;
 };
 
 // ---- inspect --------------------------------------------------------------------
 
-export const inspect: DockerCommandFunction = (args, engine) => {
-  const o = parseOptions("inspect", args, { bool: ["-s", "--size"], value: ["-f", "--format", "--type"] });
-  requireArgs("inspect", o.positional, 1, "docker inspect [OPTIONS] NAME|ID [NAME|ID...]");
-  const type = o.get("--type");
+/** What each kind of thing looks like, or undefined when there is none with that name. */
+const LOOK: Record<string, (engine: DockerEngine, ref: string, size: boolean) => unknown> = {
+  container: (engine, ref, size) => {
+    const c = findContainer(engine, ref);
+    return c && containerJson(engine, c, size);
+  },
+  image: (engine, ref) => {
+    const i = findImage(engine, ref);
+    return i && imageJson(engine, i);
+  },
+  network: (engine, ref) => {
+    const n = findNetwork(engine, ref);
+    return n && networkJson(engine, n);
+  },
+  volume: (engine, ref) => {
+    const v = engine.volumes.find((x) => x.name === ref);
+    return v && volumeJson(v);
+  },
+};
+
+const inspectWith = (cmd: string, args: string[], engine: DockerEngine, type: string | undefined, missing: (ref: string) => string) => {
+  const o = readOptions(cmd, args);
+  requireArgs(cmd, o.positional, 1, USAGES[cmd]);
+  const kind = type ?? (o.get("--type") || undefined);
+  if (kind !== undefined && !Object.hasOwn(LOOK, kind)) fail(["service", "task", "node", "plugin", "secret"].includes(kind) ? `Error: No such ${kind}: ${o.positional[0]}` : `"${kind}" is not a valid value for --type`);
+  const looks = kind === undefined ? Object.values(LOOK) : [LOOK[kind]];
   const found: unknown[] = [];
   const err: string[] = [];
   for (const ref of o.positional) {
-    const obj = findObject(engine, ref, type);
-    if (obj) found.push(obj);
-    else err.push(type ? `Error: No such ${type}: ${ref}` : `Error: No such object: ${ref}`);
+    let x: unknown;
+    for (const look of looks) x ??= look(engine, ref, o.has("-s", "--size"));
+    if (x) found.push(x);
+    else err.push(type ? missing(ref) : `Error: No such ${kind ?? "object"}: ${ref}`);
   }
   const format = o.get("-f", "--format");
-  const out = format ? found.map((x) => applyFormat(format, x)).join("\n") : JSON.stringify(found, null, 4);
+  const out = format ? found.map((x) => applyFormat(format, x, true)).join("\n") : JSON.stringify(found, null, 4);
   return { out: found.length || !format ? out : undefined, err: err.join("\n") || undefined };
 };
 
-const findObject = (engine: DockerEngine, ref: string, type?: string): unknown => {
-  if (!type || type === "container") {
-    const c = findContainer(engine, ref);
-    if (c) return containerJson(engine, c);
-  }
-  if (!type || type === "image") {
-    const i = findImage(engine, ref);
-    if (i) return imageJson(engine, i);
-  }
-  if (!type || type === "volume") {
-    const v = engine.volumes.find((x) => x.name === ref);
-    if (v) return volumeJson(v);
-  }
-  if (!type || type === "network") {
-    const n = findNetwork(engine, ref);
-    if (n) return networkJson(engine, n);
-  }
-  return null;
+const USAGES: Record<string, string> = {
+  inspect: "docker inspect [OPTIONS] NAME|ID [NAME|ID...]",
+  "container inspect": "docker container inspect [OPTIONS] CONTAINER [CONTAINER...]",
+  "image inspect": "docker image inspect [OPTIONS] IMAGE [IMAGE...]",
 };
+
+export const inspect: DockerCommandFunction = (args, engine) => inspectWith("inspect", args, engine, undefined, () => "");
+export const inspectContainer: DockerCommandFunction = (args, engine) => inspectWith("container inspect", args, engine, "container", (ref) => `Error response from daemon: No such container: ${ref}`);
+export const inspectImage: DockerCommandFunction = (args, engine) => inspectWith("image inspect", args, engine, "image", (ref) => `Error response from daemon: No such image: ${/^(sha256:)?[0-9a-f]{12,64}$/.test(ref) ? ref : refString(parseRef(ref))}`);
 
 // ---- system ---------------------------------------------------------------------
 
-const df: DockerCommandFunction = (_args, engine) => {
-  const used = new Set(engine.containers.map((c) => c.imageId));
-  const unique = [...new Map(engine.images.map((i) => [i.id, i])).values()];
-  const total = unique.reduce((s, i) => s + parseSize(i.size), 0);
-  const unusedImages = unique.filter((i) => !used.has(i.id)).reduce((s, i) => s + parseSize(i.size), 0);
-  const pct = (part: number, all: number) => (all ? ` (${Math.round((part / all) * 100)}%)` : "");
-  const stopped = engine.containers.filter((c) => c.status !== "running").length;
-  const cache = [...engine.buildCache.values()].reduce((s, l) => s + l.size, 0);
-  const volSize = (list: typeof engine.volumes) => list.reduce((s, v) => s + volumeSize(engine, v.name), 0);
-  const cSize = engine.containers.length * 1093;
-  const volUsed = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
-  return table(
-    ["TYPE", "TOTAL", "ACTIVE", "SIZE", "RECLAIMABLE"],
-    [
-      ["Images", String(unique.length), String(unique.filter((i) => used.has(i.id)).length), formatSize(total), `${formatSize(unusedImages)}${pct(unusedImages, total)}`],
-      ["Containers", String(engine.containers.length), String(engine.containers.length - stopped), formatSize(cSize), `${formatSize(stopped * 1093)}${pct(stopped, engine.containers.length)}`],
-      ["Local Volumes", String(engine.volumes.length), String(engine.volumes.filter((v) => volUsed.has(v.name)).length), formatSize(volSize(engine.volumes)), formatSize(volSize(engine.volumes.filter((v) => !volUsed.has(v.name))))],
-      ["Build Cache", String(engine.buildCache.size), "0", formatSize(cache), formatSize(cache)],
-    ]
-  );
+const sum = <T>(list: T[], size: (x: T) => number) => list.reduce((n, x) => n + size(x), 0);
+
+const df: DockerCommandFunction = (args, engine) => {
+  const o = readOptions("system df", args);
+  const format = o.get("--format");
+  if (o.has("-v", "--verbose")) {
+    if (format) fail("", "(--format together with -v is not simulated here)");
+    return everything(engine);
+  }
+  const images = [...new Map(engine.images.map((i) => [i.id, i])).values()];
+  const used = (i: DockerImage) => engine.containers.some((c) => c.imageId === i.id);
+  const own = (c: DockerContainer) => sizesOf(engine, c).own;
+  const cache = cacheRecords(engine);
+  const line = <T>(type: string, list: T[], active: (x: T) => boolean, size: (x: T) => number, percent = true) => {
+    const [all, free] = [sum(list, size), sum(list.filter((x) => !active(x)), size)];
+    return { Type: type, TotalCount: String(list.length), Active: String(list.filter(active).length), Size: formatSize(all), Reclaimable: `${formatSize(free)}${percent && all > 0 ? ` (${Math.floor((free / all) * 100)}%)` : ""}` };
+  };
+  const rows = [
+    line("Images", images, used, (i) => parseSize(i.size)),
+    line("Containers", engine.containers, isUp, own),
+    line("Local Volumes", engine.volumes, (v) => volumeUsers(engine, v.name).length > 0, (v) => volumeSize(engine, v.name)),
+    line("Build Cache", cache, () => false, (r) => r.step.size, false),
+  ];
+  return formatRows(format === undefined || format === "table" ? "table {{.Type}}\t{{.TotalCount}}\t{{.Active}}\t{{.Size}}\t{{.Reclaimable}}" : format, rows, { Type: "TYPE", TotalCount: "TOTAL", Active: "ACTIVE", Size: "SIZE", Reclaimable: "RECLAIMABLE" }, "*formatter.diskUsageContext");
 };
 
-const prune = pruneCommand(
+/** `docker system df -v`: one by one. */
+const everything = (engine: DockerEngine): string => {
+  const users = (id: string) => engine.containers.filter((c) => c.imageId === id).length;
+  const nameless = (c: DockerContainer) => String((c.mounts ?? []).filter((m) => !m.startsWith("/")).length);
+  return [
+    "Images space usage:",
+    table(["REPOSITORY", "TAG", "IMAGE ID", "CREATED", "SIZE", "SHARED SIZE", "UNIQUE SIZE", "CONTAINERS"], engine.images.map((i) => [i.repository, i.tag, shortId(i.id), ago(i.created), i.size, "0B", i.size, String(users(i.id))])),
+    "Containers space usage:",
+    table(["CONTAINER ID", "IMAGE", "COMMAND", "LOCAL VOLUMES", "SIZE", "CREATED", "STATUS", "NAMES"], engine.containers.map((c) => [shortId(c.id), c.image, commandText(c, false), nameless(c), formatSize(sizesOf(engine, c).own), createdText(c), statusText(c), c.name])),
+    "Local Volumes space usage:",
+    table(["VOLUME NAME", "LINKS", "SIZE"], engine.volumes.map((v) => [v.name, String(volumeUsers(engine, v.name).length), formatSize(volumeSize(engine, v.name))])),
+    `Build cache usage: ${formatSize(sum(cacheRecords(engine), (r) => r.step.size))}`,
+    cacheTable(engine),
+  ].join("\n\n");
+};
+
+const systemPrune = pruneCommand(
   "system prune",
-  ["-a", "--all", "--volumes"],
-  (o) =>
-    [
+  (o) => {
+    if (o.has("--volumes") && o.all("--filter").some((f) => f.startsWith("until="))) fail('ERROR: The "until" filter is not supported with "--volumes"');
+    return [
       "WARNING! This will remove:",
       "  - all stopped containers",
       "  - all networks not used by at least one container",
       ...(o.has("--volumes") ? ["  - all anonymous volumes not used by at least one container"] : []),
       o.has("-a", "--all") ? "  - all images without at least one container associated to them" : "  - all dangling images",
-      "  - unused build cache",
+      o.has("-a", "--all") ? "  - all build cache" : "  - unused build cache",
       "",
-    ].join("\n"),
-  (engine, o) => {
-    const containers = engine.containers.filter((c) => c.status !== "running" && !c.restarting);
+    ].join("\n");
+  },
+  (engine, o, wanted) => {
+    const containers = engine.containers.filter((c) => !isUp(c) && wanted(c));
+    const weight = sum(containers, (c) => sizesOf(engine, c).own);
     containers.forEach((c) => forget(engine, c.id));
-    const networks = engine.networks.filter((n) => !n.builtin && !engine.containers.some((c) => isOn(c, n.name)));
-    engine.networks = engine.networks.filter((n) => !networks.includes(n));
-    const usedImages = new Set(engine.containers.map((c) => c.imageId));
-    const images = engine.images.filter((i) => !usedImages.has(i.id) && (o.has("-a", "--all") || i.repository === "<none>"));
-    engine.setImages(engine.images.filter((i) => !images.includes(i)));
-    const cache = [...engine.buildCache.values()].reduce((s, l) => s + l.size, 0);
-    engine.buildCache.clear();
-    const usedVolumes = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
-    const vols = o.has("--volumes") ? engine.volumes.filter((v) => !usedVolumes.has(v.name) && /^[0-9a-f]{64}$/.test(v.name)) : [];
-    engine.volumes = engine.volumes.filter((v) => !vols.includes(v));
-    vols.forEach((v) => removeVolumeFiles(engine, v.name));
-
+    const networks = pruneNetworks(engine, wanted);
+    const volumes = o.has("--volumes") ? pruneVolumes(engine, false, wanted) : { names: [], freed: 0 };
+    const images = pruneImages(engine, o.has("-a", "--all"), wanted);
+    const cache = pruneCache(engine, wanted);
     const sections = [
-      containers.length && `Deleted Containers:\n${containers.map((c) => c.id).join("\n")}`,
-      networks.length && `Deleted Networks:\n${networks.map((n) => n.name).join("\n")}`,
-      vols.length && `Deleted Volumes:\n${vols.map((v) => v.name).join("\n")}`,
-      images.length && `Deleted Images:\n${images.map((i) => (i.repository === "<none>" ? `deleted: ${i.id}` : `untagged: ${refString(i)}\ndeleted: ${i.id}`)).join("\n")}`,
+      containers.length > 0 && `Deleted Containers:\n${containers.map((c) => c.id).join("\n")}`,
+      networks.length > 0 && `Deleted Networks:\n${networks.join("\n")}`,
+      volumes.names.length > 0 && `Deleted Volumes:\n${volumes.names.join("\n")}`,
+      images.text,
+      cache.records.length > 0 && `Deleted build cache objects:\n${cache.records.map((r) => r.id).join("\n")}`,
     ].filter(Boolean);
-    const reclaimed = images.reduce((s, i) => s + parseSize(i.size), 0) + containers.length * 1093 + cache;
-    return `${sections.map((s) => `${s}\n\n`).join("")}Total reclaimed space: ${formatSize(reclaimed)}`;
+    return `${sections.map((s) => `${s}\n\n`).join("")}Total reclaimed space: ${formatSize(weight + volumes.freed + images.freed + cache.freed)}`;
   }
 );
 
-export const system = group("system", { df, info, prune });
+export const system = group("system", { df, events, info, prune: systemPrune });
 
 export const help: DockerCommandFunction = (args) => {
-  const cmd = args[0];
-  if (!cmd) return HELP;
-  return usageFor(cmd) ?? fail(`docker: '${cmd}' is not a docker command.\nSee 'docker --help'`);
+  if (args.length === 0) return HELP;
+  return usageFor(args.join(" ")) ?? fail(`docker: '${args.join(" ")}' is not a docker command.\nSee 'docker --help'`);
 };

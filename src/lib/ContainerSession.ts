@@ -38,6 +38,8 @@ export interface ContainerOptions {
 export class ContainerSession extends ShellSession {
   readonly os: Os;
   readonly ports: number[];
+  /** Bytes of memory everything in the container may use together. */
+  memoryLimit?: () => number | undefined;
   private readonly network: ContainerNetwork;
 
   constructor(vfs: VirtualFileSystem, o: ContainerOptions) {
