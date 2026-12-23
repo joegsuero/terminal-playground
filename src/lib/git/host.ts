@@ -3,6 +3,12 @@ import { createInitialData, FileSystemData, HOME, newDirectory, newFile, Virtual
 
 export const GIT_HOSTNAME = "git-playground";
 
+export const GIT_INTRO = {
+  name: "Git",
+  about: "commit, branch, merge and undo freely. No real repository is touched.",
+  start: "git help",
+};
+
 /** What `github.com/OWNER/NAME` has is written the first time someone asks for it, by `hosted.ts`. */
 export const createGitHost = (): VirtualFileSystem => {
   const data: FileSystemData = createInitialData();
