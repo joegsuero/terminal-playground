@@ -43,6 +43,8 @@ const obstacles = (cluster: Cluster, pod: Pod, node: Node): { why: string[]; roo
 const place = (cluster: Cluster, pod: Pod): void => {
   const nodes = cluster.list<Node>("Node");
   let problem = claimProblem(cluster, pod);
+  // Its volumes are being made: it waits, with nothing to say.
+  if (problem === "") return;
   let end = "preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.";
   if (problem) problem = `0/${nodes.length} nodes are available: ${problem}`;
   else {

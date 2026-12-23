@@ -31,15 +31,17 @@ export interface Forward {
 export interface ClusterData {
   /** The computer kubectl runs on, with its Docker. */
   docker?: string;
-  version: number;
+  version?: number;
   objects: KObject[];
-  runs: Record<string, PodRun>;
-  nodes: Record<string, string>;
-  addresses: Record<string, number>;
+  runs?: Record<string, PodRun>;
+  nodes?: Record<string, string>;
+  addresses?: Record<string, number>;
 }
 
 /** How many changes a `kubectl get -w` can be behind. */
 const KEPT_CHANGES = 2000;
+/** Events that are kept for the next visit. */
+const SAVED_EVENTS = 200;
 const HOUR = 3_600_000;
 /** Rounds of the controllers before giving up on them agreeing. */
 const MAX_ROUNDS = 60;
@@ -319,7 +321,7 @@ export class Cluster {
     return {
       docker: this.docker.serialize(),
       version: this.version,
-      objects: [...this.store.values()].flatMap((t) => [...t.values()]),
+      objects: [...this.store].flatMap(([kind, table]) => (kind === "Event" ? [...table.values()].slice(-SAVED_EVENTS) : [...table.values()])),
       runs: this.runs,
       nodes: Object.fromEntries([...this.nodes].map(([name, engine]) => [name, engine.serialize()])),
       addresses: this.addresses,
@@ -328,10 +330,10 @@ export class Cluster {
 
   /** Put back what `snapshot` returned. */
   load(data: ClusterData): void {
-    this.version = data.version;
+    this.version = data.version ?? this.version;
     for (const o of data.objects) this.table(o.kind).set(Cluster.key(o.kind, o.metadata.namespace, o.metadata.name), o);
     Object.assign(this.runs, data.runs);
     Object.assign(this.addresses, data.addresses);
-    for (const [name, json] of Object.entries(data.nodes)) this.addNode(name, NodeEngine.load(name, json));
+    for (const [name, json] of Object.entries(data.nodes ?? {})) this.addNode(name, NodeEngine.load(name, json));
   }
 }

@@ -28,6 +28,11 @@ export const dryRun = (ctx: Context): "client" | "server" | undefined => {
 
 const strict = (ctx: Context) => !/^(false|ignore|warn)$/.test(ctx.flags.get("validate") ?? "");
 
+/** An object that was taken from a cluster, with what the server wrote in it. */
+const checkNew = (o: KObject, source?: string): void => {
+  if (o.metadata.resourceVersion) throw new ApiError("Invalid", `Error from server: ${source ? `error when creating "${source}": ` : ""}resourceVersion should not be set on objects to be created`);
+};
+
 /** An error of the server about one file, with what was being done. */
 export const tell = (ctx: Context, e: unknown, doing: string, source: string): void => {
   if (!(e instanceof ApiError)) throw e;
@@ -51,6 +56,7 @@ export const createObject = (ctx: Context, o: KObject, source?: string): KObject
   const dry = dryRun(ctx);
   try {
     decode(o, strict(ctx));
+    if (dry !== "client") checkNew(o, source);
     const made = ctx.flags.has("save-config") ? annotated(o) : o;
     const result = dry === "client" ? made : create(ctx.cluster, made, { dryRun: dry === "server" });
     report(ctx, result, "created", dry);
@@ -74,6 +80,7 @@ const applyOne = (ctx: Context, { object: o, source }: Manifest): void => {
   if (!now) {
     try {
       decode(o, strict(ctx));
+      if (dry !== "client") checkNew(o, source);
       report(ctx, dry === "client" ? wanted : create(ctx.cluster, wanted, { dryRun: dry === "server" }), "created", dry);
     } catch (e) {
       tell(ctx, e, "creating", source);

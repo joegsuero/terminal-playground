@@ -453,6 +453,29 @@ describe("the rest of kubectl", () => {
     expect(run("kubectl get cm -n default -o name").out).toBe("configmap/kube-root-ca.crt");
   });
 
+  it("reads Go templates, and says when one is wrong", () => {
+    web();
+    expect(run(`kubectl get deploy -o go-template='{{range .items}}{{.metadata.name}} {{.spec.replicas}}{{"\\n"}}{{end}}'`).out.trim()).toMatch(/^web \d$/);
+    const bad = run("kubectl get deploy -o go-template='{{range .items}}'");
+    expect(bad.code).toBe(1);
+    expect(bad.err).toContain("error: error executing template");
+  });
+
+  it("does not create an object that was saved from the cluster with its version", () => {
+    web();
+    run("kubectl get svc web -o yaml > saved.yaml; kubectl delete svc web");
+    expect(run("kubectl create -f saved.yaml").err).toContain('error when creating "saved.yaml": resourceVersion should not be set on objects to be created');
+    expect(run("sed -i '/resourceVersion/d' saved.yaml; kubectl create -f saved.yaml").out).toBe("service/web created");
+  });
+
+  it("says when a field does nothing here", () => {
+    run("kubectl create deployment w --image=nginx --dry-run=client -o yaml | sed 's/^      - image: nginx/&\\n        lifecycle: {preStop: {exec: {command: [ls]}}}/' > d.yaml");
+    const { out, note } = run("kubectl apply -f d.yaml");
+    expect(out).toBe("deployment.apps/w created");
+    expect(note).toBe("(this playground keeps lifecycle, but does nothing with it)");
+    expect(run("kubectl scale deploy w --replicas=2").note).toBe("");
+  });
+
   it("explains fields", () => {
     expect(run("kubectl explain pod.spec.restartPolicy").out).toContain("FIELD: restartPolicy <string>\nENUM:\n    Always\n    Never\n    OnFailure");
     expect(run("kubectl explain deploy.spec.template.spec.containers.livenessProbe.httpGet --recursive").out).toContain("  port\t<IntOrString> -required-");

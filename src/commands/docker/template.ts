@@ -117,6 +117,17 @@ const FUNCTIONS: Record<string, (...args: unknown[]) => unknown> = {
   or: (...v) => v.find(truth) ?? v[v.length - 1],
 };
 
+/** A text between quotes, with its escapes. */
+const unquote = (word: string): string => {
+  if (word.includes("\n")) return wrong("unterminated quoted string");
+  try {
+    // Go also takes a tab as it is.
+    return JSON.parse(word.replace(/\t/g, "\\t"));
+  } catch {
+    return wrong("invalid syntax");
+  }
+};
+
 /** Maps, where any key may be asked for, and fields that are left out when they are empty. */
 const MAPS = new Set(["Labels", "Networks", "Ports", "Volumes", "ExposedPorts", "PortBindings", "Sysctls", "Tmpfs", "Options", "Containers", "Attributes", "Config"]);
 const LEFT_OUT = new Set(["Health", "Healthcheck", "ExposedPorts", "StopSignal", "StopTimeout", "Shell", "Tmpfs", "Sysctls", "Variant"]);
@@ -159,7 +170,8 @@ class Evaluator {
         return after?.text.startsWith(".") && after.at === tokens[next - 1].at + 1 ? (next++, path(inner, after.text, after)) : inner;
       }
       const word = t.text;
-      if (/^["`]/.test(word)) return word.startsWith('"') ? JSON.parse(word) : word.slice(1, -1);
+      if (word.startsWith("`")) return word.slice(1, -1);
+      if (word.startsWith('"')) return unquote(word);
       if (/^-?\d+(\.\d+)?$/.test(word)) return Number(word);
       if (word === "true" || word === "false") return word === "true";
       if (word === "nil") return null;
@@ -216,13 +228,12 @@ class Evaluator {
   }
 }
 
-const unescape = (format: string) => format.replace(/\\t/g, "\t").replace(/\\n/g, "\n");
-
 /** @param strict see Evaluator. */
-export const applyFormat = (format: string, obj: unknown, strict = false): string => {
-  const code = unescape(format);
-  return code === "json" ? JSON.stringify(obj) : new Evaluator(strict).render(parse(code), obj, { $: obj });
-};
+export const applyFormat = (format: string, obj: unknown, strict = false): string =>
+  format === "json" ? JSON.stringify(obj) : new Evaluator(strict).render(parse(format), obj, { $: obj });
+
+/** The lists put the tabs and line breaks in before they read the format, so there `{{"\n"}}` is a text that never ends. */
+const unescape = (format: string) => format.replace(/\\t/g, "\t").replace(/\\n/g, "\n");
 
 /** Go writes maps with their keys in order. */
 const sorted = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1)));

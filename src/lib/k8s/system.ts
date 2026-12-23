@@ -1,4 +1,5 @@
 /** What a new cluster has: its node, the programs that make it work, and their images. */
+import { sleep } from "@/commands/docker/runtime";
 import { DockerEngine } from "@/lib/DockerEngine";
 import { createKubernetesHost } from "@/lib/kubernetesHost";
 import { parseManifest } from "@/lib/yaml";
@@ -307,4 +308,5 @@ export const openCluster = (cluster: Cluster): void => {
 export const closeCluster = (cluster: Cluster): void => {
   cluster.close();
   holdContainers(cluster);
+  sleep(cluster.docker);
 };

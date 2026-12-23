@@ -39,6 +39,10 @@ describe("--format", () => {
     expect(run("docker ps --format '{{.Names}} {{.Image}} {{.Ports}}'").out).toBe("web nginx 0.0.0.0:8080->80/tcp");
     expect(run("docker ps --format 'table {{.Names}}\\t{{.Image}}'").out).toBe("NAMES     IMAGE\nweb       nginx");
     expect(JSON.parse(run("docker ps --format json").out)).toMatchObject({ Names: "web", State: "running", Labels: "app=shop" });
+    // The list puts the line break in first, so the text between quotes is cut in two. To `inspect` it is what it looks like.
+    expect(run("docker ps --format '{{\"\\n\"}}'").err).toBe("template parsing error: template: :1: unterminated quoted string");
+    expect(run("docker inspect -f '{{.Name}}{{\"\\n\"}}' web").out).toBe("/web\n");
+    expect(run("docker inspect -f '{{.Name}}\\n' web").out).toBe("/web\\n");
     expect(run("docker ps --format '{{.Foo}}'").err).toContain("can't evaluate field Foo");
     expect(run("docker images --format '{{.Repository}}:{{.Tag}}'").out).toBe("nginx:latest");
     expect(run("docker network ls --format '{{.Name}}'").out).toBe("bridge\nhost\nnone");

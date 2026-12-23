@@ -1,8 +1,11 @@
 /** Printing objects as YAML, JSON, names, paths and columns. */
 import { apiVersionOf, resourceOf, shownKind } from "@/lib/k8s/resources";
+import { idleFields } from "@/lib/k8s/idle";
 import type { KObject, Loose } from "@/lib/k8s/types";
 import { toYaml } from "@/lib/yaml";
-import { Context, fail, KubectlError, notSimulated } from "./context";
+import { applyFormat } from "@/commands/docker/template";
+import { DockerError } from "@/commands/docker/util";
+import { Context, fail, KubectlError } from "./context";
 import { tableOf } from "./format";
 import { jsonpath, valuesAt } from "./jsonpath";
 
@@ -33,6 +36,16 @@ const columns = (spec: string, items: KObject[], header: boolean): string => {
 /** A map or a list as Go prints it: map[a:1 b:2]. */
 export const goText = (v: Loose): string => (Array.isArray(v) ? `[${v.map(goText).join(" ")}]` : v && typeof v === "object" ? `map[${Object.keys(v).sort().map((k) => `${k}:${goText(v[k])}`).join(" ")}]` : v === null || v === undefined ? "<nil>" : String(v));
 
+/** The same templates `docker inspect --format` reads. */
+const goTemplate = (template: string, o: Loose): string => {
+  try {
+    return applyFormat(template, o);
+  } catch (e) {
+    if (!(e instanceof DockerError)) throw e;
+    return fail(`error executing template "${template}": ${e.message}`, e.note);
+  }
+};
+
 /** Print objects in any format but a table. `single`: one was asked for by its name, so there is no list around it. */
 export const printObjects = (ctx: Context, output: string, items: KObject[], single: boolean, options: { header?: boolean } = {}): void => {
   const whole = single ? items[0] : listOf(items);
@@ -58,13 +71,18 @@ export const printObjects = (ctx: Context, output: string, items: KObject[], sin
       if (!rest) fail("custom-columns format specified but no custom columns given");
       return ctx.out(columns(rest, items, options.header !== false));
     }
-    case "go-template": case "go-template-file": case "template": case "templatefile": return notSimulated("-o go-template");
+    case "go-template": case "go-template-file": case "template": case "templatefile": {
+      const template = rest ?? ctx.flags.get("template") ?? fail("template format specified but no template given");
+      return ctx.raw(goTemplate(format.endsWith("file") ? file() : template, sorted(whole)));
+    }
     default: throw new KubectlError(`unable to match a printer suitable for the output format "${format}", allowed formats are: ${KNOWN}`);
   }
 };
 
 /** What `create`, `apply` and the like say of each object: "deployment.apps/web created", or the object with -o. */
 export const report = (ctx: Context, o: KObject, done: string, dry?: string): void => {
+  const idle = !dry && /^(created|configured|replaced|edited)$/.test(done) ? idleFields(o) : [];
+  if (idle.length) ctx.note(`(this playground keeps ${idle.join(", ")}, but does nothing with ${idle.length > 1 ? "them" : "it"})`);
   const output = ctx.flags.get("output");
   if (output) return printObjects(ctx, output, [o], true);
   ctx.out(`${nameOf(o)} ${done}${dry ? ` (${dry === "server" ? "server " : ""}dry run)` : ""}`);
