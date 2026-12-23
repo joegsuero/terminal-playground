@@ -404,6 +404,9 @@ describe("images", () => {
     const s = fresh();
     run(s, "docker build -t my-app .");
     run(s, "docker build -t my-app .");
+    expect(run(s, "docker images").out).not.toContain("<none>");
+    run(s, "echo '// changed' >> server.js");
+    run(s, "docker build -t my-app .");
     expect(run(s, "docker images").out).toMatch(/<none>\s+<none>/);
     expect(run(s, "docker image prune -f").out).toContain("Deleted Images:");
   });

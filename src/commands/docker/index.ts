@@ -19,7 +19,8 @@ import {
   stats,
   stop,
 } from "./containers";
-import { build, imagePrune, images, load, pull, rmi, save, tag } from "./images";
+import { build, builderPrune, history } from "./build";
+import { imagePrune, images, load, pull, rmi, save, tag } from "./images";
 import { network, volume } from "./objects";
 import { help, info, inspect, system, version } from "./system";
 import { DockerCommandFunction, group } from "./util";
@@ -37,12 +38,15 @@ const container = group("container", {
   prune: containerPrune, restart, rm, run, start, stats, stop,
 }, { list: "ls", ps: "ls", remove: "rm" });
 
+const builder = group("builder", { build, prune: builderPrune });
+const buildx = group("buildx", { build });
+
 const image = group("image", {
-  build, inspect: typed("image"), load, ls: images, prune: imagePrune, pull, rm: rmi, save, tag,
+  build, history, inspect: typed("image"), load, ls: images, prune: imagePrune, pull, rm: rmi, save, tag,
 }, { list: "ls", remove: "rm" });
 
 export const commands: Record<string, DockerCommandFunction> = {
-  attach, build, commit, container, create, exec, help, image, images, info, inspect, kill, load, logs,
+  attach, build, builder, buildx, commit, container, create, exec, help, history, image, images, info, inspect, kill, load, logs,
   network, port, ps, pull, restart, rm, rmi, run, save, start, stats, stop, system, tag, version,
   volume,
 };

@@ -1,4 +1,4 @@
-/** Image commands: pull, images, rmi, tag, build, save, load. */
+/** Image commands: pull, images, rmi, tag, save, load. */
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { packImages, unpackImages } from "@/lib/imageArchive";
 import type { DockerImage } from "@/types/types";
@@ -10,7 +10,6 @@ import {
   confirm,
   fail,
   findImage,
-  newId,
   noise,
   parseOptions,
   parseRef,
@@ -163,59 +162,6 @@ export const tag: DockerCommandFunction = (args, engine) => {
   const copy: DockerImage = { ...img, ...r };
   engine.setImages([...engine.images.filter((i) => !(i.repository === r.repository && i.tag === r.tag)), copy]);
   return "";
-};
-
-/** A dangling image: what is left when its name moves to a newer build. */
-const orphan = (engine: DockerEngine, repository: string, tagName: string) => {
-  engine.setImages(
-    engine.images.map((i) =>
-      i.repository === repository && i.tag === tagName ? { ...i, repository: "<none>", tag: "<none>" } : i
-    )
-  );
-};
-
-export const build: DockerCommandFunction = (args, engine) => {
-  const o = parseOptions("build", args, {
-    bool: ["-q", "--quiet", "--no-cache", "--pull", "--rm"],
-    value: ["-t", "--tag", "-f", "--file", "--build-arg", "--target", "--platform"],
-  });
-  requireArgs("build", o.positional, 1, "docker buildx build [OPTIONS] PATH | URL | -", true);
-  const path = o.positional[0];
-  if (![".", "./", "~/app", "/home/user/app"].includes(path)) {
-    fail(`ERROR: unable to prepare context: path "${path}" not found`);
-  }
-  const file = o.get("-f", "--file") ?? "Dockerfile";
-  if (file !== "Dockerfile" && file !== "./Dockerfile") {
-    fail(`ERROR: failed to solve: failed to read dockerfile: open ${file}: no such file or directory`);
-  }
-
-  const id = `sha256:${newId()}`;
-  const names = o.all("-t", "--tag").map(parseRef);
-  names.forEach((n) => orphan(engine, n.repository, n.tag));
-  const made: DockerImage[] = (names.length ? names : [{ repository: "<none>", tag: "<none>" }]).map((n) => ({
-    id,
-    ...n,
-    size: "126MB",
-    created: new Date().toISOString(),
-  }));
-  engine.setImages([...engine.images, ...made]);
-
-  if (o.has("-q", "--quiet")) return id;
-  const cached = !o.has("--no-cache");
-  const steps = ["WORKDIR /app", "COPY package*.json ./", "RUN npm install", "COPY . ."];
-  return [
-    "[+] Building 4.2s (10/10) FINISHED",
-    " => [internal] load build definition from Dockerfile",
-    " => [internal] load .dockerignore",
-    " => [internal] load metadata for docker.io/library/node:16-alpine",
-    " => [1/5] FROM docker.io/library/node:16-alpine",
-    " => [internal] load build context",
-    ...steps.map((s, i) => ` => ${cached && i < 3 ? "CACHED " : ""}[${i + 2}/5] ${s}`),
-    " => exporting to image",
-    " => => exporting layers",
-    ` => => writing image ${id}`,
-    ...names.map((n) => ` => => naming to docker.io/${n.repository.includes("/") ? "" : "library/"}${refString(n)}`),
-  ].join("\n");
 };
 
 export const save: DockerCommandFunction = (args, engine, { session, io }) => {

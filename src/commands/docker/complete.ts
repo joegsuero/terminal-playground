@@ -6,7 +6,7 @@ import { refString } from "./util";
 /** Subcommands whose next word is a container. */
 const CONTAINER_ARG = ["attach", "start", "stop", "restart", "kill", "rm", "logs", "exec", "inspect", "stats", "port", "commit"];
 /** Subcommands whose next word is an image. */
-const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save"];
+const IMAGE_ARG = ["run", "create", "pull", "rmi", "tag", "save", "history"];
 
 /**
  * What can follow the words typed so far, or null when it is a file name.

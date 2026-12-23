@@ -29,6 +29,12 @@ export const detailsOf = (engine: DockerEngine, id: string | undefined, ref: str
   return { ...content, spec, config: content.config ?? spec.config };
 };
 
+/** An image of Docker Hub that is not here, or null when it does not exist. */
+export const catalogDetails = (repository: string, tag: string): ImageDetails | null => {
+  const spec = repository === "scratch" ? SCRATCH : imageSpec(repository, tag);
+  return spec ? { base: spec.name, tag, changes: {}, spec, config: spec.config } : null;
+};
+
 /** For images of older saves, which only kept a name. */
 const contentByName = (image: DockerImage | undefined, ref: string): ImageContent => {
   const base = image?.base ?? image?.repository ?? ref.replace(/:[^:/]*$/, "");

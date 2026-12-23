@@ -41,6 +41,20 @@ export interface ImageContent {
   changes: Changes;
   /** When it differs from the base's. */
   config?: ImageConfig;
+  /** The steps it was made with, for `docker history`. */
+  history?: BuildLayer[];
+}
+
+export interface BuildLayer {
+  command: string;
+  size: number;
+}
+
+/** What a step of a build left, to skip it the next time. */
+export interface CachedStep {
+  changes: Changes;
+  size: number;
+  workdir?: string;
 }
 
 export interface DockerEngineData {
@@ -74,6 +88,8 @@ export class DockerEngine implements DockerEngineData {
   contents: Record<string, ImageContent>;
   /** Files of the containers used since the page opened. */
   readonly files = new Map<string, MountedFileSystem>();
+  /** Steps of the builds since the page opened, by what they were made from. */
+  readonly buildCache = new Map<string, CachedStep>();
   /** Main process of each running container. */
   readonly processes = new Map<string, ContainerProcess>();
 
