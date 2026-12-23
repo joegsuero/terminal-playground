@@ -1,5 +1,6 @@
 /** The processes of the simulated computer. Panes on one file system share it. */
 import { Journal } from "./journal";
+import type { Logins } from "./logins";
 import type { Packages } from "./packages";
 import type { Services } from "./services";
 import type { VirtualFileSystem } from "./vfs";
@@ -44,6 +45,8 @@ export class Machine {
   /** What runs by itself. Containers have none. */
   services?: Services;
   packages?: Packages;
+  /** Who is here. Nobody logs in to a container. */
+  logins?: Logins;
   /** The program that is running right now. It is in the table only once it takes its time. */
   asking?: Process;
   private next: number;

@@ -89,7 +89,7 @@ const append = (session: ShellSession, path: string, content: string) => session
 const dpkgLog = (session: ShellSession, content: string) => append(session, "/var/log/dpkg.log", `${strftime("%F %T", new Date())} ${content}\n`);
 
 /** Put the configuration of a package in its place, where there is none. */
-const configure = (session: ShellSession, p: Package) => {
+export const configure = (session: ShellSession, p: Package) => {
   const { vfs } = session;
   for (const [path, content] of Object.entries(p.config ?? {})) {
     const at = path.replace(/\/$/, "");

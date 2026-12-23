@@ -4,6 +4,7 @@
  * the journal. A service runs like any program, moved along by timers.
  */
 import { findUser, ROOT } from "./access";
+import { Cron } from "./cron";
 import { Daemon, Ending } from "./daemon";
 import { KERNEL_MESSAGES } from "./hardware";
 import { Interpreter } from "./interpreter";
@@ -118,7 +119,7 @@ const DAEMONS: Record<string, Idle> = {
   "dbus-daemon": { title: "@dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only", user: "messagebus", memory: 5_120, pid: 655 },
   rsyslogd: { user: "syslog", memory: 6_016, pid: 671, hello: (pid) => [`[origin software="rsyslogd" swVersion="8.2312.0" x-pid="${pid}" x-info="https://www.rsyslog.com"] start`], power: (machine, on) => (machine.journal.copying = on) },
   "systemd-logind": { memory: 8_704, pid: 680, hello: () => ["New seat seat0."] },
-  cron: { title: "/usr/sbin/cron -f -P", memory: 2_816, pid: 688, hello: () => ["(CRON) INFO (pidfile fd = 3)", "(CRON) INFO (Running @reboot jobs)"] },
+  cron: { title: "/usr/sbin/cron -f -P", memory: 2_816, pid: 688, hello: () => ["(CRON) INFO (pidfile fd = 3)", "(CRON) INFO (Running @reboot jobs)"], power: (machine, on) => machine.services?.cron[on ? "start" : "stop"]() },
   containerd: { memory: 48_640, pid: 790, hello: () => ['time="now" level=info msg="containerd successfully booted in 0.041s"'] },
   sshd: { title: "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups", memory: 9_216, pid: 812, port: 22, auth: true, hello: () => ["Server listening on 0.0.0.0 port 22.", "Server listening on :: port 22."], bye: "Received signal 15; terminating." },
   dockerd: { memory: 78_080, pid: 902, hello: () => ['level=info msg="Docker daemon" version=24.0.7', 'level=info msg="Daemon has completed initialization"', 'level=info msg="API listen on /run/docker.sock"'], bye: "level=info msg=\"Processing signal 'terminated'\"" },
@@ -151,6 +152,7 @@ function* idle(session: ShellSession, spec: Idle, say: (text: string) => void): 
 // ---- The manager ---------------------------------------------------------------------
 
 export class Services {
+  readonly cron: Cron;
   private readonly known = new Map<string, Kept>();
   private readonly loaded = new Map<string, Unit>();
   /** The time things happen at while the computer starts, which was a while ago. */
@@ -161,7 +163,9 @@ export class Services {
   constructor(
     private readonly vfs: VirtualFileSystem,
     readonly machine: Machine
-  ) {}
+  ) {
+    this.cron = new Cron(vfs, machine);
+  }
 
   private now(): number {
     return this.clock ?? Date.now();
@@ -197,6 +201,7 @@ export class Services {
     this.knocks(booted + 1_800_000);
     const hourly = new Date(booted).setMinutes(17, 1, 0);
     for (let at = hourly < booted ? hourly + 3_600_000 : hourly; at < Date.now(); at += 3_600_000) this.hourly(at);
+    if (this.isActive("cron.service")) this.cron.reboot();
   }
 
   /** The internet tries passwords on every computer that listens on port 22. */

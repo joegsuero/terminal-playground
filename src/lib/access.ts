@@ -11,6 +11,8 @@ export interface User {
   uid: number;
   gid: number;
   home: string;
+  /** Their program when they log in. */
+  shell?: string;
   /** Names of the groups they belong to, their own first. */
   groups: string[];
 }
@@ -31,9 +33,9 @@ export const listGroups = (vfs: VirtualFileSystem): Group[] => rows(vfs, "/etc/g
 
 export const listUsers = (vfs: VirtualFileSystem): User[] => {
   const groups = listGroups(vfs);
-  return rows(vfs, "/etc/passwd").map(([name, , uid, gid, , home]) => {
+  return rows(vfs, "/etc/passwd").map(([name, , uid, gid, , home, shell]) => {
     const own = groups.find((g) => g.gid === Number(gid))?.name ?? gid;
-    return { name, uid: Number(uid), gid: Number(gid), home, groups: [own, ...groups.filter((g) => g.name !== own && g.members.includes(name)).map((g) => g.name)] };
+    return { name, uid: Number(uid), gid: Number(gid), home, shell, groups: [own, ...groups.filter((g) => g.name !== own && g.members.includes(name)).map((g) => g.name)] };
   });
 };
 

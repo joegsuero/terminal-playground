@@ -9,7 +9,8 @@ import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
   ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync ln readlink realpath"],
-  ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
+  ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups passwd"],
+  ["Accounts", "adduser deluser addgroup delgroup useradd usermod userdel groupadd groupdel gpasswd chage visudo who w last users"],
   ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
@@ -18,7 +19,8 @@ const TOPICS: [title: string, names: string][] = [
   ["System", "uname hostnamectl lsb_release lscpu nproc lsblk df mount umount dmesg tty sync arch"],
   ["Network", "ip ifconfig ping traceroute curl wget dig host nslookup getent hostname ss netstat nc telnet whois ssh scp ssh-keygen"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
-  ["Services and logs", "systemctl service journalctl nginx"],
+  ["Services and logs", "systemctl service journalctl logger nginx"],
+  ["Jobs by the clock", "crontab run-parts"],
   ["The shell itself", "declare dirs disown exec getopts local mapfile popd pushd select shift shopt time trap"],
   ["Packages", "apt apt-get apt-cache dpkg cowsay figlet fortune lolcat sl"],
 ];

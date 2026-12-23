@@ -13,6 +13,12 @@ import { err, lines, parseFlags } from "./util";
 const two = (n: number) => String(n).padStart(2, "0");
 const clock = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 
+/** The line `uptime`, `w` and `top` start with. */
+export const upLine = (session: ShellSession) => {
+  const users = session.machine.logins?.now().length ?? 0;
+  return `${clock(new Date())} ${upFor(session)},  ${users} user${users === 1 ? "" : "s"},  load average: 0.15, 0.25, 0.18`;
+};
+
 const upFor = (session: ShellSession) => {
   const minutes = Math.floor((Date.now() - session.machine.booted) / 60_000);
   return `up ${Math.floor(minutes / 60)}:${two(minutes % 60)}`;
@@ -30,7 +36,7 @@ export const uptime: Command = {
       const parts = ([[Math.floor(minutes / 1440), "day"], [Math.floor(minutes / 60) % 24, "hour"], [minutes % 60, "minute"]] as const).filter(([n]) => n > 0);
       return lines([`up ${parts.map(([n, unit]) => `${n} ${unit}${n === 1 ? "" : "s"}`).join(", ") || "0 minutes"}`]);
     }
-    return lines([` ${clock(new Date())} ${upFor(session)},  1 user,  load average: 0.15, 0.25, 0.18`]);
+    return lines([` ${upLine(session)}`]);
   },
 };
 
@@ -58,7 +64,7 @@ const topHead = (session: ShellSession, rows: Row[]): string[] => {
   const stopped = session.jobs.all().filter((j) => j.state === "Stopped").length;
   const count = (n: number) => String(n).padStart(3);
   return [
-    `top - ${clock(new Date())} ${upFor(session)},  1 user,  load average: 0.15, 0.25, 0.18`,
+    `top - ${upLine(session)}`,
     `Tasks: ${count(all.length)} total,   1 running, ${count(all.length - 1 - stopped)} sleeping, ${count(stopped)} stopped,   0 zombie`,
     `%Cpu(s): ${user.toFixed(1).padStart(4)} us,  0.8 sy,  0.0 ni, ${(99.2 - user).toFixed(1).padStart(4)} id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st`,
     `MiB Mem : ${mib(total)} total, ${mib(free)} free, ${mib(used)} used, ${mib(buffers + cache)} buff/cache`,

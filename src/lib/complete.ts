@@ -24,6 +24,9 @@ export const optionsIn = (text: string): string[] => [...new Set([...text.matchA
 /** Commands whose first word is another command. */
 const RUNNERS = new Set(["sudo", "man", "which", "type", "command", "help", "xargs", "env", "nohup", "time", "watch", "whatis", "exec", "nice", "timeout"]);
 
+const userNames = (sh: ShellSession) => listUsers(sh.vfs).map((u) => u.name);
+const groupNames = (sh: ShellSession) => listGroups(sh.vfs).map((g) => g.name);
+
 const COMMANDS: Record<string, Completer> = {
   cd: () => "dirs",
   rmdir: () => "dirs",
@@ -31,16 +34,17 @@ const COMMANDS: Record<string, Completer> = {
   kill: ({ word }, sh) => (word.startsWith("-") ? ["-9", "-HUP", "-INT", "-KILL", "-TERM", "-l"] : word.startsWith("%") ? sh.jobs.all().map((j) => `%${j.id}`) : sh.machine.list().map((p) => String(p.pid))),
   fg: (_, sh) => sh.jobs.all().map((j) => `%${j.id}`),
   bg: (_, sh) => sh.jobs.all().map((j) => `%${j.id}`),
-  su: (_, sh) => listUsers(sh.vfs).map((u) => u.name),
-  id: (_, sh) => listUsers(sh.vfs).map((u) => u.name),
-  userdel: (_, sh) => listUsers(sh.vfs).map((u) => u.name),
-  usermod: (_, sh) => listUsers(sh.vfs).map((u) => u.name),
+  ...Object.fromEntries(["su", "id", "groups", "userdel", "usermod", "passwd", "chage", "last", "w"].map((name): [string, Completer] => [name, (_, sh) => userNames(sh)])),
+  ...Object.fromEntries(["groupdel", "delgroup"].map((name): [string, Completer] => [name, (_, sh) => groupNames(sh)])),
+  ...Object.fromEntries(["adduser", "deluser"].map((name): [string, Completer] => [name, ({ words }, sh) => (words.filter((w) => !w.startsWith("-")).length > 1 ? groupNames(sh) : userNames(sh))])),
+  gpasswd: ({ words }, sh) => (/^-[ad]$/.test(words[words.length - 1]) ? userNames(sh) : groupNames(sh)),
+  "run-parts": () => "dirs",
   chown: ({ words, word }, sh) => {
     if (words.length > 1) return "files";
     const [user, group] = word.split(":");
-    return group === undefined ? listUsers(sh.vfs).map((u) => u.name) : listGroups(sh.vfs).map((g) => `${user}:${g.name}`);
+    return group === undefined ? userNames(sh) : listGroups(sh.vfs).map((g) => `${user}:${g.name}`);
   },
-  chgrp: ({ words }, sh) => (words.length > 1 ? "files" : listGroups(sh.vfs).map((g) => g.name)),
+  chgrp: ({ words }, sh) => (words.length > 1 ? "files" : groupNames(sh)),
   export: (_, sh) => variables(sh),
   unset: (_, sh) => variables(sh),
   unalias: (_, sh) => Object.keys(sh.aliases),
@@ -124,7 +128,8 @@ export const completeLine = (sh: ShellSession, before: string, extra: Record<str
   const command = { words: args, word };
   const own = Object.hasOwn(extra, name) ? extra[name] : Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   const found = own?.(command, sh);
-  if (Array.isArray(found)) return offer(found);
+  // A command that says what it takes may still have options.
+  if (Array.isArray(found) && !(word.startsWith("-") && offer(found).options.length === 0)) return offer(found);
   if (word.startsWith("-") && !args.includes("--")) {
     const known = manual[name]?.options?.flatMap(([flags]) => optionsIn(flags)) ?? [];
     return offer([...known, "--help"]);

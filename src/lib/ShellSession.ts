@@ -20,6 +20,7 @@ import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
 import { isTerminal, readDevice } from "./devices";
 import { Job, Jobs } from "./jobs";
+import { Logins } from "./logins";
 import { Machine, Process } from "./machine";
 import { PACKAGES, Packages } from "./packages";
 import { Services } from "./services";
@@ -248,8 +249,10 @@ export class ShellSession implements ReplSession {
     });
     if (!options.machine && !this.machine.services) {
       this.machine.services = new Services(vfs, this.machine);
+      this.machine.logins = new Logins(vfs, this.machine.booted);
       this.machine.services.boot();
     }
+    if (!service) this.machine.logins?.open(this.user.name, this.process.tty);
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
@@ -263,7 +266,8 @@ export class ShellSession implements ReplSession {
       this.historyFile = `${this.user.home}/.bash_history`;
       this.history = (vfs.getItem(this.historyFile)?.content ?? "").split("\n").filter(Boolean);
     }
-    const startup = this.getFile(`${this.user.home}/.bashrc`)?.content;
+    // Only a shell someone types in reads it.
+    const startup = !service && this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
   }
 
@@ -312,6 +316,7 @@ export class ShellSession implements ReplSession {
     this.guest = undefined;
     this.jobs.stopAll();
     this.machine.terminals.delete(this.process.tty);
+    this.machine.logins?.close(this.process.tty);
     this.machine.end(this.pid);
   }
 
@@ -894,10 +899,11 @@ export class ShellSession implements ReplSession {
   // ---- Users ----------------------------------------------------------------
 
   /** Open a shell as another user, until `exit`. A login shell starts at home. */
-  enterUser(user: User, login: boolean): void {
+  /** @param named whether $USER becomes theirs too. */
+  enterUser(user: User, login: boolean, named = login): void {
     this.outer.push({ user: this.user, envVars: { ...this.envVars }, cwd: this.cwd });
     this.user = user;
-    Object.assign(this.envVars, { HOME: user.home, ...(login ? { USER: user.name, LOGNAME: user.name } : {}) });
+    Object.assign(this.envVars, { HOME: user.home, ...(named ? { USER: user.name, LOGNAME: user.name } : {}) });
     if (login) this.setCurrentPath(this.vfs.isDir(user.home) ? user.home : "/");
   }
 
@@ -919,6 +925,7 @@ export class ShellSession implements ReplSession {
   execute(input: string): ExecResult {
     if (this.guest) return this.inGuest(this.guest, input);
     this.machine.services?.settle();
+    this.machine.logins?.used.set(this.process.tty, Date.now());
     if (this.closed) return { lines: [noteLine(this.closed)], exit: true };
     if (!this.pending && !input.trim()) return { lines: this.jobNews() };
 

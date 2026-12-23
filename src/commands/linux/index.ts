@@ -30,7 +30,10 @@ import { echo, printf, seq } from "./print";
 import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
 import { env, printenv } from "./env";
 import { chgrp, chmod, chown, cp, mkdir, mv, rm, rmdir, touch, umask } from "./manage";
-import { groupadd, groups, id, su, sudo, useradd, userdel, usermod, whoami } from "./users";
+import { groups, id, last, users, w, who, whoami } from "./users";
+import { addgroup, adduser, chage, delgroup, deluser, gpasswd, groupadd, groupdel, passwd, useradd, userdel, usermod } from "./accounts";
+import { crontab, runParts } from "./cron";
+import { su, sudo, visudo } from "./sudo";
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
@@ -50,7 +53,7 @@ import { fileops } from "./fileops";
 import { numbers } from "./numbers";
 import { jq } from "./jq";
 import { bc } from "./bc";
-import { journalctl } from "./journal";
+import { journalctl, logger } from "./journal";
 import { service, systemctl } from "./systemctl";
 import { aptCache, aptCommand, aptGet, dpkg } from "./packages";
 import { cowsay, cowthink, figlet, fortune, lolcat, sl } from "./games";
@@ -94,6 +97,21 @@ export const commands: Record<string, Command> = {
   userdel: userdel,
   usermod: usermod,
   groupadd: groupadd,
+  groupdel,
+  adduser,
+  deluser,
+  addgroup,
+  delgroup,
+  gpasswd,
+  passwd,
+  chage,
+  visudo,
+  who,
+  w,
+  last,
+  users,
+  crontab,
+  "run-parts": runParts,
   rmdir: rmdir,
   wget: wget,
   curl: curl,
@@ -177,6 +195,7 @@ export const commands: Record<string, Command> = {
   systemctl,
   service,
   journalctl,
+  logger,
   apt: aptCommand,
   "apt-get": aptGet,
   "apt-cache": aptCache,

@@ -3,6 +3,7 @@
  * container's own files and processes, with only the programs its image has.
  */
 import { generic, programs } from "@/commands/docker/programs";
+import { busyboxAccounts } from "@/commands/docker/accounts";
 import { installHint, OPTIONAL } from "@/commands/docker/packages";
 import type { Os } from "@/commands/docker/catalog";
 import type { Command } from "@/types/types";
@@ -69,7 +70,10 @@ export class ContainerSession extends ShellSession {
     if (Object.hasOwn(programs, base)) return path ? programs[base] : undefined;
     if (name.includes("/") && !path) return undefined;
     if (OPTIONAL.has(base) && !path) return undefined;
-    if (this.os === "alpine" && /^(apt|dpkg|add|del)/.test(base) && !/^(adduser|deluser|addgroup|delgroup)$/.test(base)) return undefined;
+    if (this.os === "alpine") {
+      if (Object.hasOwn(busyboxAccounts, base)) return busyboxAccounts[base];
+      if (/^(apt|dpkg|chage$|gpasswd$|users$|visudo$)/.test(base)) return undefined;
+    }
     return super.findCommand(base);
   }
 

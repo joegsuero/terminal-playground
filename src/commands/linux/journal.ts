@@ -8,7 +8,7 @@ import { sizeOf } from "@/lib/screen/frame";
 import type { ShellSession } from "@/lib/ShellSession";
 import { stamp } from "@/lib/time";
 import { journalLine, mayRead } from "./systemctl";
-import { err, info, lines, out, parseFlags } from "./util";
+import { ask, err, info, lines, note, out, parseFlags } from "./util";
 
 /** "err", "3" or "emerg..warning" -> which priorities to show, or null. */
 const levels = (text: string): ((n: number) => boolean) | null => {
@@ -217,5 +217,43 @@ export const journalctl: Command = {
       last = journal.entries[journal.entries.length - 1];
       io.write(fresh.filter(fits).flatMap(print));
     }
+  },
+};
+
+const FACILITIES = ["kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp", ...Array.from({ length: 5 }, () => ""), ...Array.from({ length: 8 }, (_, i) => `local${i}`)].filter((_, i) => i < 12 || i > 15);
+const numberOf = (facility: string) => (facility.startsWith("local") ? 16 + Number(facility[5]) : FACILITIES.indexOf(facility));
+const SHORT_LEVELS: Record<string, string> = { panic: "emerg", error: "err", warn: "warning" };
+
+export const logger: Command = {
+  name: "logger",
+  description: "Write a line in the system log",
+  execute: () => [],
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    const fail = (text: string) => {
+      io.write([err(`logger: ${text}`)]);
+      return 1;
+    };
+    const f = parseFlags(args, { bool: "ise", value: "tpf", long: ["stderr", "skip-empty", "id"], longValue: ["tag", "priority", "file"] });
+    if (f.unknown) return fail(`${f.unknown.startsWith("--") ? `unrecognized option '${f.unknown}'` : `invalid option -- '${f.unknown}'`}\nTry 'logger --help' for more information.`);
+    const wanted = f.get("p", "priority") ?? "user.notice";
+    const [facility, name] = wanted.includes(".") ? wanted.split(".") : ["user", wanted];
+    const level = LEVELS.indexOf(SHORT_LEVELS[name] ?? name);
+    if (!FACILITIES.includes(facility)) return fail(`unknown facility name: ${facility}`);
+    if (level < 0) return fail(`unknown priority name: ${name}`);
+    const path = f.get("f", "file");
+    const file = session.readForRedirect(path ?? "/dev/null");
+    if ("error" in file) return fail(`file ${path}: ${file.error}`);
+
+    const who = f.get("t", "tag") ?? session.user.name;
+    const pid = f.has("i", "id") ? session.machine.asking?.pid : undefined;
+    const say = (text: string) => {
+      if (text === "" && f.has("e", "skip-empty")) return;
+      session.machine.journal.write({ who, pid, text, priority: level, auth: facility.startsWith("auth") });
+      if (f.has("s", "stderr")) io.write([info(`<${numberOf(facility) * 8 + level}>${shortTime(new Date())} ${who}${pid === undefined ? "" : `[${pid}]`}: ${text}`)]);
+    };
+    if (f.operands.length > 0) say(f.operands.join(" "));
+    else if (path !== undefined) file.content.replace(/\n$/, "").split("\n").forEach(say);
+    else for (let line = yield* ask(io, ""); line !== null; line = yield* ask(io, "")) say(line);
+    if (session.machine.services && !session.machine.journal.copying) io.write([note("rsyslog is not running: this is in the journal (journalctl), and not in /var/log.")]);
   },
 };
