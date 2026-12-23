@@ -139,6 +139,10 @@ like a new install, with the `bridge`, `host` and `none` networks.
   the same networks and, last, the small internet of `lib/web.ts`.
 - `template.ts` is the part of Go templates that `--format` uses, for `inspect` and
   the lists alike.
+- `composeFile.ts` reads a `compose.yaml` (with `lib/yaml.ts`) and turns each
+  service into the options of `docker create`. `compose.ts` makes what is missing or
+  different with the same functions as the other commands, and finds its containers
+  again by their labels.
 - `cli.ts` is the `docker` command itself. Handlers take `(args, engine, client)`,
   where `client` is the shell it was typed in, and return `{ out, err, note }`, or
   are generators when they take their time. Daemon

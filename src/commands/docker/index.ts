@@ -25,6 +25,7 @@ import {
   wait,
 } from "./containers";
 import { build, builderPrune, history } from "./build";
+import { compose } from "./compose";
 import { imagePrune, images, load, pull, push, rmi, save, tag } from "./images";
 import { network, volume } from "./objects";
 import { help, info, inspect, system, version } from "./system";
@@ -51,7 +52,7 @@ const image = group("image", {
 }, { list: "ls", remove: "rm" });
 
 export const commands: Record<string, DockerCommandFunction> = {
-  attach, build, builder, buildx, commit, container, cp, create, diff, exec, help, history, image, images, info, inspect, kill, load, logs,
+  attach, build, builder, buildx, commit, compose, container, cp, create, diff, exec, help, history, image, images, info, inspect, kill, load, logs,
   network, port, ps, pull, push, rename, restart, rm, rmi, run, save, start, stats, stop, system, tag, top, version, volume, wait,
 };
 

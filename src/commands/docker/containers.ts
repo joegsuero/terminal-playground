@@ -67,7 +67,7 @@ interface Failure {
  * Create the main process of a container and mark it as running. The caller
  * takes the first step, so that whoever is watching sees it from the start.
  */
-const startContainer = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; columns?: number } = {}): ContainerProcess | Failure => {
+export const startContainer = (engine: DockerEngine, c: DockerContainer, options: { stdin?: Input | null; columns?: number } = {}): ContainerProcess | Failure => {
   for (const p of c.ports) {
     const host = p.split(":")[0];
     const taken = engine.containers.find((o) => o.id !== c.id && o.status === "running" && o.ports.some((q) => q.split(":")[0] === host));
@@ -251,18 +251,18 @@ export const attach: DockerCommandFunction = function* (args, engine, { io }) {
 
 // ---- ps -----------------------------------------------------------------------
 
-const statusText = (c: DockerContainer) => {
+export const statusText = (c: DockerContainer) => {
   if (c.restarting) return `Restarting (${c.exitCode ?? 0}) ${ago(c.finishedAt ?? now())}`;
   if (c.status === "running") return `Up ${humanSince(c.startedAt) ?? "2 hours"}`;
   if (c.status === "created") return "Created";
   return `Exited (${c.exitCode ?? 0}) ${c.finishedAt ? ago(c.finishedAt) : "About an hour ago"}`;
 };
-const stateOf = (c: DockerContainer) => (c.restarting ? "restarting" : c.status === "stopped" ? "exited" : c.status);
-const isUp = (c: DockerContainer) => c.status === "running" || !!c.restarting;
+export const stateOf = (c: DockerContainer) => (c.restarting ? "restarting" : c.status === "stopped" ? "exited" : c.status);
+export const isUp = (c: DockerContainer) => c.status === "running" || !!c.restarting;
 
-const createdText = (c: DockerContainer) => (humanSince(c.created) ? ago(c.created) : c.created);
+export const createdText = (c: DockerContainer) => (humanSince(c.created) ? ago(c.created) : c.created);
 
-const commandText = (c: DockerContainer, full: boolean) => {
+export const commandText = (c: DockerContainer, full: boolean) => {
   const cmd = c.command ?? "/docker-entrypoint.sh";
   return `"${!full && cmd.length > 20 ? cmd.slice(0, 19) + "…" : cmd}"`;
 };

@@ -4,6 +4,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { DockerSession } from "@/lib/DockerSession";
 import type { Command } from "@/types/types";
 import { commands, DockerError, DockerOutput } from ".";
+import { COMPOSE_HELP } from "./compose";
 import { HELP, usageFor, VERSION_LINE } from "./system";
 import { err, note, out } from "@/commands/linux/util";
 
@@ -16,6 +17,7 @@ const helpText = (args: string[]): string | null => {
   if (!sub || sub === "--help" || sub === "-h") return HELP;
   if (sub === "--version" || sub === "-v") return VERSION_LINE;
   // `docker run IMAGE CMD --help` passes --help to CMD, not to docker.
+  if (sub === "compose") return rest.includes("--help") && !["exec", "run"].some((x) => rest.includes(x)) ? COMPOSE_HELP : null;
   if (rest[0] === "--help" || (rest.includes("--help") && !["exec", "run", "create"].includes(sub))) return usageFor(sub);
   return null;
 };

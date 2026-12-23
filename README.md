@@ -57,7 +57,7 @@ but every file, process and container is simulated in your browser.
   stand in front of your app.
 - **Break it, then start over.** Your work is saved in your browser, and one
   button puts an environment back to how it was.
-- **Lessons that check your work.** 22 guided lessons (10 Linux, 12 Docker).
+- **Lessons that check your work.** 23 guided lessons (10 Linux, 13 Docker).
   The guide never types for you: it watches the commands you run and moves on
   when you get the step right.
 - **tmux built in.** Split panes and open windows with `Ctrl+B`, like the real
@@ -137,7 +137,7 @@ Zustand, Tailwind CSS, Radix UI and Vitest.
 ## Roadmap
 
 - [x] Linux shell with pipes, redirects and live output
-- [x] Docker CLI with containers, images, volumes and networks
+- [x] Docker CLI with containers, images, volumes, networks and Compose
 - [x] Lessons that validate the commands you run
 - [ ] **Git** environment: commits, branches, merges and conflicts
 - [ ] **Kubernetes** environment: pods, deployments and services with `kubectl`

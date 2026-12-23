@@ -1,6 +1,7 @@
 /** Tab completion after `docker `. */
 import type { DockerEngine } from "@/lib/DockerEngine";
 import { SUBCOMMANDS } from ".";
+import { COMPOSE_COMMANDS } from "./compose";
 import { refString } from "./util";
 
 /** Subcommands whose next word is a container. */
@@ -18,6 +19,7 @@ export const completeDocker = (engine: DockerEngine, words: string[]): string[] 
   const given = words.slice(1).filter((w) => !w.startsWith("-"));
   if (CONTAINER_ARG.includes(sub)) return engine.containers.map((c) => c.name);
   if (IMAGE_ARG.includes(sub)) return given.length === 0 ? engine.images.filter((i) => i.repository !== "<none>").map(refString) : [];
+  if (sub === "compose") return given.length === 0 ? COMPOSE_COMMANDS : [...new Set(engine.containers.map((c) => c.labels?.["com.docker.compose.service"]).filter(Boolean) as string[])];
   if (sub === "system") return action === undefined ? ["df", "info", "prune"] : [];
   if (sub === "volume") {
     if (action === undefined) return ["create", "inspect", "ls", "prune", "rm"];
