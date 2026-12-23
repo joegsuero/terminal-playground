@@ -33,6 +33,9 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  // PGlite finds its files beside its own code, and its worker loads parts of it later.
+  optimizeDeps: { exclude: ["@electric-sql/pglite"] },
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     emptyOutDir: true,
