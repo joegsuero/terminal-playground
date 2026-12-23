@@ -11,6 +11,15 @@ import type { CommandStream, TerminalLine } from "@/types/types";
 
 const CTRL_C = String.fromCharCode(3);
 
+// eslint-disable-next-line no-control-regex
+const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+/** Columns a character takes: two for CJK and most emoji. */
+const widthOf = (char: string) => {
+  const code = char.codePointAt(0)!;
+  return code >= 0x1100 && /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{1f300}-\u{1faff}]/u.test(char) ? 2 : 1;
+};
+
 interface ReadlineOptions {
   onEditor: (req: EditorRequest) => void;
   onExit: () => void;
@@ -44,6 +53,9 @@ export class ReadlineShell {
   private rsActive = false;
   private rsQuery = "";
 
+  /** What the input line shows now, so the next redraw knows where it starts. */
+  private drawn = { text: "", cursor: 0 };
+
   private dataSub?: { dispose: () => void };
 
   constructor(term: Terminal, session: ReplSession, opts: ReadlineOptions) {
@@ -73,7 +85,8 @@ export class ReadlineShell {
   }
 
   private prompt() {
-    this.term.write(this.session.prompt());
+    this.drawn = { text: "", cursor: 0 };
+    this.refresh();
   }
 
   /** Re-render the current input line in place. */
@@ -82,10 +95,55 @@ export class ReadlineShell {
       this.renderReverseSearch();
       return;
     }
-    const prompt = this.session.prompt();
-    this.term.write("\r\x1b[K" + prompt + this.buffer);
-    const back = this.buffer.length - this.cursor;
-    if (back > 0) this.term.write(`\x1b[${back}D`);
+    this.draw(this.session.prompt(), this.buffer, this.cursor);
+  }
+
+  /**
+   * Row and column the cursor is at after `text`, counting from where the
+   * prompt starts. The terminal wraps long lines, so this depends on its width.
+   */
+  private position(text: string): { row: number; col: number } {
+    const cols = this.term.cols || 80;
+    let row = 0;
+    let col = 0;
+    for (const char of text.replace(ESCAPES, "")) {
+      if (char === "\n") {
+        row++;
+        col = 0;
+        continue;
+      }
+      const width = widthOf(char);
+      if (col + width > cols) {
+        row++;
+        col = 0;
+      }
+      col += width;
+    }
+    // A full row leaves the cursor at the start of the next one.
+    return col === cols ? { row: row + 1, col: 0 } : { row, col };
+  }
+
+  /** Draw prompt and input over what was there, however many rows it takes. */
+  private draw(prompt: string, input: string, cursor: number) {
+    const text = prompt + input;
+    const end = this.position(text);
+    const target = this.position(prompt + input.slice(0, cursor));
+    const up = this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
+
+    let out = (up > 0 ? `\x1b[${up}A` : "") + "\r\x1b[J" + text.replace(/\n/g, "\r\n");
+    // The terminal only wraps when the next character comes: make it wrap now.
+    if (end.col === 0 && end.row > 0 && !text.endsWith("\n")) out += "\r\n";
+    if (end.row > target.row) out += `\x1b[${end.row - target.row}A`;
+    if (end.row !== target.row || end.col !== target.col) out += "\r" + (target.col > 0 ? `\x1b[${target.col}C` : "");
+    this.term.write(out);
+    this.drawn = { text, cursor: prompt.length + cursor };
+  }
+
+  /** Leave the input line as it is and go to the line below it. */
+  private newLine() {
+    const down = this.position(this.drawn.text).row - this.position(this.drawn.text.slice(0, this.drawn.cursor)).row;
+    this.term.write((down > 0 ? `\x1b[${down}B` : "") + "\r\n");
+    this.drawn = { text: "", cursor: 0 };
   }
 
   // ---- Input dispatch -----------------------------------------------------
@@ -135,7 +193,8 @@ export class ReadlineShell {
           this.complete();
           break;
         case "\x03": // Ctrl+C
-          this.term.write("^C\r\n");
+          this.term.write("^C");
+          this.newLine();
           this.buffer = "";
           this.cursor = 0;
           this.histIndex = -1;
@@ -145,8 +204,7 @@ export class ReadlineShell {
           // Runs `exit` through the session, so inside a container it leaves
           // the container instead of closing the pane.
           if (this.buffer.length === 0) {
-            this.term.write("exit");
-            this.buffer = "exit";
+            this.insert("exit");
             this.acceptLine();
           }
           break;
@@ -185,7 +243,7 @@ export class ReadlineShell {
           break;
         case "\x0c": // Ctrl+L -> clear screen
           this.term.write("\x1b[2J\x1b[H");
-          this.refresh();
+          this.prompt();
           break;
         case "\x12": // Ctrl+R -> reverse search
           this.startReverseSearch();
@@ -321,7 +379,7 @@ export class ReadlineShell {
 
   private renderReverseSearch() {
     const match = this.findReverseMatch();
-    this.term.write("\r\x1b[K" + `(reverse-i-search)\`${this.rsQuery}': ` + (match || ""));
+    this.draw(`(reverse-i-search)\`${this.rsQuery}': `, match, match.length);
   }
 
   private findReverseMatch(): string {
@@ -391,7 +449,8 @@ export class ReadlineShell {
     } else {
       // List the options (basenames only), then redraw prompt + buffer.
       const display = options.map((o) => o.replace(/\/$/, "").split("/").pop()).join("  ");
-      this.term.write("\r\n" + display + "\r\n");
+      this.newLine();
+      this.term.write(display + "\r\n");
       this.refresh();
     }
   }
@@ -416,7 +475,7 @@ export class ReadlineShell {
 
   private acceptLine() {
     const line = this.buffer;
-    this.term.write("\r\n");
+    this.newLine();
     this.buffer = "";
     this.cursor = 0;
     this.histIndex = -1;
