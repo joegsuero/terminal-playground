@@ -36,6 +36,10 @@ export class DockerSession extends ShellSession {
     wake(engine);
   }
 
+  protected ownPackages(): string[] {
+    return ["docker-ce", "containerd.io"];
+  }
+
   protected programNames(): string[] {
     return ["docker", ...super.programNames()];
   }
@@ -67,11 +71,12 @@ export class DockerSession extends ShellSession {
   }
 
   request(url: ParsedUrl, method = "GET", data?: string): WebResult {
-    return hostNetwork(this.engine).request(url, method, data);
+    const result = hostNetwork(this.engine).request(url, method, data);
+    return "error" in result && result.error === "refused" ? super.request(url, method, data) : result;
   }
 
   openPorts() {
-    return hostPorts(this.engine).map(({ port, local }) => ({ port, local, name: "docker-proxy" }));
+    return [...super.openPorts(), ...hostPorts(this.engine).map(({ port, local }) => ({ port, local, name: "docker-proxy" }))];
   }
 
   // ---- ReplSession surface --------------------------------------------------

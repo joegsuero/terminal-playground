@@ -1,14 +1,15 @@
 /** What every server program does: take a port, answer, and stop when told to. */
-import type { ContainerSession } from "@/lib/ContainerSession";
 import { FOREVER, Interrupt, rawText, Running, Sink } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
 import type { Server } from "@/lib/web";
 
 export const say = (sink: Sink, text: string) => sink.write({ ...rawText(text + "\n", "output"), info: true });
 
-/** Wait for connections until the process is stopped. */
-export function* serve(session: ContainerSession, port: number, server: Server, stopped?: () => void): Running {
+/** Wait for connections on a port, or on several, until the process is stopped. */
+export function* serve(session: ShellSession, port: number | number[], server: Server, stopped?: () => void): Running {
   const { servers } = session.machine;
-  servers.set(port, server);
+  const ports = [port].flat();
+  for (const p of ports) servers.set(p, { process: session.process, ...server });
   try {
     for (;;) yield { wait: FOREVER };
   } catch (e) {
@@ -16,7 +17,7 @@ export function* serve(session: ContainerSession, port: number, server: Server, 
     stopped?.();
     return 0;
   } finally {
-    servers.delete(port);
+    for (const p of ports) servers.delete(p);
   }
 }
 

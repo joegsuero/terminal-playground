@@ -18,6 +18,7 @@ describe("help, man and which", () => {
   });
 
   it("every manual page is about a command that exists", () => {
+    run("sudo apt-get install -y cowsay figlet | cat");
     for (const name of Object.keys(manual)) expect(run(`man ${name} | cat`), name).toContain("EXAMPLES");
   });
 

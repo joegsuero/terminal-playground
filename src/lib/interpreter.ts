@@ -458,6 +458,11 @@ export class Interpreter {
     if (!name.includes("/")) {
       const found = this.sh.findProgram(name);
       if (!found) {
+        const offer = this.sh.interactive && !this.sh.script ? this.sh.offerFor(name) : undefined;
+        if (offer) {
+          this.error(io, offer);
+          return 127;
+        }
         this.error(io, `${this.sh.script || this.sh.shellName !== "bash" ? this.where() : ""}${name}: ${this.sh.shellName === "bash" ? "command not found" : "not found"}`);
         const hint = this.sh.hintFor(name);
         if (hint) this.screen.write(noteLine(hint));

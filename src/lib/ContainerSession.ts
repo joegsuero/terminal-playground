@@ -69,6 +69,7 @@ export class ContainerSession extends ShellSession {
     if (Object.hasOwn(programs, base)) return path ? programs[base] : undefined;
     if (name.includes("/") && !path) return undefined;
     if (OPTIONAL.has(base) && !path) return undefined;
+    if (this.os === "alpine" && /^(apt|dpkg|add|del)/.test(base) && !/^(adduser|deluser|addgroup|delgroup)$/.test(base)) return undefined;
     return super.findCommand(base);
   }
 

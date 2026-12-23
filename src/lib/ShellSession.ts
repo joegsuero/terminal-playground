@@ -7,7 +7,7 @@
  * Commands receive `this` as their `fs` argument; the session implements the
  * file-system facade they expect (resolvePath, getFile, createFile, ...).
  */
-import { SystemFiles } from "./liveFiles";
+import { shortName, SystemFiles } from "./liveFiles";
 import { VirtualFileSystem, FileSystemItem, HOME, newFile, programIn } from "./vfs";
 import { commands } from "@/commands/linux";
 import type { Command } from "@/types/types";
@@ -21,13 +21,15 @@ import { Interpreter } from "./interpreter";
 import { isTerminal, readDevice } from "./devices";
 import { Job, Jobs } from "./jobs";
 import { Machine, Process } from "./machine";
+import { PACKAGES, Packages } from "./packages";
+import { Services } from "./services";
 import { modeToNumber, modeToString } from "./mode";
-import { Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
+import { SIGNALS, Exit, Interrupt, LoopControl, noteLine, Pause, rawText, Return, Running, Screen, ShellError, waitOf } from "./process";
 import type { ReplSession, ExecResult, CompletionResult, LiveRun, LiveStep, PaneSize } from "./repl";
 import { Incomplete, List, Node, parse, SyntaxFailure } from "./syntax";
 import { generateId } from "./terminalUtils";
 import { isArray, itemAt, textOfVar, Value, withItem } from "./variables";
-import { Host, ParsedUrl, request, WebResult } from "./web";
+import { askServer, Host, LOCAL, ParsedUrl, request, WebResult } from "./web";
 import { prettyCwd, ANSI } from "./ansi";
 import { DEFAULT_PS1, expandPrompt } from "./prompt";
 
@@ -68,8 +70,10 @@ export const jobLine = (job: Job, mark = "+", pid = false): string => {
   return `[${job.id}]${mark}  ${pid ? `${job.process.pid} ` : ""}${state.padEnd(24)}${job.command}${job.state === "Running" ? " &" : ""}`;
 };
 
-const SIGNAL_NUMBERS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, KILL: 9, TERM: 15 };
 const textLine = (content: string): ExecResult["lines"][number] => ({ id: generateId(), type: "output", content, timestamp: new Date() });
+
+/** An object without the fields that are undefined, to go over the usual ones. */
+const defined = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 /** Where a shell opens, when it is not the Linux playground. */
 export interface ShellOptions {
@@ -81,6 +85,8 @@ export interface ShellOptions {
   machine?: Machine;
   /** How it shows in the list of processes. */
   command?: string;
+  /** It runs by itself on `machine`, for a unit or on its own, away from any terminal. */
+  service?: { unit?: string; pid?: number; memory?: number; started?: number };
 }
 
 /** The file that is always empty, and forgets what it is given. */
@@ -173,16 +179,22 @@ export class ShellSession implements ReplSession {
     if (options.cwd && vfs.isDir(options.cwd)) this.cwd = this.envVars.PWD = this.envVars.OLDPWD = options.cwd;
     this.user = options.user ?? findUser(vfs, "user") ?? ROOT;
     this.machine = options.machine ?? Machine.of(vfs);
-    this.process = this.machine.start({ ppid: options.machine ? 0 : 812, user: this.user.name, tty: this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208, ...this.whereabouts() });
-    this.machine.terminals.set(this.process.tty, (text) => this.receive(text));
+    const { service } = options;
+    this.process = this.machine.start({ ppid: service ? 1 : options.machine ? 0 : 812, user: this.user.name, tty: service ? "?" : this.machine.newTerminal(), command: options.command ?? "-bash", memory: 5_208, ...this.whereabouts(), ...defined(service ?? {}) });
+    if (!service) this.machine.terminals.set(this.process.tty, (text) => this.receive(text));
+    this.ownsPrograms = !options.machine || service !== undefined;
+    if (!options.machine) this.machine.packages ??= new Packages(vfs, (name) => BUILTIN_PROGRAMS.includes(name) || this.programCode(name) !== undefined, this.ownPackages());
     vfs.live ??= new SystemFiles({
       machine: this.machine,
       hostname: () => vfs.stat("/etc/hostname")?.content?.trim() || "localhost",
       idOf: (name, group) => (group ? listGroups(vfs).find((g) => g.name === name)?.gid : findUser(vfs, name)?.uid) ?? 0,
       // A container has the programs of its image, which are files in it.
-      ...(!options.machine && { programs: () => this.programNames() }),
+      ...(this.ownsPrograms && { programs: () => this.machine.packages!.present(this.programNames()), files: () => this.machine.packages!.files() }),
     });
-    this.ownsPrograms = !options.machine;
+    if (!options.machine && !this.machine.services) {
+      this.machine.services = new Services(vfs, this.machine);
+      this.machine.services.boot();
+    }
     this.jobs = new Jobs(
       (job) => this.machine.end(job.process.pid),
       () => {
@@ -668,6 +680,11 @@ export class ShellSession implements ReplSession {
   /** Whether what is in /usr/bin decides which programs there are. */
   readonly ownsPrograms: boolean;
 
+  /** Packages this kind of computer has and others may not. */
+  protected ownPackages(): string[] {
+    return ["nginx"];
+  }
+
   /** Every program this computer can run. */
   protected programNames(): string[] {
     return [...Object.keys(commands).filter((n) => !SHELL_COMMANDS.has(n) || BOTH.has(n)), ...BUILTIN_PROGRAMS];
@@ -686,13 +703,21 @@ export class ShellSession implements ReplSession {
     return program ? this.programCode(program) : undefined;
   }
 
+  /** What Ubuntu says about a program that a package would bring. */
+  offerFor(name: string): string | undefined {
+    const { packages } = this.machine;
+    const from = packages && PACKAGES.filter((p) => p.programs.includes(name) && !p.special && !packages.isInstalled(p));
+    if (!from || from.length === 0) return undefined;
+    return `Command '${name}' not found, but can be installed with:\n${from.map((p) => `sudo apt install ${p.name}`).join("\n")}`;
+  }
+
   /** What to say, besides "command not found", about a program that could be here. */
   hintFor(_name: string): string | undefined {
     return undefined;
   }
 
   get commandNames(): string[] {
-    const programs = this.ownsPrograms ? [...SHELL_COMMANDS, ...this.pathDirs.flatMap((d) => this.getDirectory(d)).filter((f) => f.type !== "directory" && f.permissions.includes("x")).map((f) => f.name)] : Object.keys(commands);
+    const programs = this.ownsPrograms ? [...SHELL_COMMANDS, ...this.pathDirs.flatMap((d) => this.getDirectory(d)).filter((f) => this.isOffered(f)).map((f) => f.name)] : Object.keys(commands);
     const names = [...programs, ...[builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o))];
     return [...new Set(names)].filter((n) => /^\w/.test(n));
   }
@@ -725,6 +750,13 @@ export class ShellSession implements ReplSession {
     return this.pathDirs.map((d) => `${d}/${name}`).find(runs);
   }
 
+  /** Whether Tab should offer a file of $PATH: not the servers, which nobody starts by name. */
+  private isOffered(file: FileSystemItem): boolean {
+    if (file.type === "directory" || !file.permissions.includes("x")) return false;
+    const program = programIn(file.content);
+    return !program || BUILTIN_PROGRAMS.includes(program) || this.programCode(program) !== undefined;
+  }
+
   private get pathDirs(): string[] {
     return (this.envVars.PATH ?? "").split(":").filter(Boolean).map((d) => d.replace(/\/$/, ""));
   }
@@ -742,12 +774,13 @@ export class ShellSession implements ReplSession {
   }
 
   /** Ports with a program behind them. */
-  openPorts(): { port: number; local?: boolean; name: string }[] {
-    return [...this.machine.servers].map(([port, s]) => ({ port, local: s.local, name: this.machine.get(1)?.command ?? "" }));
+  openPorts(): { port: number; local?: boolean; name: string; pid?: number }[] {
+    return [...this.machine.servers].map(([port, s]) => ({ port, local: s.local, name: shortName(s.process?.command ?? this.machine.get(1)?.command ?? ""), pid: s.process?.pid })).sort((a, b) => a.port - b.port);
   }
 
   /** Ask a web server for something. */
   request(url: ParsedUrl, method = "GET", data?: string): WebResult {
+    if (LOCAL.test(url.host) || url.host === this.machine.journal.hostname) return askServer(this.machine.servers.get(url.port), url, method, data, "127.0.0.1");
     return request(url, method, data);
   }
 
@@ -797,6 +830,7 @@ export class ShellSession implements ReplSession {
   /** Public entry point: runs a line and records it in history. */
   execute(input: string): ExecResult {
     if (this.guest) return this.inGuest(this.guest, input);
+    this.machine.services?.settle();
     if (this.closed) return { lines: [noteLine(this.closed)], exit: true };
     if (!this.pending && !input.trim()) return { lines: this.jobNews() };
 
@@ -889,6 +923,7 @@ export class ShellSession implements ReplSession {
 
     /** Resume it, and say what it printed and why it stopped. */
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
+      this.machine.services?.settle();
       let { done, value } = resume();
       if (killed && !done) ({ done, value } = running.throw(new Interrupt()));
       const lines = screen.flush();
@@ -898,7 +933,7 @@ export class ShellSession implements ReplSession {
       if (done && process) {
         this.machine.end(process.pid);
         if (killed) {
-          this.lastExit = 128 + (SIGNAL_NUMBERS[killed] ?? 15);
+          this.lastExit = 128 + (SIGNALS[killed] ?? 15);
           if (killed !== "INT") lines.push(textLine(killed === "KILL" ? "Killed" : "Terminated"));
         }
       }

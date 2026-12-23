@@ -25,7 +25,7 @@ describe("ps", () => {
   it("shows the columns asked for, in the order asked for", () => {
     expect(run("ps -eo pid,comm --sort=-pid | head -3")).toBe("    PID COMMAND\n   1201 ps\n   1200 bash");
     expect(run("ps -p 1 -o pid=,args=")).toBe("      1 /sbin/init");
-    expect(run("ps -p 812 -o user=WHO,ppid,ni,stat,cmd")).toBe("WHO         PPID  NI STAT CMD\nroot           1   0 Ss   sshd: /usr/sbin/sshd -D");
+    expect(run("ps -p 812 -o user=WHO,ppid,ni,stat,cmd")).toBe("WHO         PPID  NI STAT CMD\nroot           1   0 Ss   sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups");
     expect(run("ps -eo nothing; echo $?")).toMatch(/^error: unknown user-defined format specifier "nothing"[^]*\n1$/);
     expect(run("ps -e --sort=nothing")).toContain("error: unknown sort specifier");
   });
@@ -38,7 +38,7 @@ describe("ps", () => {
   it("draws children under their parents", () => {
     run("sleep 50 &");
     const tree = run("ps axf -o pid,args").split("\n").map((l) => l.slice(8));
-    expect(tree).toEqual(expect.arrayContaining(["/sbin/init", " \\_ sshd: /usr/sbin/sshd -D", " |   \\_ -bash", " |       \\_ sleep 50"]));
+    expect(tree).toEqual(expect.arrayContaining(["/sbin/init", " \\_ sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups", " |   \\_ -bash", " |       \\_ sleep 50"]));
   });
 });
 
@@ -47,13 +47,13 @@ describe("pstree, pidof and killall", () => {
     run("sleep 50 & sleep 60 &");
     expect(run("pstree 1200")).toBe("bash─┬─pstree\n     └─2*[sleep]");
     expect(run("pstree 1200 | cat")).toBe("bash-+-pstree\n     `-2*[sleep]");
-    expect(run("pstree -p 1200 | cat")).toBe("bash(1200)-+-pstree(1203)\n           |-sleep(1201)\n           `-sleep(1202)");
-    expect(run("pidof sleep; pidof -s sleep; pidof none; echo $?")).toBe("1202 1201\n1202\n1");
+    expect(run("pstree -p 1200 | cat")).toBe("bash(1200)-+-pstree(1205)\n           |-sleep(1203)\n           `-sleep(1204)");
+    expect(run("pidof sleep; pidof -s sleep; pidof none; echo $?")).toBe("1204 1203\n1204\n1");
   });
 
   it("ends every process with a name", () => {
     run("sleep 50 & sleep 60 &");
-    expect(run("killall -v sleep; echo $?")).toMatch(/^Killed sleep\(1201\) with signal 15\nKilled sleep\(1202\) with signal 15\n0\n/);
+    expect(run("killall -v sleep; echo $?")).toMatch(/^Killed sleep\(1203\) with signal 15\nKilled sleep\(1204\) with signal 15\n0\n/);
     expect(run("killall sleep; echo $?")).toBe("sleep: no process found\n1");
     expect(run("killall sshd; echo $?")).toBe("sshd(812): Operation not permitted\n1");
   });
@@ -65,12 +65,12 @@ describe("lsof and fuser", () => {
     expect(run("sudo lsof -i :22")).toBe("COMMAND PID USER   FD   TYPE DEVICE SIZE/OFF NODE NAME\nsshd    812 root    3u  IPv4  20812      0t0  TCP *:ssh (LISTEN)");
     expect(run("sudo lsof -nP -i tcp:22 | tail -1")).toContain("TCP *:22 (LISTEN)");
     expect(run("sudo fuser 22/tcp")).toBe("22/tcp:                 812");
-    expect(run("sudo lsof -ti :80; echo $?")).toBe("1");
+    expect(run("sudo lsof -ti :81; echo $?")).toBe("1");
   });
 
   it("say who has a file open", () => {
     run("tail -f notes.md &");
-    expect(run("lsof -t notes.md; lsof none")).toBe("1201\nlsof: status error on none: No such file or directory");
+    expect(run("lsof -t notes.md; lsof none")).toBe("1203\nlsof: status error on none: No such file or directory");
     run("fuser -k notes.md");
     expect(run("lsof -t notes.md; echo $?")).toBe("1");
   });
@@ -89,8 +89,8 @@ describe("another way to run a command", () => {
     expect(run("nice; nice -n 5 nice; nice -7 nice; nice")).toBe("0\n5\n7\n0");
     run("nice -n 10 sleep 50 &");
     expect(run("ps -C sleep -o ni=,args=")).toBe(" 10 sleep 50");
-    expect(run("renice -n 12 -p 1201; renice 5 1201; renice 5 1; renice 5 99999")).toBe(
-      "1201 (process ID) old priority 10, new priority 12\nrenice: failed to set priority for 1201 (process ID): Permission denied\nrenice: failed to set priority for 1 (process ID): Operation not permitted\nrenice: failed to get priority for 99999 (process ID): No such process"
+    expect(run("renice -n 12 -p 1203; renice 5 1203; renice 5 1; renice 5 99999")).toBe(
+      "1203 (process ID) old priority 10, new priority 12\nrenice: failed to set priority for 1203 (process ID): Permission denied\nrenice: failed to set priority for 1 (process ID): Operation not permitted\nrenice: failed to get priority for 99999 (process ID): No such process"
     );
     expect(run("nice -n -5 nice")).toBe("nice: cannot set niceness: Permission denied\n0");
     expect(run("sudo nice -n -5 nice")).toBe("-5");

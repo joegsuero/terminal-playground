@@ -58,6 +58,12 @@ export interface SystemState {
   /** Packages added to those the computer comes with, and taken away from them. */
   installed?: string[];
   removed?: string[];
+  /** Those that came because another needed them. */
+  auto?: string[];
+  /** Those that have the newest version. */
+  upgraded?: string[];
+  /** When `apt update` ran last. */
+  updated?: number;
   /** Live files someone deleted. */
   deleted?: string[];
 }

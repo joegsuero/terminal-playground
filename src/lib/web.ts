@@ -3,6 +3,7 @@
  * placeholder for every other domain. Nothing leaves the browser.
  */
 import { BASES, encodeBase, toBytes } from "./bytes";
+import type { Process } from "./machine";
 import { EXAMPLE_PAGE, HTTPBIN_JSON } from "./webPages";
 
 export interface WebResponse {
@@ -30,6 +31,8 @@ export interface WebRequest {
 export interface Server {
   /** Only programs on the same computer can reach it (it listens on 127.0.0.1). */
   local?: boolean;
+  /** The program that listens. */
+  process?: Process;
   /** null: it does not speak HTTP (a database). */
   answer(request: WebRequest): WebResponse | null;
 }
@@ -140,6 +143,16 @@ export interface Host {
 }
 
 export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" | "reset" };
+
+/** The names a computer has for itself. */
+export const LOCAL = /^(localhost|ip6-localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/;
+
+/** @param from address the request comes from. 127.0.0.1 is the same computer. */
+export const askServer = (server: Server | undefined, url: ParsedUrl, method: string, data: string | undefined, from: string): WebResult => {
+  if (!server || (server.local && from !== "127.0.0.1")) return { error: "refused" };
+  const host = url.port === 80 ? url.host : `${url.host}:${url.port}`;
+  return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1" }) ?? { error: "empty" };
+};
 
 /** Request a URL from the simulated internet. */
 export const request = (u: ParsedUrl, method = "GET", data?: string): WebResult => {

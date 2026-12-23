@@ -314,12 +314,12 @@ describe("inside a container", () => {
   it("is saved with the page, and only what changed", () => {
     const s = fresh();
     run(s, "docker run -d --name web nginx");
-    run(s, "docker exec web sh -c 'echo hi > /usr/share/nginx/html/index.html; rm /etc/nginx/mime.types'");
+    run(s, "docker exec web sh -c 'echo hi > /usr/share/nginx/html/index.html; rm /usr/share/nginx/html/50x.html'");
     const [saved] = JSON.parse(s.engine.serialize()).containers;
-    expect(Object.keys(saved.changes).sort()).toEqual(["/etc/nginx/mime.types", "/usr/share/nginx/html/index.html"]);
+    expect(Object.keys(saved.changes).sort()).toEqual(["/usr/share/nginx/html/50x.html", "/usr/share/nginx/html/index.html"]);
     const again = new DockerSession(DockerEngine.deserialize(s.engine.serialize()));
     expect(run(again, "docker exec web cat /usr/share/nginx/html/index.html").out).toBe("hi");
-    expect(run(again, "docker exec web ls /etc/nginx").out).toBe("conf.d\nnginx.conf");
+    expect(run(again, "docker exec web ls /usr/share/nginx/html").out).toBe("index.html");
     // It was running, so it still is, and it did not start twice.
     expect(run(again, "docker logs web").info.match(/start worker processes/g)).toHaveLength(1);
     expect(run(again, "docker stop web").note).toBe("");

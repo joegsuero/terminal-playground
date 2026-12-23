@@ -50,6 +50,11 @@ import { fileops } from "./fileops";
 import { numbers } from "./numbers";
 import { jq } from "./jq";
 import { bc } from "./bc";
+import { journalctl } from "./journal";
+import { service, systemctl } from "./systemctl";
+import { aptCache, aptCommand, aptGet, dpkg } from "./packages";
+import { cowsay, cowthink, figlet, fortune, lolcat, sl } from "./games";
+import { nginx } from "@/commands/docker/nginx";
 import { Command } from "@/types/types";
 
 export const commands: Record<string, Command> = {
@@ -168,4 +173,18 @@ export const commands: Record<string, Command> = {
   readlink,
   realpath,
   unlink,
+  nginx,
+  systemctl,
+  service,
+  journalctl,
+  apt: aptCommand,
+  "apt-get": aptGet,
+  "apt-cache": aptCache,
+  dpkg,
+  cowsay,
+  cowthink,
+  figlet,
+  fortune,
+  lolcat,
+  sl,
 };

@@ -29,8 +29,13 @@ export type Running<T = number> = Generator<Pause, T, string | null | undefined>
 /** How long until it goes on by itself; undefined when it waits for the user. */
 export const waitOf = (pause: Pause): number | undefined => ("wait" in pause ? pause.wait : undefined);
 
-/** Ctrl+C, thrown into whatever is running. */
-export class Interrupt {}
+/** Ctrl+C, or another signal that ends things, thrown into whatever is running. */
+export class Interrupt {
+  constructor(readonly signal = "INT") {}
+}
+
+/** The numbers of the signals: a command one of them ended has 128 more as its status. */
+export const SIGNALS: Record<string, number> = { HUP: 1, INT: 2, QUIT: 3, ILL: 4, TRAP: 5, ABRT: 6, BUS: 7, FPE: 8, KILL: 9, USR1: 10, SEGV: 11, USR2: 12, PIPE: 13, ALRM: 14, TERM: 15, STKFLT: 16, CHLD: 17, CONT: 18, STOP: 19, TSTP: 20 };
 /** `exit`, or `set -e` giving up. */
 export class Exit {
   constructor(readonly code: number) {}

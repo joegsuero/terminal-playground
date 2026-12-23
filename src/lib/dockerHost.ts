@@ -33,10 +33,9 @@ console.log("Server listening on port 3000");
 `;
 
 export const createDockerHost = (): VirtualFileSystem => {
-  const data: FileSystemData = createInitialData();
+  const data: FileSystemData = createInitialData(DOCKER_HOSTNAME);
   data[HOME] = [newDirectory("app")];
   for (const dir of ["Documents", "Downloads", "projects"]) delete data[`${HOME}/${dir}`];
   data[APP_DIR] = [newFile("Dockerfile", DOCKERFILE), newFile("package.json", PACKAGE), newFile("server.js", SERVER)];
-  data["/etc"] = data["/etc"].map((f) => (f.name === "hostname" ? newFile("hostname", `${DOCKER_HOSTNAME}\n`, "root") : f));
   return new VirtualFileSystem(data);
 };
