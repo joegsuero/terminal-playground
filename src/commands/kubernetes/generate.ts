@@ -1,5 +1,6 @@
 /** The commands that write a manifest for you: create KIND, run and expose. */
 import { create } from "@/lib/k8s/api";
+import { jobFrom } from "@/lib/k8s/controllers/job";
 import { encode64 } from "@/lib/k8s/defaults";
 import { mergePatch } from "@/lib/k8s/merge";
 import { fullName, resourceOf } from "@/lib/k8s/resources";
@@ -47,6 +48,24 @@ const deployment = (ctx: Context): Loose => {
     },
     status: {},
   };
+};
+
+const podTemplate = (ctx: Context, name: string, restartPolicy: string): Loose => ({ metadata: { ...NEVER }, spec: { containers: [{ ...(ctx.flags.rest?.length ? { command: ctx.flags.rest } : {}), image: required(ctx, "image"), name, resources: {} }], restartPolicy } });
+
+const job = (ctx: Context): Loose => {
+  const name = oneName(ctx);
+  const from = ctx.flags.get("from");
+  if (!from) return { ...typeMeta("Job"), metadata: { ...NEVER, name }, spec: { template: podTemplate(ctx, name, "Never") }, status: {} };
+  if (ctx.flags.get("image")) fail("either --image or --from must be specified");
+  const { objects } = findObjects(ctx, [from], { missing: (e) => { throw e; } });
+  if (objects[0]?.kind !== "CronJob") fail(`unknown object type ${objects[0]?.kind}`);
+  return jobFrom(objects[0], name, { "cronjob.kubernetes.io/instantiate": "manual" });
+};
+
+const cronJob = (ctx: Context): Loose => {
+  const name = oneName(ctx);
+  const schedule = required(ctx, "schedule");
+  return { ...typeMeta("CronJob"), metadata: { ...NEVER, name }, spec: { jobTemplate: { metadata: { ...NEVER, name }, spec: { template: podTemplate(ctx, name, ctx.flags.get("restart") || "OnFailure") } }, schedule }, status: {} };
 };
 
 /** The keys and values of --from-literal, --from-file and --from-env-file. */
@@ -102,7 +121,7 @@ const service = (type: string) => (ctx: Context): Loose => {
 };
 
 const GENERATORS: Record<string, (ctx: Context) => Loose> = {
-  deployment,
+  deployment, job, cronjob: cronJob,
   namespace: (ctx) => ({ ...typeMeta("Namespace"), metadata: { ...NEVER, name: oneName(ctx) }, spec: {}, status: {} }),
   serviceaccount: (ctx) => ({ ...typeMeta("ServiceAccount"), metadata: { ...NEVER, name: oneName(ctx) } }),
   configmap: (ctx) => {
@@ -240,5 +259,25 @@ export function* expose(ctx: Context): Running<number | void> {
       const result = create(cluster, { ...made, metadata: { ...made.metadata, creationTimestamp: undefined } } as KObject);
       report(ctx, result, "exposed");
     }
+  }
+}
+
+// ---- autoscale --------------------------------------------------------------------------------
+
+export function* autoscale(ctx: Context): Running<number | void> {
+  const { flags } = ctx;
+  const max = flags.number("max") ?? -1;
+  if (max < 1) return void fail("--max=MAXPODS is required and must be at least 1, max: -1".replace("-1", String(max)));
+  const min = flags.number("min") ?? -1;
+  if (min > max) return void fail(`--max=MAXPODS must be larger or equal to --min=MINPODS, max: ${max}, min: ${min}`);
+  if (flags.args.length === 0) return void fail("You must provide one or more resources by argument or filename.");
+  const percent = flags.number("cpu-percent") ?? -1;
+  for (const o of findObjects(ctx, flags.args).objects) {
+    if (!["Deployment", "ReplicaSet", "StatefulSet"].includes(o.kind)) throw new KubectlError(`cannot autoscale a ${o.kind}: no matches for kind "${o.kind}" in group "autoscaling"`);
+    const name = flags.get("name") || o.metadata.name;
+    const hpa = place(ctx, { apiVersion: "autoscaling/v1", kind: "HorizontalPodAutoscaler", metadata: { ...NEVER, name }, spec: { maxReplicas: max, ...(min > 0 ? { minReplicas: min } : {}), scaleTargetRef: { apiVersion: o.apiVersion, kind: o.kind, name: o.metadata.name }, ...(percent > 0 ? { targetCPUUtilizationPercentage: percent } : {}) }, status: { currentReplicas: 0, desiredReplicas: 0 } });
+    const dry = flags.get("dry-run");
+    if (dry && dry !== "none") createObject(ctx, hpa);
+    else report(ctx, create(ctx.cluster, { ...hpa, metadata: { ...hpa.metadata, creationTimestamp: undefined } }), "autoscaled");
   }
 }
