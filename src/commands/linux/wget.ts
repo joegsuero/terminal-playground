@@ -44,7 +44,9 @@ export const wget: Command = {
       if (!quiet && !brief) lines.push(info(text));
     };
 
-    for (const raw of o.operands) {
+    /** A redirect adds the next address, and the file keeps the first name. */
+    const queue = o.operands.map((raw) => ({ raw, first: raw, hops: 0 }));
+    for (const { raw, first, hops } of queue) {
       const u = parseUrl(raw);
       if (!u) {
         failed(1, `${raw}: Invalid host name.`);
@@ -97,7 +99,7 @@ export const wget: Command = {
       }
       const dir = o.get("P", "directory-prefix");
       if (dir) fs.createDirectory(dir, true);
-      const wanted = baseName(u.path.split("?")[0]);
+      const wanted = baseName((parseUrl(first) ?? u).path.split("?")[0]);
       let file = target ?? (wanted === "/" ? "index.html" : wanted);
       if (dir) file = joinPath(dir, file);
       // A second download does not overwrite the first: index.html.1, .2, ...

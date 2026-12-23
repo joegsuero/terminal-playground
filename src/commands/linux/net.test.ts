@@ -109,3 +109,9 @@ describe("ssh", () => {
     expect(run("scp -q notes.md c.md; cmp notes.md c.md && echo same; scp none x; echo $?")).toBe('same\nscp: stat local "none": No such file or directory\n1');
   });
 });
+
+it("curl -L goes where the answer says, with its password only to the same computer", () => {
+  expect(run("curl -sL 'httpbin.org/redirect-to?url=/get?x=1' | jq -c .args")).toBe('{"x":"1"}');
+  expect(run("curl -sL -u ana:pw 'httpbin.org/redirect-to?url=/headers' | grep -c Authorization")).toBe("1");
+  expect(run("curl -sLv -u ana:pw 'httpbin.org/redirect-to?url=http://example.com/' 2>&1 | grep -E '^> (Host|Auth)'")).toBe("> Host: httpbin.org\n> Authorization: Basic YW5hOnB3\n> Host: example.com");
+});

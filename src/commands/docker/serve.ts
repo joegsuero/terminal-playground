@@ -19,10 +19,10 @@ export const memoryOf = (session: ShellSession) => session.machine.list().reduce
 export class OutOfMemory {}
 
 /** Wait for connections on a port, or on several, until the process is stopped. */
-export function* serve(session: ShellSession, port: number | number[], server: Server, stopped?: () => void): Running {
+export function* serve(session: ShellSession, port: number | number[], server: Server | ((port: number) => Server), stopped?: () => void): Running {
   const { servers } = session.machine;
   const ports = [port].flat();
-  for (const p of ports) servers.set(p, { process: session.process, ...server });
+  for (const p of ports) servers.set(p, { process: session.process, ...(typeof server === "function" ? server(p) : server) });
   try {
     for (;;) yield { wait: FOREVER };
   } catch (e) {
@@ -34,7 +34,12 @@ export function* serve(session: ShellSession, port: number | number[], server: S
   }
 }
 
+const TYPES: Record<string, string> = { html: "text/html", htm: "text/html", css: "text/css", js: "application/javascript", json: "application/json", txt: "text/plain", svg: "image/svg+xml", png: "image/png" };
+/** What a web server says a file is, by its name. */
+export const typeOf = (name: string) => TYPES[name.split(".").pop()!];
+
 const two = (n: number) => String(n).padStart(2, "0");
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The times programs write in their logs. Containers live in UTC. */
@@ -45,6 +50,8 @@ export const stamp = {
   access: (d = new Date()) => `${two(d.getUTCDate())}/${MONTHS[d.getUTCMonth()]}/${d.getUTCFullYear()}:${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())} +0000`,
   /** 2024-01-10 09:00:00.000 UTC */
   postgres: (d = new Date()) => d.toISOString().replace("T", " ").replace("Z", " UTC"),
+  /** Wed Jan 10 09:00:00.000000 2024. PHP leaves out the fraction. */
+  apache: (d = new Date(), fraction = true) => `${DAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${two(d.getUTCDate())} ${d.toISOString().slice(11, 19)}${fraction ? `.${String(d.getUTCMilliseconds()).padStart(3, "0")}000` : ""} ${d.getUTCFullYear()}`,
   /** 10 Jan 2024 09:00:00.000 */
   redis: (d = new Date()) => `${two(d.getUTCDate())} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(0, 4)} ${d.toISOString().slice(11, 23)}`,
 };
