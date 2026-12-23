@@ -90,6 +90,15 @@ describe("watch", () => {
   });
 });
 
+describe("the options of vim", () => {
+  it("-R does not write, and windows side by side are not simulated", () => {
+    sh.execute("echo a > one; echo b > two");
+    expect(text(sh.execute("vim -d one two").lines)).toContain("(vim -d shows several files side by side, which is not simulated here");
+    const { keys } = start("vim -R one");
+    expect(plain(keys("x", ":", "w", "\r")).join("\n")).toContain("E45: 'readonly' option is set (add ! to override)");
+  });
+});
+
 describe("Ctrl+Z", () => {
   it("leaves vim as a stopped job, and fg brings it back as it was", () => {
     const { keys, run } = start("vim notes");
