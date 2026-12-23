@@ -1,0 +1,86 @@
+{
+ "files": {
+  "f": "one\n",
+  "g": "two\n",
+  "e": "",
+  "d/x": "x\n",
+  "d/s/y": "y\n"
+ },
+ "cases": [
+  {
+   "script": "mkdir -pv a/b/c; mkdir -p f/x; mkdir d; mkdir -m 700 p; stat -c %a p",
+   "output": "mkdir: created directory 'a'\nmkdir: created directory 'a/b'\nmkdir: created directory 'a/b/c'\nmkdir: cannot create directory ‘f’: Not a directory\nmkdir: cannot create directory ‘d’: File exists\n700\n",
+   "status": 0
+  },
+  {
+   "script": "cp -v f h; cp -rv d D; ls -R D",
+   "output": "'f' -> 'h'\n'd' -> 'D'\n'd/x' -> 'D/x'\n'd/s' -> 'D/s'\n'd/s/y' -> 'D/s/y'\nD:\ns\nx\n\nD/s:\ny\n",
+   "status": 0
+  },
+  {
+   "script": "cp -bv f g; cp -bv f g; ls; cp --backup=numbered f g; ls",
+   "output": "'f' -> 'g' (backup: 'g~')\n'f' -> 'g' (backup: 'g~')\ncase.sh\nd\ne\nf\ng\ng~\ncase.sh\nd\ne\nf\ng\ng.~1~\ng~\n",
+   "status": 0
+  },
+  {
+   "script": "cp -T d D2; ls D2; cp f g d; ls d; cp f g nope",
+   "output": "cp: -r not specified; omitting directory 'd'\nls: cannot access 'D2': No such file or directory\nf\ng\ns\nx\ncp: target 'nope': No such file or directory\n",
+   "status": 1
+  },
+  {
+   "script": "cp --parents d/s/y . ; mkdir q; cp --parents d/s/y q; ls -R q",
+   "output": "cp: 'd/s/y' and './d/s/y' are the same file\nq:\nd\n\nq/d:\ns\n\nq/d/s:\ny\n",
+   "status": 0
+  },
+  {
+   "script": "cp f; cp; mv f; mv nope x; cp nope x; cp d z",
+   "output": "cp: missing destination file operand after 'f'\nTry 'cp --help' for more information.\ncp: missing file operand\nTry 'cp --help' for more information.\nmv: missing destination file operand after 'f'\nTry 'mv --help' for more information.\nmv: cannot stat 'nope': No such file or directory\ncp: cannot stat 'nope': No such file or directory\ncp: -r not specified; omitting directory 'd'\n",
+   "status": 1
+  },
+  {
+   "script": "mv -v f d; mv -bv g d/x; ls d; mv -n e d/f; ls",
+   "output": "renamed 'f' -> 'd/f'\nrenamed 'g' -> 'd/x' (backup: 'd/x~')\nf\ns\nx\nx~\nmv: not replacing 'd/f'\ncase.sh\nd\ne\n",
+   "status": 0
+  },
+  {
+   "script": "yes n | rm -i f; echo; ls f; yes | rm -i f; echo; ls f",
+   "output": "rm: remove regular file 'f'? \nf\nrm: remove regular file 'f'? \nls: cannot access 'f': No such file or directory\n",
+   "status": 2
+  },
+  {
+   "script": "rm -rv d; rm -v e; rm nope; rm -f nope; echo $?; rm d",
+   "output": "removed 'd/x'\nremoved 'd/s/y'\nremoved directory 'd/s'\nremoved directory 'd'\nremoved 'e'\nrm: cannot remove 'nope': No such file or directory\n0\nrm: cannot remove 'd': No such file or directory\n",
+   "status": 1
+  },
+  {
+   "script": "rm d; rm -d d; mkdir k; rm -dv k; rmdir d; echo $?",
+   "output": "rm: cannot remove 'd': Is a directory\nrm: cannot remove 'd': Directory not empty\nremoved directory 'k'\nrmdir: failed to remove 'd': Directory not empty\n1\n",
+   "status": 0
+  },
+  {
+   "script": "rmdir -v d/s; rm d/s/y; rmdir -pv d/s; mkdir -p m/n; rmdir -pv m/n",
+   "output": "rmdir: removing directory, 'd/s'\nrmdir: failed to remove 'd/s': Directory not empty\nrmdir: removing directory, 'd/s'\nrmdir: removing directory, 'd'\nrmdir: failed to remove directory 'd': Directory not empty\nrmdir: removing directory, 'm/n'\nrmdir: removing directory, 'm'\n",
+   "status": 0
+  },
+  {
+   "script": "chmod -v 600 f; chmod -c 600 f; chmod -c u+x f; chmod 999 f; chmod u+x; chmod --reference=f g; stat -c %a g",
+   "output": "mode of 'f' changed from 0644 (rw-r--r--) to 0600 (rw-------)\nmode of 'f' changed from 0600 (rw-------) to 0700 (rwx------)\nchmod: invalid mode: ‘999’\nTry 'chmod --help' for more information.\nchmod: missing operand after ‘u+x’\nTry 'chmod --help' for more information.\n700\n",
+   "status": 0
+  },
+  {
+   "script": "chmod -Rv go-rwx d",
+   "output": "mode of 'd' changed from 0755 (rwxr-xr-x) to 0700 (rwx------)\nmode of 'd/x' changed from 0644 (rw-r--r--) to 0600 (rw-------)\nmode of 'd/s' changed from 0755 (rwxr-xr-x) to 0700 (rwx------)\nmode of 'd/s/y' changed from 0644 (rw-r--r--) to 0600 (rw-------)\n",
+   "status": 0
+  },
+  {
+   "script": "chgrp nope f; chown nope f; chown; chown root f",
+   "output": "chgrp: invalid group: ‘nope’\nchown: invalid user: ‘nope’\nchown: missing operand\nTry 'chown --help' for more information.\nchown: changing ownership of 'f': Operation not permitted\n",
+   "status": 1
+  },
+  {
+   "script": "rm -I f g; ls; rm ..; rm -r .",
+   "output": "case.sh\nd\ne\nrm: cannot remove '..': Is a directory\nrm: refusing to remove '.' or '..' directory: skipping '.'\n",
+   "status": 1
+  }
+ ]
+}

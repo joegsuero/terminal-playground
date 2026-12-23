@@ -34,19 +34,27 @@ export const modeToOctal = (permissions: string) => modeToNumber(permissions).to
  */
 export const applyMode = (spec: string, permissions: string): string | null => {
   const type = permissions[0];
-  if (/^[0-7]{1,4}$/.test(spec)) return modeToString(parseInt(spec, 8), type);
+  if (/^[0-7]{1,5}$/.test(spec) && parseInt(spec, 8) <= 0o7777) {
+    // A directory keeps its setuid and setgid bits, unless all five digits are given.
+    const kept = type === "d" && spec.length < 5 ? modeToNumber(permissions) & 0o6000 : 0;
+    return modeToString(parseInt(spec, 8) | kept, type);
+  }
 
   let mode = modeToNumber(permissions);
   for (const clause of spec.split(",")) {
-    const m = clause.match(/^([ugoa]*)((?:[-+=][rwxXst]*)+)$/);
+    const m = clause.match(/^([ugoa]*)((?:[-+=](?:[ugo]|[rwxXst]*))+)$/);
     if (!m) return null;
     const who = m[1] === "" || m[1].includes("a") ? "ugo" : m[1];
-    for (const [, op, perms] of m[2].matchAll(/([-+=])([rwxXst]*)/g)) {
+    for (const [, op, perms] of m[2].matchAll(/([-+=])([ugo]|[rwxXst]*)/g)) {
       let bits = 0;
       let clear = 0;
       for (const w of who) {
         const shift = { u: 6, g: 3, o: 0 }[w as "u" | "g" | "o"];
         clear |= 7 << shift;
+        if (w === "o") clear |= 0o1000;
+        else if (type !== "d") clear |= w === "u" ? 0o4000 : 0o2000;
+        // g=u: the same as the owner has.
+        if (/^[ugo]$/.test(perms)) bits |= ((mode >> { u: 6, g: 3, o: 0 }[perms as "u" | "g" | "o"]) & 7) << shift;
         for (const c of perms) {
           if (c === "r") bits |= 4 << shift;
           if (c === "w") bits |= 2 << shift;

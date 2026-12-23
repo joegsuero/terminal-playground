@@ -17,7 +17,7 @@ describe("permissions", () => {
     expect(run("touch /etc/new")).toBe("touch: cannot touch '/etc/new': Permission denied");
     expect(run("rm -f /etc/hostname")).toBe("rm: cannot remove '/etc/hostname': Permission denied");
     expect(run("mv /etc/hostname /tmp")).toBe("mv: cannot move '/etc/hostname' to '/tmp/hostname': Permission denied");
-    expect(run("mkdir /opt")).toBe("mkdir: cannot create directory '/opt': Permission denied");
+    expect(run("mkdir /opt")).toBe("mkdir: cannot create directory ‘/opt’: Permission denied");
     expect(run("cp notes.md /etc")).toBe("cp: cannot create regular file '/etc/notes.md': Permission denied");
   });
 
@@ -97,7 +97,7 @@ describe("sudo and su", () => {
     run("sudo chown root:sudo notes.md");
     expect(mode("notes.md")).toBe("-rw-r--r-- root sudo");
     expect(run("echo x >> notes.md")).toBe("bash: notes.md: Permission denied");
-    expect(run("sudo chown nobody notes.md")).toBe("chown: invalid user: 'nobody'");
+    expect(run("sudo chown nobody notes.md")).toBe("chown: invalid user: ‘nobody’");
   });
 
   it("new users get their own files and groups", () => {

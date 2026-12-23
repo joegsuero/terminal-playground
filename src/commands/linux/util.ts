@@ -1,4 +1,5 @@
 /** Small helpers shared by the Linux command modules. */
+import type { ProcessIO, Running } from "@/lib/process";
 import type { Command, TerminalLine, TerminalSegment } from "@/types/types";
 import type { FileSystemItem } from "@/lib/vfs";
 import { rawText } from "@/lib/process";
@@ -240,3 +241,13 @@ export const setTime = (fs: ShellSession, path: string, when: Date): void => {
   const item = fs.vfs.getItem(abs);
   if (item && abs !== "/") fs.vfs.put(abs, { ...item, modified: when });
 };
+
+/** Ask before going on, on the screen or, in a pipe, with the next line of the input (`yes | rm -i *`). */
+export function* confirm(prompt: string, fs: ShellSession, io: ProcessIO): Running<boolean> {
+  let reply: string | null = null;
+  if (io.in) {
+    io.write([{ ...info(prompt), partial: true }]);
+    reply = io.in.line();
+  } else if (fs.interactive) reply = yield { ask: { prompt } };
+  return /^\s*[yY]/.test(reply ?? "");
+}
