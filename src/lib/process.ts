@@ -115,6 +115,17 @@ export class Capture implements Sink {
   }
 }
 
+/** A pipe whose reader takes the lines as they come: `tail -f log | grep x`. */
+export class Flow extends Capture {
+  /** The whole lines there are, which leave the pipe. */
+  take(): string {
+    const end = this.text.lastIndexOf("\n") + 1;
+    const lines = this.text.slice(0, end);
+    this.text = this.text.slice(end);
+    return lines;
+  }
+}
+
 /** The pane. Keeps the lines as they come until `flush`. */
 export class Screen implements Sink {
   private lines: TerminalLine[] = [];
@@ -138,6 +149,8 @@ export class Screen implements Sink {
       const ended = !line.raw || line.content.endsWith("\n");
       const content = line.raw && ended ? line.content.slice(0, -1) : line.content;
       const next: TerminalLine = { ...line, content, raw: undefined };
+      // The coloured pieces lose the same line break.
+      if (content !== line.content) next.segments = line.segments?.map((s, i, all) => (i === all.length - 1 ? { ...s, text: s.text.replace(/\n$/, "") } : s)).filter((s) => s.text !== "");
       if (open) {
         const before = open.segments ?? [{ text: open.content }];
         const after = next.segments ?? [{ text: next.content }];

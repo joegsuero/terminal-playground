@@ -453,6 +453,8 @@ export const paste: Command = {
   readsKeyboard: fromKeyboard("d"),
   execute: (args, fs: CommandFs, _history, stdin) => {
     const f = parseFlags(args, { bool: "s", value: "d", longValue: ["delimiters"], long: ["serial"] });
+    const wrong = flagProblem("paste", f);
+    if (wrong) return [wrong];
     const { sources, problems } = readSources(fs, f.operands, stdin, named("paste"));
     if (problems.length > 0) return problems;
     const glue = unescape(f.get("d", "delimiters") ?? "\t") || "";

@@ -208,7 +208,7 @@ export const journalctl: Command = {
       return;
     }
     io.write(text);
-    if (!follow || !io.interpreter.isLive(io)) return;
+    if (!follow || !io.interpreter.isWatched(io)) return;
     let last = journal.entries[journal.entries.length - 1];
     for (;;) {
       yield { wait: 300 };

@@ -63,7 +63,7 @@ describe("docker compose", () => {
     for (const line of ["db  Pulled", "web  Built", "Network app_default  Created", 'Volume "app_data"  Created', "Container app-db-1  Healthy", "Container app-web-1  Started"]) expect(progress).toContain(line);
     expect(progress.indexOf("app-db-1  Healthy")).toBeLessThan(progress.indexOf("app-web-1  Started"));
     expect(run("curl -s localhost:3000").out).toBe("Hello from my-app!");
-    expect(run("docker compose exec web ping -c 1 db").out).toContain("64 bytes from app-db-1.app_default");
+    expect(run("docker compose exec web ping -c 1 db").out).toContain("64 bytes from 172.18.0.2: seq=0");
     expect(run("docker compose ps --format '{{.Service}} {{.State}}'").out).toBe("db running\nweb running");
 
     expect(run("docker compose down").progress).toContain("Network app_default  Removed");

@@ -117,6 +117,7 @@ export function* runGit(words: string[], session: ShellSession, io: ProcessIO, a
   } catch (e) {
     if (e instanceof Fatal || e instanceof Failed) {
       git().err(e.text);
+      if (e instanceof Fatal && e.aside) git().note(e.aside);
       return e.code;
     }
     throw e;

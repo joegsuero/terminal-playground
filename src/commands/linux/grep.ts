@@ -20,7 +20,7 @@ const options = (args: string[]): ParsedFlags =>
       if (!a.startsWith("--") || a === "--") return /^-\d+$/.test(a) ? `-C${a.slice(1)}` : a;
       return LONG[name] ? `-${LONG[name]}` : LONG_VALUE[name] && value !== undefined ? `-${LONG_VALUE[name]}${value}` : a;
     }),
-    { bool: "ivynclLowxqrRHhEFPsGaIUbZTz", value: "efmABC", long: ["color", "colour", "line-buffered", "binary"], longValue: ["color", "colour", "label", "include", "exclude", "exclude-dir", ...Object.keys(LONG_VALUE)] }
+    { bool: "ivynclLowxqrRHhEFPsGaIUbZTz", value: "efmABC", long: ["color", "colour", "line-buffered", "binary"], longValue: ["label", "include", "exclude", "exclude-dir", ...Object.keys(LONG_VALUE)] }
   );
 
 const hasPattern = (f: ParsedFlags) => f.get("e", "regexp") !== undefined || f.get("f", "file") !== undefined;

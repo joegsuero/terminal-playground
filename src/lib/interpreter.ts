@@ -13,6 +13,7 @@ import { escapeGlob, globRegex, globSource, hasGlob, unescapeGlob } from "./glob
 import {
   Capture,
   Exit,
+  Flow,
   Input,
   Interrupt,
   IO,
@@ -21,6 +22,7 @@ import {
   noteLine,
   nowhere,
   rawText,
+  Pause,
   Return,
   Running,
   ShellError,
@@ -28,6 +30,7 @@ import {
   Sink,
   textOf,
 } from "./process";
+import { isFilter } from "./filters";
 import { SHELL_COMMANDS, type ShellSession } from "./ShellSession";
 import { expandPrompt } from "./prompt";
 import { SET_ALWAYS, SHOPT_ALWAYS } from "./shellOptions";
@@ -205,20 +208,70 @@ export class Interpreter {
     } else if (p.nodes.length > 1) {
       let input = io.in;
       const all: number[] = [];
+      const rest = p.nodes.slice(1);
+      const flows = this.isLive(io) && rest.every(isFilter);
       for (let i = 0; i < p.nodes.length; i++) {
         const last = i === p.nodes.length - 1;
-        const pipe = new Capture(this.screen);
+        const pipe = i === 0 && flows ? new Flow(this.screen) : new Capture(this.screen);
         const stage: IO = { ...io, in: input, out: last ? io.out : pipe };
         // Every stage is a subshell: `cd` or an assignment in it does not stick.
         const here = last && this.sh.shopts.has("lastpipe") && this.sh.script !== undefined;
-        status = yield* here ? this.node(p.nodes[i], stage) : this.isolated((own) => this.node(p.nodes[i], own), stage);
-        all.push(status);
+        const body = here ? this.node(p.nodes[i], stage) : this.isolated((own) => this.node(p.nodes[i], own), stage);
+        if (pipe instanceof Flow) {
+          all.push(...(yield* this.flow(body, pipe, rest, io)));
+          if (all.length > 1) break;
+        } else all.push(yield* body);
         input = new Input(pipe.text);
       }
+      status = all[all.length - 1];
       this.sh.pipeStatus = all.map(String);
       if (this.sh.options.has("pipefail")) status = all.filter((n) => n !== 0).pop() ?? 0;
     }
     return p.negate ? Number(status === 0) : status;
+  }
+
+  /**
+   * Run the first command of a pipe, and the rest on what it has written each
+   * time it waits. Returns their statuses: only its own if it never waited, and
+   * then the rest has not run.
+   */
+  private *flow(body: Running, pipe: Flow, rest: Node[], io: IO): Running<number[]> {
+    let seen: number[] | null = null;
+    const pass = function* (this: Interpreter, text: string): Running<void> {
+      // From the second time on, tee adds to its file.
+      const nodes = seen ? rest.map((n) => (n.kind === "simple" && n.words[0].raw === "tee" ? { ...n, words: [n.words[0], makeWord("-a"), ...n.words.slice(1)] } : n)) : rest;
+      const stage = { ...io, in: new Input(text) };
+      let now: number[];
+      if (nodes.length === 1) now = [yield* this.isolated((own) => this.node(nodes[0], own), stage)];
+      else {
+        yield* this.pipeline({ nodes, negate: false, src: "" }, stage);
+        now = this.sh.pipeStatus.map(Number);
+      }
+      // A grep that found something once has found something.
+      seen = now.map((n, i) => Math.min(n, seen?.[i] ?? n));
+    };
+    let ended = false;
+    try {
+      let step = body.next();
+      while (!step.done) {
+        const pause = step.value as Pause;
+        const text = pipe.take();
+        if (text) yield* pass.call(this, text);
+        let answer: string | null | undefined;
+        try {
+          answer = yield pause;
+        } catch (e) {
+          step = body.throw(e);
+          continue;
+        }
+        step = body.next(answer);
+      }
+      ended = true;
+      if (seen && pipe.text) yield* pass.call(this, pipe.text);
+      return [step.value, ...(seen ?? [])];
+    } finally {
+      if (!ended) body.return(0);
+    }
   }
 
   /** time: run it, and say how long it took. */
@@ -595,7 +648,7 @@ export class Interpreter {
         return code ?? status();
       }
 
-      const live = this.isLive(io) && command.follow ? command.follow(args, this.sh) : null;
+      const live = this.isWatched(io) && command.follow ? command.follow(args, this.sh) : null;
       if (live) {
         write(live.lines);
         if (!live.stream) return status();
@@ -629,6 +682,11 @@ export class Interpreter {
     }
 
     return yield* this.runFile(name, args, io);
+  }
+
+  /** Whether someone sees the output as it comes: in the pane, or through a pipe of filters. */
+  isWatched(io: IO): boolean {
+    return this.isLive(io) || io.out instanceof Flow;
   }
 
   /** Whether output goes straight to the pane, so the command may take its time. */

@@ -12,7 +12,7 @@ beforeEach(() => {
 describe("jq", () => {
   it("colours keys and texts on the screen only", () => {
     const [line] = sh.execute(`echo '{"a":"x"}' | jq -c .`).lines;
-    expect(line.segments).toEqual([{ text: "{" }, { text: '"a"', color: "dir" }, { text: ":" }, { text: '"x"', color: "exec" }, { text: "}" }, { text: "\n" }].map((s) => expect.objectContaining(s)));
+    expect(line.segments).toEqual([{ text: "{" }, { text: '"a"', color: "dir" }, { text: ":" }, { text: '"x"', color: "exec" }, { text: "}" }].map((s) => expect.objectContaining(s)));
     expect(run(`echo '{"a":"x"}' | jq -c . > f; cat f`)).toBe('{"a":"x"}');
   });
 

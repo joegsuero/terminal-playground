@@ -1,8 +1,10 @@
 /** The commands BusyBox has its own version of: those of Alpine. */
 import type { ShellSession } from "@/lib/ShellSession";
 import type { ProcessIO, Running } from "@/lib/process";
-import type { Command } from "@/types/types";
+import type { Command, TerminalLine } from "@/types/types";
+import { plainVi } from "@/commands/linux/editors";
 import { nslookup as plainNslookup } from "@/commands/linux/net";
+import { ping as plainPing } from "@/commands/linux/ping";
 import { ps as procps, table } from "@/commands/linux/ps";
 import { cat as plainCat } from "@/commands/linux/text";
 import { err, info, lines, parseFlags } from "@/commands/linux/util";
@@ -48,6 +50,51 @@ const cat: Command = {
   execute: (args, session: ShellSession, history, stdin) => {
     const all = plainCat.execute(args, session, history, stdin);
     return all.map((l) => (l.type === "error" ? { ...l, content: l.content.replace(/^cat: (.+): (No such file or directory|Permission denied)$/gm, "cat: can't open '$1': $2") } : l));
+  },
+};
+
+/** What ping says, line by line, in the words of BusyBox. */
+const pingWords = (lines: TerminalLine[]): TerminalLine[] =>
+  lines.map((l) => ({
+    ...l,
+    content: l.content
+      .replace(/^ping: (\S+): Name or service not known$/m, "ping: bad address '$1'")
+      .replace(/^PING (\S+) \((\S+)\) 56\(84\) bytes of data\.$/m, "PING $1 ($2): 56 data bytes")
+      .replace(/^64 bytes from (?:\S+ \()?([\d.]+)\)?: icmp_seq=(\d+) ttl=(\d+) time=([\d.]+) ms$/gm, (_, ip, seq, ttl, time) => `64 bytes from ${ip}: seq=${Number(seq) - 1} ttl=${ttl} time=${Number(time).toFixed(3)} ms`)
+      .replace(/^(\d+ packets transmitted, \d+) received, (.*), time \d+ms$/m, "$1 packets received, $2")
+      .replace(/^rtt min\/avg\/max\/mdev = (\S+)\/\S+ ms$/m, "round-trip min/avg/max = $1 ms"),
+  }));
+
+const ping: Command = {
+  ...plainPing,
+  execute: (args, session: ShellSession, history) => pingWords(plainPing.execute(args, session, history)),
+  follow: (args, session: ShellSession) => {
+    const live = plainPing.follow!(args, session);
+    if (!live?.stream) return live;
+    const { stream } = live;
+    return {
+      lines: pingWords(live.lines),
+      stream: {
+        ...stream,
+        tick: () => {
+          const { lines, next } = stream.tick();
+          return { lines: pingWords(lines), next };
+        },
+        interrupt: () => pingWords(stream.interrupt()),
+      },
+    };
+  },
+};
+
+const vi: Command = {
+  ...plainVi,
+  name: "vi",
+  ownHelp: true,
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    const [option] = args.filter((a) => a.startsWith("--"));
+    if (!option) return yield* plainVi.run!(args, session, io);
+    io.write([err(`vi: unrecognized option: ${option.slice(2)}`), info(`${BANNER}\n\nUsage: vi [-c CMD] [-R] [-H] [FILE]...\n\nEdit FILE\n\n\t-c CMD\tInitial command to run ($EXINIT and ~/.exrc also available)\n\t-R\tRead-only\n\t-H\tList available features`)]);
+    return 1;
   },
 };
 
@@ -119,4 +166,4 @@ const wget = program("wget", "Download files", function* (args, session, io) {
   return fail("too many redirections");
 });
 
-export const busybox: Record<string, Command> = { ...busyboxAccounts, ps, cat, nslookup, wget, busybox: multi };
+export const busybox: Record<string, Command> = { ...busyboxAccounts, ps, cat, nslookup, ping, vi, wget, busybox: multi };

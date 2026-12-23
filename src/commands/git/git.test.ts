@@ -139,7 +139,7 @@ describe("remotes that look like the real ones", () => {
   });
 
   it("says what git says when there is nothing at the other end", () => {
-    expect(quiet("git clone https://github.com/nobody/nothing.git")).toBe("Cloning into 'nothing'...\nremote: Repository not found.\nfatal: repository 'https://github.com/nobody/nothing.git/' not found\n");
+    expect(quiet("git clone https://github.com/nobody/nothing.git")).toBe("Cloning into 'nothing'...\nremote: Repository not found.\nfatal: repository 'https://github.com/nobody/nothing.git/' not found\n(the network is simulated: you can clone https://github.com/octo-learn/recipe-book.git and https://github.com/octo-learn/hello-world.git, and push to https://github.com/user/my-project.git)\n");
     expect(quiet("git clone https://no.such.host/x.git")).toContain("Could not resolve host: no.such.host");
     expect(quiet("git clone git@github.com:nobody/nothing.git")).toContain("fatal: Could not read from remote repository.");
     expect(quiet("ls")).toBe("projects\n");

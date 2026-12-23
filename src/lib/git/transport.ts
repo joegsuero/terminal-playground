@@ -1,7 +1,7 @@
 /** Reaching another repository: by its path here, or by an https or ssh address. */
 import { Fatal } from "./errors";
 import { Files } from "./files";
-import { hosted, isKnownHost } from "./hosted";
+import { EMPTY_URL, hosted, isKnownHost, READY_URLS } from "./hosted";
 import type { GitObject } from "./objects";
 import { discover, Repo } from "./repo";
 
@@ -67,7 +67,11 @@ export const connect = (files: Files, url: string): Remote => {
     throw new Fatal(`unable to access '${url.replace(/\/?$/, "/")}': Could not resolve host: ${host}`);
   }
   const repo = hosted(session, host, path);
-  if (!repo) throw new Refused(scheme === "ssh" ? `ERROR: Repository not found.\nfatal: ${NO_ACCESS}\n` : `remote: Repository not found.\nfatal: repository '${url.replace(/\/?$/, "/")}' not found\n`);
+  if (!repo) {
+    const refused = new Refused(scheme === "ssh" ? `ERROR: Repository not found.\nfatal: ${NO_ACCESS}\n` : `remote: Repository not found.\nfatal: repository '${url.replace(/\/?$/, "/")}' not found\n`);
+    refused.aside = `(the network is simulated: you can clone ${READY_URLS.join(" and ")}, and push to ${EMPTY_URL})`;
+    throw refused;
+  }
   return { repo, far: true, host, shown };
 };
 

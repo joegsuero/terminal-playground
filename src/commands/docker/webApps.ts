@@ -137,7 +137,7 @@ const LOGIN = `<form action='' method='post'>
 const php = program("php", "PHP", function* (args, session, io) {
   const version = session.envVars.PHP_VERSION ?? "8.2.14";
   if (args[0] === "-v" || args[0] === "--version") {
-    io.write([out(`PHP ${version} (cli) (built: Jan 11 2024 10:26:30) (NTS)\nCopyright (c) The PHP Group`)]);
+    io.write([out(`PHP ${version} (cli) (built: Jan 11 2024 10:26:30) (NTS)\nCopyright (c) The PHP Group\nZend Engine v${version.replace(/^\d+/, (major) => String(Number(major) - 4))}, Copyright (c) Zend Technologies`)]);
     return 0;
   }
   const at = args.indexOf("-S");

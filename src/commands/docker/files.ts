@@ -16,7 +16,7 @@ export const VOLUMES = "/var/lib/docker/volumes";
 export const volumePath = (name: string) => `${VOLUMES}/${name}/_data`;
 
 /** An empty image: what FROM scratch starts from. */
-const SCRATCH: ImageSpec = { name: "scratch", os: "debian", size: "0B", version: "", config: { entrypoint: [], cmd: [], env: [`PATH=${PATH}`], workdir: "", user: "", ports: [], volumes: [] }, programs: [] };
+const SCRATCH: ImageSpec = { name: "scratch", os: "debian", release: { version: "", full: "" }, size: "0B", version: "", config: { entrypoint: [], cmd: [], env: [`PATH=${PATH}`], workdir: "", user: "", ports: [], volumes: [] }, programs: [] };
 
 export interface ImageDetails extends ImageContent {
   spec: ImageSpec;

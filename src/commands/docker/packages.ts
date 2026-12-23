@@ -76,6 +76,8 @@ const addTo = (session: ContainerSession, path: string, names: string[]) => {
 };
 const has = (session: ContainerSession, path: string, name: string) => (session.getFile(path)?.content ?? "").split("\n").includes(name);
 
+const release = (session: ContainerSession) => session.getFile("/etc/os-release")?.content ?? "";
+
 const install = (session: ContainerSession, { deb, programs }: ImagePackage) => {
   for (const p of programs) {
     const found = session.findBinary(p);
@@ -96,9 +98,11 @@ const aptGet: Command = {
     if (session.user.uid !== 0) return [err("E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?")];
     const quiet = f.has("q", "quiet") && args.some((a) => /qq/.test(a));
     switch (action) {
-      case "update":
+      case "update": {
+        const mirror = `${/^ID=ubuntu$/m.test(release(session)) ? "http://archive.ubuntu.com/ubuntu" : "http://deb.debian.org/debian"} ${release(session).match(/^VERSION_CODENAME=(.*)$/m)?.[1] ?? "stable"}`;
         session.vfs.put(LISTS, newFile("", PACKAGES.map((p) => `Package: ${p.deb}\n`).join(""), "root"));
-        return quiet ? [] : lines(["Get:1 http://deb.debian.org/debian stable InRelease [151 kB]", "Get:2 http://deb.debian.org/debian stable/main amd64 Packages [8786 kB]", "Fetched 8937 kB in 1s (8937 kB/s)", "Reading package lists... Done"]);
+        return quiet ? [] : lines([`Get:1 ${mirror} InRelease [151 kB]`, `Get:2 ${mirror}/main amd64 Packages [8786 kB]`, "Fetched 8937 kB in 1s (8937 kB/s)", "Reading package lists... Done"]);
+      }
       case "install": {
         const known = session.vfs.exists(LISTS);
         const found = names.map((n) => PACKAGES.find((p) => p.deb === n.split("=")[0]));
@@ -146,7 +150,7 @@ const apk: Command = {
   execute: (args, session: ContainerSession) => {
     const f = parseFlags(args, { bool: "Uuq", value: "t", long: ["no-cache", "update", "quiet"], longValue: ["virtual"] });
     const [action, ...names] = f.operands;
-    const fetched = f.has("q", "quiet") ? [] : lines(["fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/main/x86_64/APKINDEX.tar.gz", "fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/community/x86_64/APKINDEX.tar.gz"]);
+    const fetched = f.has("q", "quiet") ? [] : lines(["main", "community"].map((part) => `fetch https://dl-cdn.alpinelinux.org/alpine/${release(session).match(/v\d+\.\d+/)?.[0] ?? "v3.19"}/${part}/x86_64/APKINDEX.tar.gz`));
     const count = () => 15 + (session.getFile(WORLD)?.content ?? "").split("\n").filter(Boolean).length;
     if (action === "update") return [...fetched, ...lines(["OK: 22983 distinct packages available"])];
     if (action === "info") return lines((session.getFile(WORLD)?.content ?? "").split("\n").filter(Boolean));

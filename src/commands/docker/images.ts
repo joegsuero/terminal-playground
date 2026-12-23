@@ -58,7 +58,8 @@ const digestFor = (engine: DockerEngine, i: DockerImage): string | undefined => 
   return plain ? digestOf(path, i.tag) : undefined;
 };
 
-const layersOf = (ref: string) => Array.from({ length: 2 + Math.floor(noise(ref) * 4) }, (_, i) => stableId(`${ref}/layer${i}`).slice(0, 12));
+const ONE_LAYER = new Set(["alpine", "ubuntu", "debian", "busybox", "hello-world"]);
+const layersOf = (ref: string) => Array.from({ length: ONE_LAYER.has(ref.split(":")[0]) ? 1 : 2 + Math.floor(noise(ref) * 4) }, (_, i) => stableId(`${ref}/layer${i}`).slice(0, 12));
 
 const put = (engine: DockerEngine, image: DockerImage) => {
   // The name moves: the image that had it stays, without one.

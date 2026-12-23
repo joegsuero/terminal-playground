@@ -82,7 +82,7 @@ export const events: DockerCommandFunction = function* (args, engine, { io }) {
     seen = engine.events[engine.events.length - 1]?.n ?? seen;
     if (list.length > 0) io.write([out(list.map((e) => show(e, format)).join("\n"))]);
     // In a pipe nothing would come out until it ends.
-    if (until === undefined ? !io.interpreter.isLive(io) : Date.now() >= until) return 0;
+    if (until === undefined ? !io.interpreter.isWatched(io) : Date.now() >= until) return 0;
     yield { wait: 200 };
   }
 };

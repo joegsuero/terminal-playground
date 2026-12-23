@@ -1548,6 +1548,16 @@
       "script": "x=\"hello world\"; [[ $x =~ ^[0-9]+$ && $x -gt 5 ]] && echo y || echo n; [[ -n $x || $x -gt 1 ]] && echo ok",
       "output": "n\nok\n",
       "status": 0
+    },
+    {
+      "script": "mkdir -p p/src p/node_modules/x p/.git; touch p/src/a.js p/src/b.log p/node_modules/x/i.js p/.git/c p/z.log; tar --exclude=node_modules --exclude='*.log' --exclude=.git -czf p.tgz p; tar tzf p.tgz | sort; mkdir o; tar xzf p.tgz -C o --strip-components=1; find o | sort; tar xzf p.tgz -C o --strip-components 2 --exclude 'nope'; find o | sort; tar --exclude='src/*.js' -cf q.tar p/src; tar tf q.tar | sort; tar --wat; echo $?",
+      "output": "p/\np/src/\np/src/a.js\no\no/src\no/src/a.js\no\no/a.js\no/src\no/src/a.js\np/src/\np/src/b.log\n64\n",
+      "status": 0
+    },
+    {
+      "script": "mkdir -p p/a p/node_modules; head -c 5000 /dev/zero > p/a/f; head -c 3 /dev/zero > p/node_modules/g; du -b --exclude=node_modules p/a/f; du --apparent-size -b p/a/f; du -h p/a/f p/node_modules/g; du -ch p/a/f p/node_modules/g | tail -1; du --zork p; echo $?; du -a p | awk '{print $2}' | sort; du -a --exclude=node_modules p | awk '{print $2}' | sort; basename --zork a; paste --zork a; echo $?; du -d x p; echo $?",
+      "output": "5000\tp/a/f\n5000\tp/a/f\n8.0K\tp/a/f\n4.0K\tp/node_modules/g\n12K\ttotal\n1\np\np/a\np/a/f\np/node_modules\np/node_modules/g\np\np/a\np/a/f\n1\n1\n",
+      "status": 0
     }
   ]
 }

@@ -3,13 +3,15 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { findUser, listGroups } from "@/lib/access";
 import { modeToOctal } from "@/lib/mode";
-import { badFlag, baseName, err, lines, parseFlags } from "./util";
+import { badFlag, baseName, err, flagProblem, lines, parseFlags } from "./util";
 
 export const basename: Command = {
   name: "basename",
   description: "Keep only the last part of a path",
   execute: (args) => {
     const f = parseFlags(args, { bool: "a", value: "s", longValue: ["suffix"], long: ["multiple"] });
+    const wrong = flagProblem("basename", f);
+    if (wrong) return [wrong];
     if (f.operands.length === 0) return [err("basename: missing operand\nTry 'basename --help' for more information.")];
     const many = f.has("a", "multiple", "s", "suffix");
     const suffix = f.get("s", "suffix") ?? (many ? undefined : f.operands[1]);
