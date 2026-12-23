@@ -34,7 +34,7 @@ import { generateId } from "./terminalUtils";
 import { isArray, itemAt, itemsOf, textOfVar, Value, withItem } from "./variables";
 import { askServer, Host, LOCAL, ParsedUrl, request, WebResult } from "./web";
 import { prettyCwd, ANSI } from "./ansi";
-import { DEFAULT_PS1, expandPrompt } from "./prompt";
+import { DEFAULT_PS1, expandPrompt, GIT_PS1 } from "./prompt";
 
 const defaultEnv = (): Record<string, string> => ({
   PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games",
@@ -118,6 +118,8 @@ export interface ShellOptions {
   command?: string;
   /** It runs by itself on `machine`, for a unit or on its own, away from any terminal. */
   service?: { unit?: string; pid?: number; memory?: number; started?: number };
+  /** Show the branch in the prompt. */
+  gitPrompt?: boolean;
 }
 
 /** The file that is always empty, and forgets what it is given. */
@@ -266,6 +268,7 @@ export class ShellSession implements ReplSession {
       this.historyFile = `${this.user.home}/.bash_history`;
       this.history = (vfs.getItem(this.historyFile)?.content ?? "").split("\n").filter(Boolean);
     }
+    if (options.gitPrompt) this.shellVars.PS1 = GIT_PS1;
     // Only a shell someone types in reads it.
     const startup = !service && this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
@@ -831,7 +834,7 @@ export class ShellSession implements ReplSession {
   get commandNames(): string[] {
     const programs = this.ownsPrograms ? [...SHELL_COMMANDS, ...this.pathDirs.flatMap((d) => this.getDirectory(d)).filter((f) => this.isOffered(f)).map((f) => f.name)] : Object.keys(commands);
     const names = [...programs, ...[builtins, this.aliases, this.functions].flatMap((o) => Object.keys(o))];
-    return [...new Set(names)].filter((n) => /^\w/.test(n));
+    return [...new Set(names)].filter((n) => /^\w/.test(n) && !n.startsWith("__"));
   }
 
   /** What a name stands for, in the order the shell looks it up. */

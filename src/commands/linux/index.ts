@@ -61,6 +61,7 @@ import { nginx } from "@/commands/docker/nginx";
 import { Command } from "@/types/types";
 
 import { git } from "../git";
+import { gitPrompt } from "../git/prompt";
 
 export const commands: Record<string, Command> = {
   help: help,
@@ -211,4 +212,5 @@ export const commands: Record<string, Command> = {
   egrep,
   fgrep,
   git: git,
+  __git_ps1: gitPrompt,
 };

@@ -1,5 +1,6 @@
 /** The list of git's commands: those that run here, and the names of the rest. */
 import type { Sub } from "./context";
+import { bisect } from "./bisect";
 import { branch, forEachRef, showRef, tag } from "./branch";
 import { cherryPick, revert } from "./cherryPick";
 import { checkout, clean, reset, restore, switchTo } from "./checkout";
@@ -8,7 +9,10 @@ import { diff } from "./diff";
 import { log, reflog, revList, shortlog, show } from "./log";
 import { merge } from "./merge";
 import { blame, describe, grep } from "./inspect";
+import { catFile, countObjects, hashObject, lsFiles, lsTree, mergeBase, revParse, symbolicRef, updateRef } from "./plumbing";
 import { stash } from "./stash";
+import { apply, fsck, gc, help, prune, submodule, variable, version, worktree } from "./more";
+import { clone, fetch, lsRemote, pull, push, remote } from "./remote";
 import { rebase } from "./rebase";
 import { config, init } from "./setup";
 import { add, checkIgnore, mv, rm, status } from "./work";
@@ -17,8 +21,10 @@ const all: Sub[] = [
   { ...add, name: "stage", hidden: true },
   init, config, status, add, rm, mv, checkIgnore, commit, log, show, diff, reflog, shortlog,
   branch, switchTo, checkout, tag, restore, reset, clean, merge, cherryPick, revert, rebase, stash,
-  blame, describe, grep,
-  forEachRef, revList, showRef,
+  clone, remote, fetch, pull, push, lsRemote,
+  blame, describe, grep, bisect,
+  apply, worktree, submodule, gc, prune, fsck, help, version, variable,
+  catFile, countObjects, forEachRef, hashObject, lsFiles, lsTree, mergeBase, revList, revParse, showRef, symbolicRef, updateRef,
 ];
 
 export const subs: Record<string, Sub> = Object.fromEntries(all.map((s) => [s.name, s]));
