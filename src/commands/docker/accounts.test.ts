@@ -16,10 +16,14 @@ describe("accounts in Alpine", () => {
     expect(inside("alpine", "addgroup -S app && adduser -S app -G app && id app && grep app /etc/passwd")).toBe("uid=100(app) gid=101(app) groups=101(app)\napp:x:100:101:Linux User,,,:/home/app:/bin/false");
     expect(inside("alpine", "adduser -D -u 1500 bob; id bob; su bob -c whoami; addgroup team; addgroup bob team; id -nG bob; deluser bob team; deluser --remove-home bob; ls /home; id bob")).toBe("uid=1500(bob) gid=1500(bob) groups=1500(bob)\nbob\nbob team\nid: 'bob': no such user");
   });
+  it("the programs of Debian come in a package", () => {
+    expect(inside("alpine", "useradd bob")).toBe("/bin/sh: useradd: not found\n(this image does not bring useradd. To add it: apk add shadow)");
+    expect(inside("alpine", "apk add -q shadow; useradd -m bob; id -un bob; ls /home")).toBe("bob\nbob");
+  });
   it("says what is wrong", () => {
     expect(inside("alpine", "adduser -D bob; adduser -D bob; adduser -D ana -G x; addgroup bob; delgroup bob; deluser x; adduser bob x; su bob -c \"adduser z\"")).toBe(
       "adduser: user 'bob' in use\nadduser: unknown group x\naddgroup: group 'bob' in use\ndelgroup: 'bob' still has 'bob' as their primary group!\ndeluser: unknown user x\nadduser: unknown group x\nadduser: permission denied (are you root?)");
-    expect(inside("alpine", "visudo; chage -l root")).toBe("/bin/sh: visudo: not found\n(this image does not bring visudo. To add it: apk add sudo)\n/bin/sh: chage: not found");
+    expect(inside("alpine", "visudo; chage -l root")).toBe("/bin/sh: visudo: not found\n(this image does not bring visudo. To add it: apk add sudo)\n/bin/sh: chage: not found\n(this image does not bring chage. To add it: apk add shadow)");
   });
 });
 

@@ -5,6 +5,7 @@ import { archiveKind } from "@/lib/archive";
 import { findUser, listGroups } from "@/lib/access";
 import { globRegex } from "@/lib/glob";
 import { rawText } from "@/lib/process";
+import { byName } from "@/lib/collate";
 import { deviceNumbers } from "@/lib/devices";
 import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
@@ -105,15 +106,16 @@ export const ls: Command = {
     const follow = o.has("L", "dereference");
     const first = (it: Entry) => (fs.isDirectory(it.path) ? 0 : 1);
 
+    const byAlphabet = byName(fs);
     const compare = (a: FileSystemItem, b: FileSystemItem) => {
       // Of several orders the last one counts.
       const by = o.given.filter(([n]) => /^[tSXvU]$|^sort$/.test(n)).map(([n, v]) => (n === "sort" ? v : { t: "time", S: "size", X: "extension", v: "version", U: "none" }[n])).pop();
       if (by === "none") return 0;
-      if (by === "extension") return ending(a.name).localeCompare(ending(b.name)) || a.name.localeCompare(b.name);
+      if (by === "extension") return byAlphabet(ending(a.name), ending(b.name)) || byAlphabet(a.name, b.name);
       if (by === "version") return a.name.localeCompare(b.name, "en", { numeric: true });
-      if (by === "time") return b.modified.getTime() - a.modified.getTime() || a.name.localeCompare(b.name);
-      if (by === "size") return b.size - a.size || a.name.localeCompare(b.name);
-      return a.name.localeCompare(b.name);
+      if (by === "time") return b.modified.getTime() - a.modified.getTime() || byAlphabet(a.name, b.name);
+      if (by === "size") return b.size - a.size || byAlphabet(a.name, b.name);
+      return byAlphabet(a.name, b.name);
     };
     const sorted = (items: Entry[]) => {
       const list = [...items].sort(compare);
@@ -250,7 +252,7 @@ export const ls: Command = {
         for (const it of sorted(entries)) if (it.type === "directory") list(joinPath(path, it.name));
       }
     };
-    [...dirs].sort((a, b) => a.localeCompare(b)).forEach(list);
+    [...dirs].sort(byAlphabet).forEach(list);
     return lines;
   },
 };

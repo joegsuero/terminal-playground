@@ -8,20 +8,20 @@ import { manual } from "./manual";
 import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
-  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync ln readlink realpath"],
+  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm unlink tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync ln readlink realpath"],
   ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups passwd"],
   ["Accounts", "adduser deluser addgroup delgroup useradd usermod userdel groupadd groupdel gpasswd chage visudo who w last users"],
-  ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
-  ["Editors", "nano vim"],
+  ["Text", "cat tac head tail less more grep egrep fgrep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
+  ["Editors", "nano vim vi"],
   ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
-  ["Checksums and bytes", "md5sum sha1sum sha256sum sha512sum b2sum cksum base64 base32 xxd od hexdump strings cmp dos2unix unix2dos openssl uuidgen"],
+  ["Checksums and bytes", "md5sum sha1sum sha224sum sha256sum sha384sum sha512sum b2sum cksum base64 base32 xxd od hexdump hd strings cmp dos2unix unix2dos openssl uuidgen"],
   ["Processes", "ps top htop pstree watch kill killall pgrep pkill pidof jobs fg bg wait sleep timeout nohup setsid nice renice lsof fuser free vmstat uptime"],
   ["System", "uname hostnamectl lsb_release lscpu nproc lsblk df mount umount dmesg tty sync arch"],
   ["Network", "ip ifconfig ping traceroute curl wget dig host nslookup getent hostname ss netstat nc telnet whois ssh scp ssh-keygen"],
-  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit"],
+  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq expr bc factor numfmt yes date cal envsubst man whatis apropos whereis help clear exit true false"],
   ["Services and logs", "systemctl service journalctl logger nginx"],
   ["Jobs by the clock", "crontab run-parts"],
-  ["The shell itself", "declare dirs disown exec getopts local mapfile popd pushd select shift shopt time trap"],
+  ["The shell itself", "break continue declare dirs disown eval exec getopts let local mapfile popd pushd readonly return select shift shopt time trap"],
   ["Packages", "apt apt-get apt-cache dpkg cowsay figlet fortune lolcat sl"],
 ];
 
@@ -64,6 +64,8 @@ export const page = (name: string, description: string): string[] => {
 
 /** Descriptions of what the shell itself provides. */
 const BUILTINS: Record<string, string> = {
+  break: "Leave a loop", continue: "Go on with the next turn of a loop", return: "Leave a function, with a status",
+  true: "Do nothing, and do it well", false: "Do nothing, and fail", eval: "Run a text as a command", let: "Do sums with variables", readonly: "Make a variable that cannot change",
   command: "Run a command, ignoring functions", exit: "Leave the shell, with a status",
   jobs: "List what runs in the background", export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", bg: "Let a stopped job go on in the background", read: "Read a line into variables",
   set: "Change how the shell behaves", source: "Run a script in this shell", test: "Check a condition", type: "Say what a name is",

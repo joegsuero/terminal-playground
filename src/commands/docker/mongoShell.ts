@@ -445,6 +445,65 @@ const aggregate = (docs: Doc[], stages: Doc[]): Doc[] => {
   }, docs);
 };
 
+// ---- Indexes ------------------------------------------------------------------------------------------
+
+/** They are kept beside the collections, in one nobody is shown. */
+const INDEXES = "system.indexes";
+/** The names of the collections people made. */
+export const namesOf = (all: Collections) => Object.keys(all).filter((n) => n !== INDEXES).sort();
+
+const indexesOf = (all: Collections, name: string): Doc[] => (all[INDEXES] ?? []).filter((i) => i.on === name).map((i) => i.index as Doc);
+const keepIndexes = (all: Collections, name: string, list: Doc[]) => {
+  const kept = [...(all[INDEXES] ?? []).filter((i) => i.on !== name), ...list.map((index) => ({ on: name, index }))];
+  if (kept.length > 0) all[INDEXES] = kept;
+  else delete all[INDEXES];
+};
+
+/** A unique index says no when another document has the same values. A field that is not there counts as null. */
+const checkUnique = (all: Collections, name: string, index: Doc, docs: Doc[], doc: Doc) => {
+  const fields = Object.keys(index.key as Doc);
+  if (!index.unique || (index.sparse && fields.every((f) => at(doc, f) === undefined))) return;
+  // Of a list, each of its elements counts.
+  const values = (d: Doc, f: string) => [at(d, f) ?? null].flat();
+  const shared = (d: Doc) => fields.map((f) => values(doc, f).find((v) => values(d, f).some((w) => same(v ?? null, w ?? null))));
+  const other = docs.filter((d) => d !== doc).map(shared).find((s) => s.every((v) => v !== undefined));
+  if (other) throw duplicate(name, String(index.name), Object.fromEntries(fields.map((f, i) => [f, other[i]])));
+};
+const duplicate = (collection: string, index: string, keys: Doc) =>
+  bad(`E11000 duplicate key error collection: {db}.${collection} index: ${index} dup key: { ${Object.entries(keys).map(([k, v]) => `${k}: ${typeof v === "string" ? JSON.stringify(v) : show(v)}`).join(", ")} }`);
+
+const createIndex = (all: Collections, name: string, given: Json, options: Json): string => {
+  const key = needDoc(given, "Expected a document");
+  const { name: called, unique, sparse, ...others } = isDoc(options) ? options : {};
+  delete others.background;
+  const other = Object.keys(others)[0];
+  if (other) throw new NotHere(`the option ${other} of createIndex()`);
+  if (Object.values(key).some((v) => typeof v !== "number")) throw new NotHere("text, hashed or geographic indexes");
+  const index: Doc = { v: 2, key, name: String(called ?? Object.entries(key).map(([k, v]) => `${k}_${v}`).join("_")), ...(unique === true && { unique }), ...(sparse === true && { sparse }) };
+  const list = indexesOf(all, name);
+  const before = list.find((i) => i.name === index.name);
+  if (before && !same(before, index)) throw bad(`An existing index has the same name as the requested index. When index names are not specified, they are auto generated and can cause conflicts. Please specify the index name and try again. Requested index: ${show(index)}, existing index: ${show(before)}`);
+  if (before || index.name === "_id_") return String(index.name);
+  const docs = (all[name] ??= []);
+  try {
+    for (const d of docs) checkUnique(all, name, index, docs, d);
+  } catch (e) {
+    const id = () => crypto.randomUUID();
+    throw e instanceof MongoError ? bad(`Index build failed: ${id()}: Collection {db}.${name} ( ${id()} ) :: caused by :: ${e.message}`) : e;
+  }
+  keepIndexes(all, name, [...list, index]);
+  return String(index.name);
+};
+
+const dropIndex = (all: Collections, name: string, which: Json): Doc => {
+  const list = indexesOf(all, name);
+  if (which === "_id_") throw bad("cannot drop _id index");
+  const gone = list.find((i) => (typeof which === "string" ? i.name === which : same(i.key, which)));
+  if (!gone) throw bad(typeof which === "string" ? `index not found with name [${which}]` : `can't find index with key: ${show(which)}`);
+  keepIndexes(all, name, list.filter((i) => i !== gone));
+  return { nIndexesWas: list.length + 1, ok: 1 };
+};
+
 /** Methods of a collection. They change `all` in place. */
 export const onCollection = (all: Collections, name: string, { name: method, args = [] }: Step): Answer => {
   const docs = Object.hasOwn(all, name) ? all[name] : [];
@@ -453,7 +512,8 @@ export const onCollection = (all: Collections, name: string, { name: method, arg
   const insert = (given: Json) => {
     const d = needDoc(given, "Expected a document");
     const made: Doc = "_id" in d ? d : { _id: newId(), ...d };
-    if ((all[name] ??= []).some((x) => same(x._id, made._id))) throw bad(`E11000 duplicate key error collection: {db}.${name} index: _id_ dup key: { _id: ${show(made._id).replace(/^'(.*)'$/, '"$1"')} }`);
+    if ((all[name] ??= []).some((x) => same(x._id, made._id))) throw duplicate(name, "_id_", { _id: made._id });
+    for (const index of indexesOf(all, name)) checkUnique(all, name, index, all[name], made);
     all[name].push(made);
     return made._id;
   };
@@ -468,6 +528,7 @@ export const onCollection = (all: Collections, name: string, { name: method, arg
     for (const d of hits) {
       const next = make(d, false);
       if (same(next, d)) continue;
+      for (const index of indexesOf(all, name)) checkUnique(all, name, index, docs.filter((x) => x !== d), next);
       docs[docs.indexOf(d)] = next;
       modified++;
     }
@@ -517,14 +578,18 @@ export const onCollection = (all: Collections, name: string, { name: method, arg
     case "drop": {
       const had = Object.hasOwn(all, name);
       delete all[name];
+      keepIndexes(all, name, []);
       return { value: had };
     }
     case "createIndex":
-      return { value: Object.entries(needDoc(first, "Expected a document")).map(([k, v]) => `${k}_${v}`).join("_") };
+      return { value: createIndex(all, name, first, second) };
     case "getIndexes":
-      return { value: [{ v: 2, key: { _id: 1 }, name: "_id_" }] };
+      if (!Object.hasOwn(all, name)) throw bad(`ns does not exist: {db}.${name}`);
+      return { value: [{ v: 2, key: { _id: 1 }, name: "_id_" }, ...indexesOf(all, name)] };
+    case "dropIndex":
+      return { value: dropIndex(all, name, first) };
     default:
-      if (/^(findOneAndUpdate|findOneAndDelete|findOneAndReplace|bulkWrite|watch|mapReduce|explain|stats|renameCollection|dropIndex|validate|createIndexes)$/.test(method)) throw new NotHere(`${method}()`);
+      if (/^(findOneAndUpdate|findOneAndDelete|findOneAndReplace|bulkWrite|watch|mapReduce|explain|stats|renameCollection|dropIndexes|validate|createIndexes)$/.test(method)) throw new NotHere(`${method}()`);
       throw new MongoError("TypeError", `db.${name}.${method} is not a function`);
   }
 };

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ShellSession } from "@/lib/ShellSession";
+import { commands } from "@/commands/linux";
+import { builtins } from "@/lib/builtins";
+import { SHELL_COMMANDS, ShellSession } from "@/lib/ShellSession";
 import { VirtualFileSystem } from "@/lib/vfs";
 import { manual } from "./manual";
 
@@ -18,8 +20,24 @@ describe("help, man and which", () => {
   });
 
   it("every manual page is about a command that exists", () => {
-    run("sudo apt-get install -y cowsay figlet | cat");
+    run("sudo apt-get install -y cowsay figlet fortune-mod lolcat sl | cat");
     for (const name of Object.keys(manual)) expect(run(`man ${name} | cat`), name).toContain("EXAMPLES");
+  });
+
+  it("everything help lists has a page, and so has every command", () => {
+    const names = [...run("help").matchAll(/^ {2}([a-z][\w-]*) +[A-Z]/gm)].map((m) => m[1]);
+    const own = Object.keys(commands).filter((n) => !n.startsWith("_"));
+    expect([...names, ...own].filter((n) => !manual[n])).toEqual([]);
+    expect(own.filter((n) => !names.includes(n) && sh.findCommand(n))).toEqual([]);
+  });
+
+  it("a program that dpkg says is here runs, and one that runs has its file", () => {
+    const files = run("ls /usr/bin /usr/sbin /usr/games | cat").split("\n").filter((l) => l && !l.endsWith(":"));
+    // They start with the computer: nobody types them.
+    const servers = ["agetty", "cron", "dbus-daemon", "nologin", "rsyslogd", "sshd"];
+    expect(files.filter((n) => !sh.locate(n)?.path && !["builtin", "alias"].includes(sh.locate(n)?.kind ?? ""))).toEqual([]);
+    expect(files.filter((n) => !sh.findCommand(n) && !Object.hasOwn(builtins, n)).sort()).toEqual(servers);
+    expect(Object.keys(commands).filter((n) => !SHELL_COMMANDS.has(n) && sh.findCommand(n) && !files.includes(n))).toEqual([]);
   });
 
   it("man and --help explain options with examples", () => {

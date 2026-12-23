@@ -92,13 +92,20 @@ other's processes. `cmd &` runs in a copy of the session (`fork()`), and
 `jobs.ts` moves it forward with timers while the prompt is free; its output
 reaches the pane through `onOutput`.
 
+`services.ts` describes what `systemctl` starts and what each service writes to the
+log; `cron.ts` runs the jobs of `crontab` at each minute while the page is open.
+`liveFiles.ts` answers for `/proc` and `/dev`, whose contents are worked out when
+someone reads them. `packages.ts` knows which programs each `apt` package brings.
+
 ## Users and permissions
 
 `access.ts` decides from a file's owner, group and mode whether the session's
 `user` may read, write or enter it. The facade methods that change files return
 `false` when they may not, with the system's message in `session.problem`;
 `whyMissing(path)` explains why `getFile` found nothing. Users and groups live in
-`/etc/passwd` and `/etc/group` in the virtual file system.
+`/etc/passwd` and `/etc/group` in the virtual file system. `sudoers.ts` reads
+`/etc/sudoers`. `passwords.ts` keeps what was typed in memory only: `/etc/shadow`
+gets random characters, and after a reload any password is accepted.
 
 ## Commands
 
@@ -114,6 +121,11 @@ run?(args, session, io): Running<number>      // optional: runs commands, asks, 
 `createFile`, …). Lines with `type: "error"` are stderr. The exit status is 1
 after an error and 0 otherwise; a command with other statuses sets `fs.status`
 (`grep` finding nothing is 1 without an error).
+
+Its page in `manual.ts` is what `man`, `--help` and the completion of options read.
+A test requires one for every command, and that the programs in `/usr/bin` are the
+ones that exist. `__fixtures__/*.json` hold what the real tools printed for the same
+lines, files and statuses included, and `golden.test.ts` replays them.
 
 ### Live output
 
@@ -136,7 +148,8 @@ like a new install, with the `bridge`, `host` and `none` networks.
 - `runtime.ts` runs the main process of each container: a generator like any
   command, moved along by a timer, that writes to the container's log. The
   container is running for as long as it is. `programs.ts`, `nginx.ts` and
-  `apps.ts` hold the servers and languages.
+  `apps.ts` hold the servers and languages, and the databases have a small engine
+  each. An image known only by name is a stand-in, and says so in its log.
 - There is no JavaScript or Python engine in a container. `appSource.ts` reads
   simple programs and works out what they print, where they listen and what they
   answer, so changing `server.js` changes what the app says.

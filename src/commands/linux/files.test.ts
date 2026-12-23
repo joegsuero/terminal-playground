@@ -59,6 +59,19 @@ describe("ls", () => {
   });
 });
 
+describe("tree", () => {
+  beforeEach(() => void run("mkdir -p t/src/lib t/.git t/dist; touch t/src/a.ts t/src/lib/b.ts t/README.md t/dist/a.js; chmod +x t/dist/a.js"));
+
+  it("goes down as far as asked and leaves out what is asked", () => {
+    expect(run("tree -L 1 t")).toBe("t\n├── dist\n├── README.md\n└── src\n\n2 directories, 1 file");
+    expect(run("tree -I 'dist|lib' --noreport t")).toBe("t\n├── README.md\n└── src\n    └── a.ts");
+    expect(run("tree -d --noreport -a t")).toBe("t\n├── .git\n├── dist\n└── src\n    └── lib");
+    expect(run("tree -P '*.js' -F --dirsfirst --noreport -i t")).toBe("t\ndist/\na.js*\nsrc/\nlib/");
+  });
+
+  it("says no to what it does not know", () => expect(run("tree -Q; tree -L 0 t")).toMatch(/^tree: Invalid argument -`Q'\.\n[^]*\ntree: Invalid level, must be greater than 0\.$/));
+});
+
 describe("chmod", () => {
   const mode = (f: string) => run(`ls -ld ${f}`).split(" ")[0];
 

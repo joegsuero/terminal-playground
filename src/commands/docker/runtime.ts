@@ -92,18 +92,24 @@ export class ContainerProcess {
       write: (line) => {
         if (this.muted) return;
         for (const v of this.viewers) (err ? v.err : v.out).write(line);
-        if (!isNote(line)) this.record(textOf(line), err);
+        if (isNote(line)) this.keep({ at: Date.now(), text: line.content, note: true });
+        else this.record(textOf(line), err);
       },
     };
   }
 
   private record(text: string, err: boolean): void {
-    const { logs } = this.container;
     for (const piece of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
-      const last = logs[logs.length - 1];
-      if (last && !last.text.endsWith("\n") && !last.err === !err) last.text += piece;
-      else logs.push({ at: Date.now(), text: piece, ...(err ? { err } : {}) });
+      const last = this.container.logs[this.container.logs.length - 1];
+      if (last && !last.note && !last.text.endsWith("\n") && !last.err === !err) last.text += piece;
+      else this.keep({ at: Date.now(), text: piece, ...(err ? { err } : {}) });
     }
+  }
+
+  /** A new entry of the log, which loses the oldest ones when it is full. */
+  private keep(entry: LogEntry): void {
+    const { logs } = this.container;
+    logs.push(entry);
     if (logs.length > MAX_LOGS) logs.splice(0, logs.length - MAX_LOGS);
     if (this.limits.log !== undefined) {
       let size = logs.reduce((n, l) => n + l.text.length, 0);

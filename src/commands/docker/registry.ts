@@ -67,6 +67,9 @@ const unreachable = (domain: string): never => {
 
 export type Found = { kind: "catalog" } | { kind: "pushed"; image: PackedImage; digest: string };
 
+/** Well-known images this playground does not have. */
+const REAL = /^((phpmyadmin|grafana|prom|bitnami|dpage|portainer|minio|hashicorp|confluentinc|jenkins|gitlab|nginxinc|traefik|keycloak|jaegertracing|localstack|mailhog|axllent|mysql|selenium|cypress|timescale|percona|apache)\/[\w.-]+|phpmyadmin|joomla|drupal|redmine|matomo|neo4j|solr|zookeeper|kong|telegraf|chronograf|kibana|logstash|tomcat|maven|gradle|composer|elixir|erlang|haskell|julia|swift|swipl|r-base|docker|archlinux|oraclelinux|photon|clojure|groovy|pypy|varnish|flink|storm|spark|mongo-express|odoo|mediawiki|eclipse-mosquitto|rethinkdb|arangodb|crate|percona|jetty|tomee|websphere-liberty)$/;
+
 /** Look for an image where its name says it is. Throws what the daemon says when it is not there. */
 export const findRemote = (engine: DockerEngine, ref: string): Found => {
   const { repository, tag } = parseRef(ref);
@@ -80,7 +83,7 @@ export const findRemote = (engine: DockerEngine, ref: string): Found => {
   const pushed = engine.hub.find((i) => i.repository === path && i.tag === tag);
   if (pushed) return { kind: "pushed", image: pushed, digest: digestOf(path, tag, pushed.id) };
   if (engine.hub.some((i) => i.repository === path)) return unknown();
-  if (!onDockerHub(repository)) fail(`Error response from daemon: pull access denied for ${repository}, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`);
+  if (!onDockerHub(repository)) fail(`Error response from daemon: pull access denied for ${repository}, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`, REAL.test(path) ? "(that image exists, but not in the simulated Docker Hub of this playground: docker search shows what there is)" : undefined);
   if (!tagExists(repository, tag)) unknown();
   return { kind: "catalog" };
 };

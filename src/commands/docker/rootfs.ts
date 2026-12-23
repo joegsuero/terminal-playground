@@ -1,9 +1,9 @@
 /** The files of an image from the catalog. */
-import { BINARY, FileSystemItem, newDirectory, newFile, VirtualFileSystem } from "@/lib/vfs";
+import { BINARY, FileSystemItem, newDirectory, newFile, newLink, VirtualFileSystem } from "@/lib/vfs";
 import { HTTPD_CONF } from "./apache";
 import { CADDY_INDEX, CADDYFILE } from "./caddy";
 import { ImageSpec, Os, OS_RELEASE } from "./catalog";
-import { BUSYBOX, executable } from "./packages";
+import { executable, systemPrograms } from "./packages";
 import { WP_CONFIG } from "./webApps";
 
 /** When every image here was built: what tells its files from the ones a container changed. */
@@ -141,9 +141,11 @@ export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFile
   }
 
   const alpine = spec.os === "alpine";
-  for (const d of [...DIRECTORIES.filter((x) => !(alpine && x === "boot")), ...INSIDE]) {
+  for (const d of [...DIRECTORIES.filter((x) => (alpine ? x !== "boot" : !["bin", "sbin", "lib"].includes(x))), ...INSIDE]) {
     put(`/${d}`, newDirectory("", d === "tmp" || d === "var/tmp" ? "drwxrwxrwt" : d === "root" ? "drwx------" : "drwxr-xr-x", "root"));
   }
+  // In Debian these are the ones in /usr.
+  if (!alpine) for (const d of ["bin", "sbin", "lib"]) put(`/${d}`, newLink("", `usr/${d}`, "root"));
   const own = OWN_USER[spec.name];
   file("/etc/os-release", OS_RELEASE[spec.os]);
   file("/etc/passwd", users(spec.os, own && [`${own[0]}:x:${own[1]}:${own[1]}::${own[2]}:/bin/sh`]));
@@ -151,9 +153,8 @@ export const buildRootfs = (spec: ImageSpec, fs: VirtualFileSystem): VirtualFile
   if (alpine) file("/etc/alpine-release", "3.19.0\n");
   else file("/etc/debian_version", spec.os === "ubuntu" ? "bookworm/sid\n" : "12.4\n");
 
-  const programs = [...(alpine ? ["sh", "apk"] : ["sh", "bash", "apt", "apt-get"])];
-  programs.forEach((p) => put(p === "apk" ? "/sbin/apk" : p.startsWith("apt") ? `/usr/bin/${p}` : `/bin/${p}`, executable()));
-  if (alpine) BUSYBOX.forEach((p) => put(`/usr/bin/${p}`, executable()));
+  // The image of BusyBox alone has nothing to install more with.
+  for (const [path, target] of systemPrograms(spec.os)) if (spec.name !== "busybox" || path !== "/sbin/apk") put(path, target ? newLink("", target, "root") : executable());
   if (spec.name === "bash") put("/bin/bash", executable());
   const system = ["curl", "nginx", "postgres", "psql", "pg_isready", "pg_dump", "mysqldump", "mysqladmin", "mysql", "mariadb", "mariadb-dump", "mariadb-admin", "mongod", "mongosh", "mongo", "caddy", "ps", "top", "free", "uptime", "pgrep", "pkill"];
   for (const p of spec.programs) put(`${system.includes(p) ? "/usr/bin" : "/usr/local/bin"}/${p}`, executable(spec.generic ? `${BINARY}service` : BINARY));

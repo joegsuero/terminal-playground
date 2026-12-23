@@ -48,6 +48,20 @@ const terminal = () => {
   };
 };
 
+describe("words and files", () => {
+  it("a file is read before > empties it", () => {
+    expect(run('echo a > f; echo "$(cat f)b" > f; cat f')).toBe("ab");
+    expect(run('x=$(echo in) > g; echo "$x"; $nothing > h; ls g h')).toBe("in\ng\nh");
+  });
+
+  it("names go by the alphabet, or by their bytes with LC_ALL=C", () => {
+    run("mkdir n; cd n; touch b B a A _z");
+    expect(run("echo *")).toBe("_z a A b B");
+    expect(run("LC_ALL=C ls")).toBe("A\nB\n_z\na\nb");
+    expect(run("LC_ALL=C; echo *; ls | LC_ALL=C sort | head -1; [[ -n $LC_ALL ]] && unset LC_ALL; echo *")).toBe("A B _z a b\nA\n_z a A b B");
+  });
+});
+
 describe("read at the keyboard", () => {
   it("-n takes a key without Enter", () => {
     const t = terminal();

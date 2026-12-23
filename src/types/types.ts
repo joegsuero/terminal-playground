@@ -100,6 +100,8 @@ export interface LogEntry {
   text: string;
   /** From standard error. */
   err?: boolean;
+  /** Not from the program: the playground says what is not real. */
+  note?: boolean;
 }
 
 export interface DockerImage {

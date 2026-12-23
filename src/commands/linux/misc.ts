@@ -37,7 +37,7 @@ export const stat: Command = {
   name: "stat",
   description: "Show everything the system knows about a file",
   execute: (args, session: ShellSession) => {
-    const f = parseFlags(args, { bool: "Lt", value: "c", long: ["dereference", "terse"], longValue: ["format"] });
+    const f = parseFlags(args, { bool: "L", value: "c", long: ["dereference"], longValue: ["format"] });
     if (f.unknown) return [badFlag("stat", f.unknown)];
     const follow = f.has("L", "dereference");
     if (f.operands.length === 0) return [err("stat: missing operand\nTry 'stat --help' for more information.")];

@@ -96,7 +96,7 @@ export const PACKAGES: Package[] = [
   p("openssh-client", "1:9.6p1-3ubuntu13.5", 3307, "net", "secure shell (SSH) client, for secure access to remote machines", "ssh scp sftp ssh-keygen ssh-copy-id ssh-agent ssh-add"),
   p("openssh-server", "1:9.6p1-3ubuntu13.5", 2042, "net", "secure shell (SSH) server, for secure access from remote machines", "sshd", { depends: ["openssh-client"] }),
   p("openssl", "3.0.13-0ubuntu3.4", 1885, "utils", "Secure Sockets Layer toolkit - cryptographic utility", "openssl"),
-  p("passwd", "1:4.13+dfsg1-4ubuntu3", 2419, "admin", "change and administer password and group data", "passwd chage chpasswd useradd userdel usermod groupadd groupdel groupmod gpasswd chsh vipw", base),
+  p("passwd", "1:4.13+dfsg1-4ubuntu3", 2419, "admin", "change and administer password and group data", "passwd chage chpasswd useradd userdel usermod groupadd groupdel groupmod gpasswd chsh vipw", { ...base, apk: "shadow" }),
   p("patch", "2.7.6-7build3", 223, "vcs", "Apply a diff file to an original", "patch"),
   p("perl", "5.38.2-3.2build2", 674, "perl", "Larry Wall's Practical Extraction and Report Language", ""),
   p("plocate", "1.1.19-2ubuntu2", 514, "utils", "much faster locate", "locate updatedb"),

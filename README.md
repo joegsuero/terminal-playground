@@ -30,15 +30,20 @@ but every file, process and container is simulated in your browser.
 
 ## Features
 
-- **A real-feeling shell.** Over 60 commands (`ls`, `grep`, `sed`, `awk`,
-  `find`, `tar`, `xargs`, `vim`, `nano`, …) with pipes, `&&` / `||` / `;`,
+- **A real-feeling shell.** Over 200 commands (`ls`, `grep`, `sed`, `awk`,
+  `find`, `tar`, `jq`, `rsync`, `dig`, `ps`, …), each with its `man` page, and
+  pipes, `&&` / `||` / `;`,
   redirects including `2>&1`, globs, brace expansion, `$(…)`, aliases,
   environment variables and history expansion (`!!`).
 - **Scripts.** Variables, `if`, `for`, `while`, `case`, functions, arrays,
   `read` and here-documents, at the prompt or in a `script.sh` you write in
   `nano` and run with `./script.sh`.
 - **Users and permissions.** Files have owners and modes that are enforced, so
-  `Permission denied` is real, and `sudo`, `chown`, `umask` and `useradd` fix it.
+  `Permission denied` is real, and `sudo`, `chown`, `umask` and `adduser` fix it.
+  `/etc/sudoers` decides who may do what. Passwords you type are never saved.
+- **A server to look after.** Services with `systemctl` and `journalctl`,
+  packages with `apt`, scheduled jobs with `crontab`, logs that grow in
+  `/var/log`, and a `/proc` and `/dev` to look into.
 - **Programs that take the whole screen.** `vim` with its modes, motions,
   macros and `:s`; `nano`, `less`, `top`, `htop` and `watch`. `Ctrl+Z` suspends
   any of them and `fg` brings it back.
@@ -55,6 +60,9 @@ but every file, process and container is simulated in your browser.
   removed, unless you gave it a volume.
 - **Images built from your Dockerfile.** `docker build` runs its steps, with the
   cache, stages and `.dockerignore`, and points at the line that fails.
+- **Servers that answer.** `postgres`, `mysql`, `redis`, `mongo`, `nginx`,
+  `httpd`, `caddy`, `rabbitmq` and `wordpress` keep their data and speak through
+  their own clients (`psql`, `mongosh`, `redis-cli`…).
 - **Networks that connect.** `curl localhost:8080` gets the page the container
   serves, containers find each other by name on their own network, and nginx can
   stand in front of your app.

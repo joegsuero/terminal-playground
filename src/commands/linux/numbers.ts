@@ -1,10 +1,10 @@
 /** Working with numbers and expressions: factor, expr, numfmt, yes. */
+import { byLine } from "@/lib/collate";
 import { Capture, FOREVER } from "@/lib/process";
 import type { ProcessIO, Running } from "@/lib/process";
 import { posixRegex } from "@/lib/regex";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { Command, TerminalLine } from "@/types/types";
-import { byText } from "./text";
 import { err, filter, lines, linesOf, text } from "./util";
 
 // ---- factor ------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ const matchStart = (value: string, pattern: string): string => {
   return m ? (grouped ? m[1] ?? "" : String([...m[0]].length)) : grouped ? "" : "0";
 };
 
-const evaluate = (args: string[]): string => {
+const evaluate = (args: string[], order: (a: string, b: string) => number): string => {
   let i = 0;
   const next = () => {
     if (i >= args.length) throw new ExprError(`syntax error: missing argument after ‘${args[i - 1]}’`);
@@ -54,7 +54,7 @@ const evaluate = (args: string[]): string => {
     if (op === "&") return nothing(a) || nothing(b) ? "0" : a;
     if (op === ":") return matchStart(a, b);
     if (LEVELS[2].includes(op)) {
-      const d = whole(a) && whole(b) ? (BigInt(a) < BigInt(b) ? -1 : Number(BigInt(a) > BigInt(b))) : byText(a, b);
+      const d = whole(a) && whole(b) ? (BigInt(a) < BigInt(b) ? -1 : Number(BigInt(a) > BigInt(b))) : order(a, b);
       return String(Number({ "<": d < 0, "<=": d <= 0, "=": d === 0, "==": d === 0, "!=": d !== 0, ">=": d >= 0, ">": d > 0 }[op]));
     }
     if (!whole(a) || !whole(b)) throw new ExprError("non-integer argument");
@@ -102,7 +102,7 @@ const expr: Command = {
     fs.status = 2;
     if (args.length === 0) return [err("expr: missing operand\nTry 'expr --help' for more information.")];
     try {
-      const value = evaluate(args[0] === "--" ? args.slice(1) : args);
+      const value = evaluate(args[0] === "--" ? args.slice(1) : args, byLine(fs));
       fs.status = Number(nothing(value));
       return lines([value]);
     } catch (e) {

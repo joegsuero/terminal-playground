@@ -124,6 +124,20 @@ describe("mongo", () => {
     expect(eval_('db.adminCommand("ping").ok').out).toBe("1");
   });
 
+  it("indexes: a unique one says no to the same value twice", () => {
+    start();
+    expect(eval_('db.users.insertMany([{_id:1,email:"a"},{_id:2,email:"b"}]); db.users.createIndex({email:1},{unique:true})').out).toContain("email_1");
+    expect(eval_("db.users.getIndexes()").out).toBe("[\n  { v: 2, key: { _id: 1 }, name: '_id_' },\n  { v: 2, key: { email: 1 }, name: 'email_1', unique: true }\n]");
+    const twice = 'MongoServerError: E11000 duplicate key error collection: test.users index: email_1 dup key: { email: "a" }';
+    expect(eval_('db.users.insertOne({email:"a"})').err).toBe(twice);
+    expect(eval_('db.users.updateOne({_id:2},{$set:{email:"a"}})').err).toBe(twice);
+    expect(eval_('db.users.updateOne({_id:1},{$set:{age:3}})').out).toContain("modifiedCount: 1");
+    expect(eval_('db.users.createIndex({age:1},{expireAfterSeconds:5})').note).toContain("expireAfterSeconds");
+    expect(eval_("show collections").out).toBe("users");
+    expect(eval_('db.users.dropIndex("email_1"); db.users.insertOne({_id:3,email:"a"})').out).toBe("{ nIndexesWas: 2, ok: 1 }\n{ acknowledged: true, insertedId: 3 }");
+    expect(eval_("db.users.createIndex({email:1},{unique:true})").err).toMatch(/^MongoServerError: Index build failed: [\w-]+: Collection test\.users \( [\w-]+ \) :: caused by :: E11000 /);
+  });
+
   it("runs the scripts of its directory once", () => {
     run("mkdir init");
     sh.write("init/a.js", 'db = db.getSiblingDB("app");', 'db.createCollection("logs");', 'db.users.insertOne({ name: "Eva" }); // the first one');

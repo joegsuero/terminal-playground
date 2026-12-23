@@ -5,7 +5,7 @@ import { ls } from "./ls";
 import { cd } from "./cd";
 import { diff } from "./diff";
 import { du, find } from "./find";
-import { grep } from "./grep";
+import { egrep, fgrep, grep } from "./grep";
 import { tail } from "./tail";
 import { free, vmstat } from "./memory";
 import { ps } from "./ps";
@@ -206,4 +206,6 @@ export const commands: Record<string, Command> = {
   fortune,
   lolcat,
   sl,
+  egrep,
+  fgrep,
 };

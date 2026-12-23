@@ -187,3 +187,8 @@ export const grep: Command = {
     return [...problems, ...results];
   },
 };
+
+/** egrep and fgrep: grep with an option already given. */
+const withOption = (name: string, option: string, description: string): Command => ({ ...grep, name, description, execute: (args, ...rest) => grep.execute([option, ...args], ...rest) });
+export const egrep = withOption("egrep", "-E", "Find lines with an extended pattern: grep -E");
+export const fgrep = withOption("fgrep", "-F", "Find lines with a text as it is: grep -F");

@@ -13,7 +13,7 @@ import { Board } from "./board";
 import { build } from "./build";
 import { ComposeOptions, fingerprint, loadProject, Project, projectName, Service } from "./composeFile";
 import { COMPOSE_HELP, COMPOSE_USAGE } from "./composeUsage";
-import { attach, commandText, cp, create, createdText, exec, isUp, pause, run as runContainer, startContainer, stateOf, stats, statusText, stopContainer, top as containerTop, unpause } from "./containers";
+import { attach, commandText, cp, create, createdText, exec, isUp, pause, run as runContainer, startContainer, startOfTail, stateOf, stats, statusText, stopContainer, top as containerTop, unpause } from "./containers";
 import { emit, emitContainer } from "./events";
 import { createVolume, filesOf, removeVolumeFiles } from "./files";
 import { ensureImage, pushImage } from "./images";
@@ -358,7 +358,7 @@ class LogReader {
   skip(tail: number) {
     for (const { id } of this.list) {
       const all = this.entries(id);
-      this.last.set(id, all[all.length - 1 - tail]);
+      this.last.set(id, all[startOfTail(all, tail) - 1]);
     }
   }
 
@@ -385,6 +385,10 @@ class LogReader {
     // In the order it happened, whoever said it.
     fresh.sort((a, b) => a.entry.at - b.entry.at);
     for (const { container, entry } of fresh) {
+      if (entry.note) {
+        this.c.client.io.write([note(entry.text)]);
+        continue;
+      }
       const time = this.o.times ? `${new Date(entry.at).toISOString().replace("Z", "000000Z")} ` : "";
       this.c.client.io.out.write(rawText(`${this.prefix(container)}${time}${entry.text.replace(/\n?$/, "\n")}`));
     }

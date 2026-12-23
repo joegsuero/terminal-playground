@@ -99,6 +99,32 @@ describe("export and import", () => {
   });
 });
 
+describe("docker cp with an archive", () => {
+  it("- is standard output or input, never a file with that name", () => {
+    run("docker run -d --name web nginx");
+    expect(run("docker cp web:/etc/nginx - | tar -t").out).toBe("nginx/\nnginx/nginx.conf\nnginx/mime.types\nnginx/conf.d/\nnginx/conf.d/default.conf");
+    expect(run("docker cp web:/etc/nginx/conf.d/. - > c.tar; tar -tf c.tar").out).toBe("default.conf");
+    expect(run("docker cp web:/etc/hosts -").err).toContain("cowardly refusing to save to a terminal");
+    expect(run("ls -- -").err).toContain("No such file");
+    expect(run("docker cp - web:/tmp < c.tar; docker exec web ls /tmp").out).toBe("default.conf");
+    expect(run("docker cp - web:/nope < c.tar").err).toContain("Could not find the file /nope in container web");
+  });
+});
+
+describe("what is not the real thing", () => {
+  it("a server known only by name says so, in its log too", () => {
+    run("docker run -d --name cache memcached");
+    const all = run("docker logs cache");
+    expect(all).toMatchObject({ out: "Starting memcached...\nmemcached is ready" });
+    expect(all.note).toContain("this is a stand-in");
+    expect(run("docker logs -n 1 cache | cat").out).toBe("memcached is ready");
+  });
+  it("an image that exists but is not here is not called a mistake", () => {
+    for (const name of ["phpmyadmin", "grafana/grafana", "prom/prometheus", "bitnami/redis", "dpage/pgadmin4"]) expect(run(`docker pull ${name}`).note, name).toContain("that image exists");
+    expect(run("docker pull nobody/nothing").note).toBe("");
+  });
+});
+
 describe("Docker Hub: search, login, push and logout", () => {
   it("search finds what can be run here", () => {
     expect(run("docker search nginx").out.split("\n")[1]).toMatch(/^nginx\s+Official build of Nginx\.\s+\d+\s+\[OK\]$/);

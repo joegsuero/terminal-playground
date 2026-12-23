@@ -3,6 +3,7 @@
  * flow, functions and scripts. It works on a ShellSession, which holds the
  * state (cwd, variables, aliases) and the file system the commands see.
  */
+import { byName } from "./collate";
 import { page } from "@/commands/linux/help";
 import type { TerminalLine } from "@/types/types";
 import { compute, evaluate } from "./arith";
@@ -297,6 +298,9 @@ export class Interpreter {
     let inner = io;
     const bare = n.kind === "simple" && n.words.length === 0;
     if (n.kind === "simple" && !(bare && n.assignments.length === 0)) yield* this.about(n.src, io);
+    // The words come first: `echo "$(cat f)" > f` reads f before it is emptied.
+    this.substitutionStatus = 0;
+    const argv = n.kind === "simple" ? yield* this.words(n.words, io) : [];
     if (n.redirections.length > 0 && !bare) {
       // `exec > file` changes where the shell itself writes from now on.
       const forGood = n.kind === "simple" && n.words.length === 1 && n.words[0].raw === "exec";
@@ -319,7 +323,7 @@ export class Interpreter {
     switch (n.kind) {
       case "simple": {
         this.unwritten = "";
-        const status = yield* this.simple(n, inner);
+        const status = yield* this.simple(n, argv, inner);
         if (!this.unwritten) return status;
         const name = n.words[0]?.raw ?? "";
         this.error(io, `${Object.hasOwn(builtins, name) || SHELL_COMMANDS.has(name) ? this.where() : ""}${name}: write error: ${this.unwritten}`);
@@ -496,15 +500,13 @@ export class Interpreter {
     else this.sh.setVar(a.name, value);
   }
 
-  private *simple(n: Node & { kind: "simple" }, io: IO): Running {
-    this.substitutionStatus = 0;
-    const argv = yield* this.words(n.words, io);
+  private *simple(n: Node & { kind: "simple" }, argv: string[], io: IO): Running {
     const last = argv[argv.length - 1];
 
     if (argv.length === 0) {
       for (const a of n.assignments) yield* this.assign(a, io);
       // `> file` on its own creates the file, and its failure is the status.
-      if (n.redirections.length > 0 && !(yield* this.redirect(n.redirections, io))) return 1;
+      if (n.words.length === 0 && n.redirections.length > 0 && !(yield* this.redirect(n.redirections, io))) return 1;
       return this.substitutionStatus;
     }
 
@@ -971,9 +973,11 @@ export class Interpreter {
   private fileNames(f: Field): string[] {
     if (!hasGlob(f.pattern) || this.sh.options.has("f")) return [f.text];
     const { shopts } = this.sh;
+    // For the shell itself a variable counts without being exported.
+    const order = byName({ envVars: { ...(this.sh.shellVars as Record<string, string>), ...this.sh.envVars } });
     const flags = shopts.has("nocaseglob") ? "i" : "";
     const hidden = (segment: string, name: string) => name.startsWith(".") && !segment.startsWith(".") && !shopts.has("dotglob");
-    const names = (base: string, fits: (it: FileSystemItem) => boolean) => this.sh.getDirectory(base === "" ? "." : base).filter(fits).map((it) => it.name).sort((a, b) => a.localeCompare(b));
+    const names = (base: string, fits: (it: FileSystemItem) => boolean) => this.sh.getDirectory(base === "" ? "." : base).filter(fits).map((it) => it.name).sort(order);
     /** Every directory under one, that one too: what a ** goes through. */
     const under = (base: string): string[] => [base, ...names(base, (it) => it.type === "directory" && !hidden("**", it.name)).flatMap((n) => under(`${base}${n}/`))];
 
@@ -999,7 +1003,7 @@ export class Interpreter {
       }
       found = next;
     });
-    if (segments.includes("**")) found = [...new Set(found)].sort((a, b) => a.localeCompare(b));
+    if (segments.includes("**")) found = [...new Set(found)].sort(order);
     if (found.length > 0) return found;
     if (shopts.has("failglob")) throw new ShellError(`no match: ${f.text}`);
     return shopts.has("nullglob") ? [] : [f.text];

@@ -5,6 +5,7 @@
 import type { PaneSize } from "@/lib/repl";
 import type { DockerEngine } from "@/lib/DockerEngine";
 import type { DockerContainer, DockerImage, LogEntry } from "@/types/types";
+import { gunzip, packTar, unpackTar } from "@/lib/archive";
 import { Interpreter } from "@/lib/interpreter";
 import { Input, nowhere, rawText } from "@/lib/process";
 import { err, info, note, out } from "@/commands/linux/util";
@@ -13,7 +14,7 @@ import { changeConfig } from "./imageConfig";
 import { hostPid } from "./containerJson";
 import { emitContainer } from "./events";
 import { changesOf, detailsOf, filesOf, historyOf, imageFiles, layerOf } from "./files";
-import { ensureImage } from "./images";
+import { ensureImage, entriesOf, itemsIn, refuseScreen } from "./images";
 import { isUp, sizesOf } from "./ps";
 import { announceStart, cancelRestart, cannotStart, ContainerProcess, createProcess, forget, openSession, opensShell, signalName, signalNumber } from "./runtime";
 import { labelsFrom, readEnv, readHealth, readHost, readLabels, readLimits, readMounts, readNetworks, readPorts, readSignal } from "./runOptions";
@@ -416,6 +417,13 @@ export const containerPrune = pruneCommand(
 
 // ---- logs / exec ----------------------------------------------------------------
 
+/** Where the last `count` lines start. What the playground says between them is not a line of the log. */
+export const startOfTail = (list: LogEntry[], count: number): number => {
+  let start = list.length;
+  for (let left = count; start > 0 && left > 0; start--) if (!list[start - 1].note) left--;
+  return start;
+};
+
 export const logs: DockerCommandFunction = function* (args, engine, { io }) {
   const o = readOptions("logs", args);
   requireArgs("logs", o.positional, 1, USAGE.logs.usage, true);
@@ -429,6 +437,10 @@ export const logs: DockerCommandFunction = function* (args, engine, { io }) {
   const details = o.has("--details") ? `${[...picked(log?.Config.labels, c.labels ?? {}), ...picked(log?.Config.env, readLabels(c.env ?? []))].sort().join(",")} ` : "";
   const show = (list: LogEntry[]) => {
     for (const l of list) {
+      if (l.note) {
+        io.write([note(l.text)]);
+        continue;
+      }
       const time = o.has("-t", "--timestamps") ? `${new Date(l.at).toISOString().replace("Z", "000000Z")} ` : "";
       const line = rawText(time + details + l.text, "output");
       if (l.err) io.err.write({ ...line, info: true });
@@ -441,7 +453,7 @@ export const logs: DockerCommandFunction = function* (args, engine, { io }) {
   const tail = o.get("-n", "--tail");
   // Anything that is not a number means all of them, as in the real one.
   const wanted = tail !== undefined && /^\d+$/.test(tail) ? Number(tail) : chosen.length;
-  show(chosen.slice(Math.max(0, chosen.length - wanted)));
+  show(chosen.slice(startOfTail(chosen, wanted)));
   if (!o.has("-f", "--follow")) return 0;
   let last = all[all.length - 1];
   while (engine.processes.has(c.id)) {
@@ -594,7 +606,8 @@ export const wait: DockerCommandFunction = function* (args, engine, { io }) {
 };
 
 /** `docker cp`: between the host and a container, running or not. */
-export const cp: DockerCommandFunction = (args, engine, { session }) => {
+export const cp: DockerCommandFunction = (args, engine, client) => {
+  const { session, io } = client;
   const o = readOptions("cp", args);
   requireArgs("cp", o.positional, 2, "docker cp [OPTIONS] CONTAINER:SRC_PATH DEST_PATH|-", true);
   const side = (spec: string) => {
@@ -604,6 +617,14 @@ export const cp: DockerCommandFunction = (args, engine, { session }) => {
     return { fs: filesOf(engine, c), path: `/${m[2]}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1"), inside: true, given: m[2], container: c };
   };
   const [from, to] = o.positional.map(side);
+  if (from.given === "-" && to.inside) {
+    if (!to.fs.isDir(to.path)) fail(to.fs.exists(to.path) ? "Error response from daemon: extraction point is not a directory" : `Error response from daemon: Could not find the file ${to.path} in container ${to.container!.name}`);
+    if (!io.in) fail("the archive has to come from a pipe or a file");
+    const archive = io.in!.rest();
+    const entries = unpackTar(gunzip(archive) ?? archive) ?? fail("Error response from daemon: archive/tar: invalid tar header");
+    for (const [path, item] of itemsIn(entries)) if (item.type !== "directory" || !to.fs.isDir(to.path + path)) to.fs.put(`${to.path === "/" ? "" : to.path}${path}`, item);
+    return "";
+  }
   if (from.inside === to.inside) fail(from.inside ? "copying between containers is not supported" : "must specify at least one container source");
   // DIR/. means what is in it.
   const contents = from.given.endsWith("/.");
@@ -612,6 +633,13 @@ export const cp: DockerCommandFunction = (args, engine, { session }) => {
   const source = (contents || o.has("-L", "--follow-link") ? from.fs.resolve(named) : null) ?? named;
   const item = from.fs.getItem(source);
   if (!item) return fail(from.inside ? `Error response from daemon: Could not find the file ${from.path} in container ${from.container!.name}` : `lstat ${from.path}: no such file or directory`);
+  if (to.given === "-") {
+    refuseScreen(undefined, client, "Use a pipe or redirect");
+    // The names in the archive start at what was asked for, or inside it for DIR/.
+    const start = contents ? source.replace(/\/$/, "") : source.slice(0, source.lastIndexOf("/"));
+    const files = contents ? from.fs : { list: (dir: string) => (dir === (start || "/") ? [item] : from.fs.list(dir)) };
+    return { raw: packTar(entriesOf(files, start).map((e) => ({ ...e, path: e.path.slice(start.length) }))) };
+  }
   let target = to.path;
   if (to.fs.isDir(target)) {
     if (!contents) target = `${target === "/" ? "" : target}/${item.name}`;
