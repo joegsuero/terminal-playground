@@ -15,6 +15,7 @@ import { focusTerminal } from "@/components/Terminal/focusTerminal";
 const WHAT: Record<string, string> = {
   Linux: "files, users and settings",
   Docker: "containers, images, volumes and networks",
+  Git: "files, repositories and settings",
 };
 
 const button = "inline-flex items-center justify-center h-9 px-4 rounded-md text-sm font-medium transition-colors";

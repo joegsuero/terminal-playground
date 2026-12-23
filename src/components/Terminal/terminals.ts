@@ -9,4 +9,5 @@ import type { EnvironmentTerminalProps } from "./types";
 export const TERMINALS: Record<ReadyEnvironmentId, React.LazyExoticComponent<React.FC<EnvironmentTerminalProps>>> = {
   linux: lazy(() => import("./LinuxTerminal").then((m) => ({ default: m.LinuxTerminal }))),
   docker: lazy(() => import("./DockerTerminal").then((m) => ({ default: m.DockerTerminal }))),
+  git: lazy(() => import("./GitTerminal").then((m) => ({ default: m.GitTerminal }))),
 };

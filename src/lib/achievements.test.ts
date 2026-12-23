@@ -78,6 +78,9 @@ describe("commandStatDeltas", () => {
     expect(commandStatDeltas("man ls").helpUsed).toBe(1);
     expect(commandStatDeltas("help").helpUsed).toBe(1);
     expect(commandStatDeltas("docker ps").dockerUsed).toBe(1);
+    expect(commandStatDeltas('git commit -m "One"').commitsMade).toBe(1);
+    expect(commandStatDeltas("git commit -m One", false).commitsMade).toBeUndefined();
+    expect(commandStatDeltas("git status").commitsMade).toBeUndefined();
   });
 
   it("counts each pipeline of a compound line", () => {
@@ -161,9 +164,10 @@ describe("newlyUnlocked", () => {
         vimUsed: 99,
         helpUsed: 99,
         dockerUsed: 99,
+        commitsMade: 99,
       },
       visitedDirectories: 99,
-      finished: ["linux"],
+      finished: ["linux", "docker", "git"],
     });
     expect(newlyUnlocked(maxed, []).map((a) => a.id).sort()).toEqual(
       ACHIEVEMENTS.map((a) => a.id).sort()

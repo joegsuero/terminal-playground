@@ -3,7 +3,8 @@ import type { Terminal } from "@xterm/xterm";
 import { commandMatches } from "@/lib/lessonCheck";
 import { ReadlineShell } from "@/lib/ReadlineShell";
 import { ShellSession } from "@/lib/ShellSession";
-import { createGitHost, GIT_HOSTNAME, gitLessons } from "./gitLessons";
+import { createGitHost, GIT_HOSTNAME } from "@/lib/git/host";
+import { gitLessons } from "./gitLessons";
 
 // eslint-disable-next-line no-control-regex
 const plain = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");

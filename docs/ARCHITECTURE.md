@@ -177,6 +177,20 @@ like a new install, with the `bridge`, `host` and `none` networks.
 - `note` is a dimmed aside from the simulator, kept apart from program output,
   for the places where it has to differ from real Docker.
 
+## Git
+
+`git` is one more command of the shell (`src/commands/git/`), so it works in every
+session on the same virtual files. The engine is in `src/lib/git/`: objects, index,
+refs and logs live in `.git` as in the real one, with the same SHA-1 ids, and
+objects are kept uncompressed because the browser's storage is text. `xdiff.ts`,
+`merge3.ts` and `graph.ts` follow git's own algorithms so that hunks, conflicts and
+graphs come out equal; `__fixtures__/git-cases.json` holds what git 2.43 answered.
+
+There is no network. `https://github.com/OWNER/REPO` is a bare repository in
+`/srv/git/github.com/OWNER/REPO.git`; `hosted.ts` writes the ready-made ones the
+first time someone asks for them. `GitTerminal` is a plain `ShellSession` on a
+clean home, with the branch in its prompt.
+
 ## Lessons and progress
 
 Lessons are data (`src/data/*Lessons.ts`). The guide never types for the user:
@@ -187,12 +201,13 @@ tests, so a step the simulator cannot run fails the build.
 
 Progress, streaks, achievements and the daily challenge live in a Zustand store
 persisted under `terminal-storage`. The Linux file system persists under
-`linux-vfs-v1` and the Docker daemon under `docker-engine-v2`.
+`linux-vfs-v1`, the one of the Git terminal under `git-vfs-v1` and the Docker daemon
+under `docker-engine-v2`.
 
 ## Environments
 
 `src/lib/environments.ts` is the single registry of environments (Linux,
-Docker, and Git and Kubernetes marked *soon*), each with its accent colour.
+Docker, Git, and Kubernetes marked *soon*), each with its accent colour.
 Adding a CLI means one entry there, a session implementing `ReplSession`, a
 terminal component and its lessons.
 

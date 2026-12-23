@@ -1,8 +1,5 @@
 import { Lesson } from "@/types/types";
 
-/** The file system the Git terminal starts from. */
-export { createGitHost, GIT_HOSTNAME } from "@/lib/git/host";
-
 /**
  * Git lessons. They build on each other, from an empty home: lessons 1-10 work
  * in ~/recipes, 11 and 12 in a clone, 13 back in ~/recipes and 14 in ~/lab.
