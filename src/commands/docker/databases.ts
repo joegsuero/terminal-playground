@@ -81,8 +81,12 @@ export function* statementPrompt(io: ProcessIO, o: { prompt: (open: boolean) => 
     const list = splitStatements(`${open}${open && "\n"}${line.replace(/\\g\s*$/, ";").replace(/\\G\s*$/, "\\G;")}`);
     open = "";
     for (const s of list) {
-      if (s.open) open = s.text;
-      else if (!o.run(s.text)) return;
+      if (s.open) {
+        // `select 1; \d t`: a command may come after a statement.
+        const done = s.text.startsWith("\\") ? o.command(s.text.trim()) : null;
+        if (done === "stop") return;
+        if (!done) open = s.text;
+      } else if (!o.run(s.text)) return;
     }
   }
 }

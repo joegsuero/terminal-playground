@@ -53,6 +53,12 @@ describe("postgres", () => {
     expect(run("docker logs db").info).toContain('psql:/docker-entrypoint-initdb.d/1.sql:1: ERROR:  syntax error at or near "tabel"\nLINE 1: create tabel t');
   });
 
+  it("takes a command after a statement on the same line", () => {
+    start();
+    const { out } = sh.type("docker exec -it db psql -U postgres", "create table t (id int); \\d t", "select 5; select 6;", "\\q");
+    expect(out).toMatch(/CREATE TABLE\n +Table "public.t"\n[^]* 5\n[^]* 6\n/);
+  });
+
   it("asks other containers for the password", () => {
     run("docker network create shop");
     start("--network shop");
