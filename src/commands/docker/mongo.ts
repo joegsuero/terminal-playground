@@ -4,7 +4,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { Command } from "@/types/types";
 import { err, lines, note, out, parseFlags } from "@/commands/linux/util";
 import { giveTo, isTerminal, keepJson, program, readJson } from "./databases";
-import { Answer, Collections, Doc, isOpen, Json, MongoError, NotHere, onCollection, onCursor, pack, readScript, show, Step, unpack } from "./mongoShell";
+import { Answer, Collections, Doc, isOpen, Json, MongoError, namesOf, NotHere, onCollection, onCursor, pack, readScript, show, Step, unpack } from "./mongoShell";
 import { say, serve, takes } from "./serve";
 
 const PORT = 27017;
@@ -88,7 +88,7 @@ export const prepareMongo = (session: ContainerSession, io: ProcessIO, command: 
 
 // ---- The shell --------------------------------------------------------------------------------
 
-const HERE = "insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, deleteMany, countDocuments, distinct, a simple aggregate, sort, limit and skip";
+const HERE = "insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, deleteMany, countDocuments, distinct, createIndex, getIndexes, a simple aggregate, sort, limit and skip";
 
 /** One client of a server. */
 export class Shell {
@@ -128,7 +128,7 @@ export class Shell {
     } catch (e) {
       if (e instanceof NotHere) return { text: said, missing: e.message };
       if (!(e instanceof MongoError)) throw e;
-      return { text: said, error: `${e.kind}: ${e.message.replace("{db}", this.database)}` };
+      return { text: said, error: `${e.kind}: ${e.message.replaceAll("{db}", this.database)}` };
     }
   }
 
@@ -151,7 +151,7 @@ export class Shell {
     }
     if (["collections", "tables"].includes(what)) {
       this.authorize("listCollections");
-      return Object.keys(this.collections()).sort().join("\n");
+      return namesOf(this.collections()).join("\n");
     }
     if (what === "users") return show(Object.keys(load(this.server).users).map((user) => ({ _id: `admin.${user}`, user, db: "admin", roles: [{ role: "root", db: "admin" }] })));
     throw new MongoError("MongoshInvalidInputError", `[COMMON-10001] '${what}' is not a valid argument for "show".`);
@@ -197,7 +197,7 @@ export class Shell {
     while (after[0] && !after[0].args) name += `.${after.shift()!.name}`;
     if (after.length === 0) return `${this.database}.${name}`;
     [step, ...after] = after;
-    this.authorize({ insertOne: "insert", insertMany: "insert", updateOne: "update", updateMany: "update", deleteOne: "delete", deleteMany: "delete", countDocuments: "aggregate" }[step.name] ?? "find");
+    this.authorize({ insertOne: "insert", insertMany: "insert", updateOne: "update", updateMany: "update", deleteOne: "delete", deleteMany: "delete", countDocuments: "aggregate", createIndex: "createIndexes", getIndexes: "listIndexes", dropIndex: "dropIndexes" }[step.name] ?? "find");
     const all = this.collections();
     const before = JSON.stringify(pack(all));
     let answer = onCollection(all, name, step);
@@ -235,7 +235,7 @@ export class Shell {
         return this.server.envVars.MONGO_VERSION ?? "7.0.4";
       case "getCollectionNames":
         this.authorize("listCollections");
-        return Object.keys(all).sort();
+        return namesOf(all);
       case "createCollection":
         this.authorize("create");
         if (Object.hasOwn(all, String(args[0]))) throw new MongoError("MongoServerError", `Collection ${this.database}.${args[0]} already exists.`);
