@@ -20,6 +20,13 @@ describe("the programs of PostgreSQL", { timeout: 30_000 }, () => {
     }
   });
 
+  it("sudo -u postgres is the way in of every tutorial", async () => {
+    await shell.server.start();
+    expect(await say("sudo -u postgres psql -Atc 'select current_user'")).toBe("postgres\n");
+    expect(await say("sudo -i -u postgres pwd")).toBe("/var/lib/postgresql\n");
+    expect(await say("psql -Atc 'select 1 from pg_sleep(9)'")).toMatch(/^This PostgreSQL .* pg_sleep comes back at once.*\n1\n$/);
+  });
+
   it("creates a database and drops it", async () => {
     await shell.server.start();
     expect(await shell.run("createdb practice")).toEqual({ text: "", code: 0 });

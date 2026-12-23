@@ -60,6 +60,7 @@ const resolve = (host: string, session?: CommandFs): Target | null => {
   if (host === "localhost" || host === "ip6-localhost") {
     return { host, label: "localhost (127.0.0.1)", ip: "127.0.0.1", local: true };
   }
+  if (near) return { host, label: `${host} (${near.ip})`, ip: near.ip, local: true };
   if (isIPv4(host)) return { host, label: host, ip: host, local: host.startsWith("127.") };
   if (session?.offline) return null;
   const known = KNOWN_HOSTS[host];

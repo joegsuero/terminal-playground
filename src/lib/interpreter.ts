@@ -792,7 +792,7 @@ export class Interpreter {
     try {
       return yield* this.isolated((own) => {
         // Only exported variables cross into a new shell; aliases and functions do not.
-        Object.assign(this.sh, { shellVars: { OPTIND: "1" }, functions: {}, aliases: {}, attributes: {}, dirStack: [], calls: [], pipeStatus: ["0"], locals: [], options: new Set(SET_ALWAYS), shopts: new Set(SHOPT_ALWAYS), positional: args, script: name, startedAt: Date.now(), lastExit: 0 });
+        Object.assign(this.sh, { shellVars: { OPTIND: "1" }, functions: {}, aliases: {}, attributes: {}, readonly: new Set<string>(), dirStack: [], calls: [], pipeStatus: ["0"], locals: [], options: new Set(SET_ALWAYS), shopts: new Set(SHOPT_ALWAYS), positional: args, script: name, startedAt: Date.now(), lastExit: 0 });
         return this.source(source, own, true);
       }, io, true);
     } finally {
@@ -970,7 +970,7 @@ export class Interpreter {
   *text(w: Word, io: IO, assignment = false): Running<string> {
     let out = "";
     for (const [i, p] of w.parts.entries()) {
-      if (p.t === "text") out += i === 0 && !p.quoted ? this.tilde(p.v, assignment) : p.v;
+      if (p.t === "text") out += p.quoted ? p.v : i === 0 ? this.tilde(p.v, assignment) : assignment ? this.tilde(p.v, true, out) : p.v;
       else {
         const v = yield* this.value(p, io);
         out += Array.isArray(v) ? v.join(" ") : v;
@@ -1001,10 +1001,11 @@ export class Interpreter {
     return out;
   }
 
-  private tilde(text: string, assignment = false): string {
+  /** @param before what comes before it in the word: PATH=$PATH:~/bin */
+  private tilde(text: string, assignment = false, before?: string): string {
     const home = this.sh.envVars.HOME ?? "/";
     const expand = (s: string) => s.replace(/^~(?=\/|$)/, home).replace(/^~root(?=\/|$)/, "/root").replace(/^~\+(?=\/|$)/, this.sh.cwd);
-    return assignment ? text.split(":").map(expand).join(":") : expand(text);
+    return assignment ? text.split(":").map((s, i) => (i === 0 && before !== undefined && !before.endsWith(":") ? s : expand(s))).join(":") : expand(text);
   }
 
   private *fields(w: Word, io: IO): Running<Field[]> {

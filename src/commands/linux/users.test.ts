@@ -93,6 +93,26 @@ describe("sudo and su", () => {
     expect(sh.execute("exit").exit).toBe(true);
   });
 
+  it("what comes after sudo su on its line waits until the root shell is left", () => {
+    expect(run("sudo su; echo back as $(whoami)")).toBe("");
+    expect(run("whoami; cd /; export A=1")).toBe("root");
+    expect(run("exit")).toBe("back as user");
+    expect(run("pwd; echo [$A]")).toBe(`${HOME}\n[]`);
+    expect(run("sudo su && echo yes")).toBe("");
+    run("false");
+    expect(run("exit")).toBe("");
+    expect(run("echo whoami | sudo su")).toBe("root");
+  });
+
+  it("bash opens a shell in this one, which reads ~/.bashrc", () => {
+    run("echo 'alias hey=\"echo hey\"' >> ~/.bashrc; x=1; export Y=2");
+    expect(run("echo before; bash")).toBe("before");
+    expect(run("hey; echo [$x] $Y; cd /tmp")).toBe("hey\n[] 2");
+    expect(sh.execute("exit 3").exit).toBeUndefined();
+    expect(run("echo $? $x; pwd")).toBe(`3 1\n${HOME}`);
+    expect(sh.execute("exit").exit).toBe(true);
+  });
+
   it("chown gives a file away", () => {
     run("sudo chown root:sudo notes.md");
     expect(mode("notes.md")).toBe("-rw-r--r-- root sudo");

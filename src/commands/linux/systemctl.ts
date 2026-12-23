@@ -272,6 +272,7 @@ function* job(session: ShellSession, services: Services, verb: string, name: str
   const problem = services.start(name);
   if (problem) {
     say(err(`Failed to ${plain === "start" ? "start" : "restart"} ${name}: ${problem}`));
+    if (/\.(timer|socket|path)$/.test(name)) say(note(`(only services run here, and not ${name.split(".").pop()} units${name.endsWith(".timer") ? ": for something by the clock, use crontab -e" : ""})`));
     return 1;
   }
   yield* settled();

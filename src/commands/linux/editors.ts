@@ -4,7 +4,7 @@ import { hasScreen, show, sizeOf } from "@/lib/screen/frame";
 import { Nano } from "@/lib/screen/nano";
 import { Vim, VimFile } from "@/lib/screen/vim";
 import type { ShellSession } from "@/lib/ShellSession";
-import { err } from "./util";
+import { err, note } from "./util";
 
 /** The files of a session, with the errors as vim words them. */
 const filesOf = (session: ShellSession): VimFile => ({
@@ -18,12 +18,12 @@ const filesOf = (session: ShellSession): VimFile => ({
 /**
  * Open a file in the pane until the user leaves the editor. Returns its exit
  * status. Other commands use it too: `git commit`, `kubectl edit`.
- * @param plain without the page where vim says who it is.
+ * `plain` leaves out the page where vim says who it is; `view` is for reading only.
  */
-export function* openEditor(session: ShellSession, name: "vim" | "nano", path: string, line?: number, plain = false): Running {
+export function* openEditor(session: ShellSession, name: "vim" | "nano", path: string, line?: number, { plain = false, view = false } = {}): Running {
   const files = filesOf(session);
   const content = path ? files.read(path) : null;
-  const readonly = content !== null && !session.can(path, "w");
+  const readonly = content !== null && (view || !session.can(path, "w"));
   const editor = new (name === "nano" ? Nano : Vim)(path, content, files, readonly, line);
   if (plain) editor.key("\x1b");
   while (editor.closed === undefined) {
@@ -51,6 +51,11 @@ const editor = (name: "vim" | "nano", description: string, plain = false): Comma
       io.write([err(name === "vim" ? "VIM - Vi IMproved 9.1" : " GNU nano, version 7.2")].map((l) => ({ ...l, type: "output" as const })));
       return;
     }
+    const windows = name === "vim" && args.find((a) => /^-[dDoOp]\d*$/.test(a));
+    if (windows) {
+      io.write([note(`(vim ${windows} shows several files side by side, which is not simulated here: open them one at a time, or compare them with diff)`)]);
+      return 1;
+    }
     if (io.in !== null || !hasScreen(io)) {
       io.write([err(`${name}: the output is not a terminal`)]);
       return 1;
@@ -60,7 +65,7 @@ const editor = (name: "vim" | "nano", description: string, plain = false): Comma
       io.write([err(name === "nano" && file.error === "Is a directory" ? `nano: "${path}" is a directory` : `${name}: ${path}: ${file.error}`)]);
       return 1;
     }
-    return yield* openEditor(session, name, path, line && Number(line.slice(1)), plain);
+    return yield* openEditor(session, name, path, line && Number(line.slice(1)), { plain, view: name === "vim" && args.includes("-R") });
   },
 });
 

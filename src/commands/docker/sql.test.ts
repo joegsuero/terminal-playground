@@ -101,6 +101,9 @@ describe("changing rows", () => {
     ["delete from users where id = 1", "stillReferenced"],
     ["with x as (select 1) select * from x", "unsupported"],
     ["select * from (select 1) x", "unsupported"],
+    ["create table t2 as select * from users", "unsupported"],
+    ["select name, row_number() over (order by id) from users", "unsupported"],
+    ["select 'as over (' frm users", "syntax"],
   ])("%s is wrong: %s", (sql, kind) => {
     const { db, wrong } = shop();
     const before = JSON.stringify(Object.values(db).map((t) => t.rows));

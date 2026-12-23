@@ -602,8 +602,32 @@ const KNOWN = new Set("SELECT INSERT UPDATE DELETE CREATE DROP ALTER TRUNCATE".s
 /** Real statements that are left out, to tell them from what is badly written. */
 const REAL = new Set("WITH GRANT REVOKE EXPLAIN ANALYZE VACUUM COPY MERGE CALL DO LOCK COMMENT REINDEX CLUSTER PREPARE EXECUTE LISTEN NOTIFY FLUSH LOAD REPLACE OPTIMIZE KILL".split(" "));
 
+/** What a statement may be written with that this engine cannot read. */
+const LEFT_OUT: [name: string, pattern: RegExp][] = [
+  ["CREATE TABLE ... AS", /^\s*CREATE\s+(TEMP\w*\s+)?TABLE\s+(IF\s+NOT\s+EXISTS\s+)?\S+\s+AS\b/i],
+  ["window functions", /\)\s*OVER\s*[(\w]/i],
+  ["EXTRACT", /\bEXTRACT\s*\(/i],
+  ["ON CONFLICT", /\bON\s+CONFLICT\b/i],
+  ["ON DUPLICATE KEY", /\bON\s+DUPLICATE\s+KEY\b/i],
+  ["FILTER", /\)\s*FILTER\s*\(/i],
+  ["INTERSECT and EXCEPT", /\b(INTERSECT|EXCEPT)\b/i],
+  ["subqueries", /\(\s*SELECT\b/i],
+  ["arrays", /\bARRAY\s*\[/i],
+];
+
 /** Run one statement. The database changes in place, and only when nothing was wrong. */
 export const execute = (db: Database, sql: string, dialect: Dialect, who: Who): Result => {
+  try {
+    return perform(db, sql, dialect, who);
+  } catch (e) {
+    // It is not badly written: do not let anyone look for a mistake there is not.
+    const found = e instanceof SqlError && e.kind === "syntax" && LEFT_OUT.find(([, pattern]) => pattern.test(sql.replace(/'(?:[^']|'')*'/g, "''")));
+    if (found) throw new SqlError("unsupported", { name: found[0] });
+    throw e;
+  }
+};
+
+const perform = (db: Database, sql: string, dialect: Dialect, who: Who): Result => {
   const p = new Parser(read(sql, dialect), dialect, sql);
   const first = p.now.text.toUpperCase();
   if (!KNOWN.has(first)) {

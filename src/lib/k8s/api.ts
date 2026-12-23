@@ -46,6 +46,15 @@ export const create = <T extends KObject>(cluster: Cluster, object: T, options: 
   return cluster.find<T>(made.kind, made.metadata.namespace, made.metadata.name) ?? made;
 };
 
+/** Templates say `creationTimestamp: null`, which a merge takes for an order to remove it. It is no change. */
+const keepBlank = (old: KObject, next: KObject) => {
+  const templates = (o: KObject) => [o.spec?.template, o.spec?.jobTemplate, o.spec?.jobTemplate?.spec?.template].map((t) => t?.metadata as Loose | undefined);
+  const now = templates(next);
+  templates(old).forEach((before, i) => {
+    if (before?.creationTimestamp === null && now[i]) now[i]!.creationTimestamp = null;
+  });
+};
+
 /** Replace the spec, labels and data of an object. Its status stays what it is. */
 export const update = <T extends KObject>(cluster: Cluster, object: T, options: WriteOptions = {}): T => {
   const old = cluster.get<T>(object.kind, object.metadata.namespace, object.metadata.name);
@@ -57,6 +66,7 @@ export const update = <T extends KObject>(cluster: Cluster, object: T, options: 
   next.metadata = JSON.parse(JSON.stringify({ ...next.metadata, namespace: old.metadata.namespace, uid, resourceVersion, generation, creationTimestamp, deletionTimestamp, deletionGracePeriodSeconds, ownerReferences: next.metadata.ownerReferences ?? ownerReferences }));
   if (old.status !== undefined) (next as KObject).status = old.status;
   else delete (next as KObject).status;
+  keepBlank(old, next);
   applyDefaults(next);
   admitUpdate(cluster, old, next);
   const errors = [...validate(next), ...validateUpdate(old, next)];

@@ -64,6 +64,8 @@ describe("ports", () => {
   });
 
   it("nc tries them", () => {
+    run("echo 127.0.0.1 app.test | sudo tee -a /etc/hosts");
+    expect(run("ping -c 1 app.test | head -2")).toMatch(/^PING app.test \(127\.0\.0\.1\) 56\(84\) bytes of data\.\n64 bytes from app\.test \(127\.0\.0\.1\): /);
     expect(run("nc -zv localhost 22 80 2>&1 | grep -c succeeded")).toBe("2");
     expect(run("nc -zv localhost 22-23; nc -z localhost 81; echo $?; nc -z localhost 22; echo $?")).toBe(
       "Connection to localhost (127.0.0.1) 22 port [tcp/ssh] succeeded!\nnc: connect to localhost (127.0.0.1) port 23 (tcp) failed: Connection refused\n1\n0"

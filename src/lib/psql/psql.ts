@@ -292,6 +292,7 @@ export class Psql {
     try {
       const answer = yield* this.wait(describe ? session.describe(sql) : session.query(sql, data), session);
       this.status = answer.status;
+      if (!describe && /\bpg_sleep(_for|_until)?\s*\(/i.test(sql)) this.note("This PostgreSQL runs inside the page, where pg_sleep comes back at once instead of waiting.");
       return answer;
     } catch (e) {
       if (e instanceof PgError) {

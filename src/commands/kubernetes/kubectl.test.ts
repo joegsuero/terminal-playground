@@ -174,6 +174,10 @@ describe("kubectl apply, create and delete", () => {
     const { out, code } = run("kubectl diff -f manifests/deployment.yaml");
     expect(code).toBe(1);
     expect(out).toContain("-  replicas: 3\n+  replicas: 5");
+    // A manifest of --dry-run -o yaml has empty fields, which are no change either.
+    run("kubectl create deployment gen --image=nginx --dry-run=client -o yaml > gen.yaml; kubectl apply -f gen.yaml");
+    expect(run("kubectl diff -f gen.yaml")).toMatchObject({ code: 0, out: "" });
+    expect(run("kubectl apply -f gen.yaml; kubectl get rs -l app=gen --no-headers | wc -l").out).toBe("deployment.apps/gen unchanged\n1");
     expect(run("kubectl diff -f manifests/service.yaml")).toMatchObject({ code: 0, out: "" });
   });
 

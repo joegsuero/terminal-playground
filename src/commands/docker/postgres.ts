@@ -305,7 +305,8 @@ export class Psql {
       return was === null ? [err("WARNING:  there is no transaction in progress"), ...tag("COMMIT")].map((l) => ({ ...l, info: l.type === "error" })) : tag(back ? "ROLLBACK" : "COMMIT");
     }
     if (/^ROLLBACK/.test(words)) {
-      if (this.before !== null) this.cluster.write(this.database, JSON.parse(this.before));
+      if (this.before === null) return [{ ...err("WARNING:  there is no transaction in progress"), info: true }, ...tag("ROLLBACK")];
+      this.cluster.write(this.database, JSON.parse(this.before));
       [this.before, this.broken] = [null, false];
       return tag("ROLLBACK");
     }
