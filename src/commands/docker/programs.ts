@@ -5,16 +5,21 @@ import { FOREVER } from "@/lib/process";
 import { reply } from "@/lib/web";
 import type { Command } from "@/types/types";
 import { lines, parseFlags } from "@/commands/linux/util";
+import { apachePrograms } from "./apache";
 import { apps } from "./apps";
+import { caddyPrograms } from "./caddy";
 import { HELLO } from "./catalog";
 import { program } from "./databases";
+import { mongoPrograms, prepareMongo } from "./mongo";
 import { mysqlPrograms, prepareMysql } from "./mysql";
 import { nginx, NGINX_SETUP } from "./nginx";
 import { packageManagers } from "./packages";
 import { postgresPrograms, preparePostgres } from "./postgres";
+import { rabbitmqPrograms } from "./rabbitmq";
 import { redisPrograms } from "./redis";
 import { parseBytes } from "./util";
-import { say, serve, stamp, takes } from "./serve";
+import { say, serve, takes } from "./serve";
+import { prepareWordpress, webAppPrograms } from "./webApps";
 
 // ---- stress -------------------------------------------------------------------------
 
@@ -37,22 +42,6 @@ const stress = program("stress", "Keep the processor and the memory busy", funct
 
 // ---- The rest -----------------------------------------------------------------------
 
-const httpd = program("httpd-foreground", "Apache web server", function* (_args, session, io) {
-  const version = session.envVars.HTTPD_VERSION ?? "2.4.58";
-  const log = (text: string) => say(io.err, `[${new Date().toUTCString().replace(/,| GMT/g, "")}] ${text}`);
-  log(`[mpm_event:notice] [pid ${session.pid}:tid 1] AH00489: Apache/${version} (Unix) configured -- resuming normal operations`);
-  log(`[core:notice] [pid ${session.pid}:tid 1] AH00094: Command line: 'httpd -D FOREGROUND'`);
-  const answer = {
-    answer: ({ path, method, from }: { path: string; method: string; from: string }) => {
-      const file = session.getFile(`/usr/local/apache2/htdocs${path === "/" ? "/index.html" : path.split("?")[0]}`);
-      const res = file?.type === "file" ? reply(200, "text/html", file.content ?? "") : reply(404, "text/html", "<html><head>\n<title>404 Not Found</title>\n</head><body>\n<h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n</body></html>\n");
-      say(io.out, `${from} - - [${stamp.access()}] "${method} ${path} HTTP/1.1" ${res.status} ${res.body.length}`);
-      return res;
-    },
-  };
-  return yield* serve(session, 80, answer, () => log("[mpm_event:notice] AH00492: caught SIGWINCH, shutting down gracefully"));
-});
-
 /** The script of an image goes on as another user: a server does not run as root. */
 const become = (session: ContainerSession, name: string) => {
   const user = session.user.uid === 0 && findUser(session.vfs, name);
@@ -65,7 +54,7 @@ const become = (session: ContainerSession, name: string) => {
 const entrypoint = program("docker-entrypoint.sh", "Prepare the container and run its command", function* (args, session, io) {
   let command = args;
   // `docker run postgres -c max_connections=200` gives options to the server.
-  const own = ["postgres", "mysqld", "mariadbd", "redis-server"].find((p) => session.findBinary(p));
+  const own = ["postgres", "mysqld", "mariadbd", "redis-server", "mongod"].find((p) => session.findBinary(p));
   if (own && (args[0]?.startsWith("-") || (own === "redis-server" && args[0]?.endsWith(".conf")))) command = [own, ...args];
   let status: number;
   switch (command[0]) {
@@ -85,6 +74,19 @@ const entrypoint = program("docker-entrypoint.sh", "Prepare the container and ru
     case "redis-server":
       become(session, "redis");
       break;
+    case "mongod": {
+      const ready = prepareMongo(session, io, command);
+      if (!ready) return 1;
+      command = ready;
+      become(session, "mongodb");
+      break;
+    }
+    case "rabbitmq-server":
+      become(session, "rabbitmq");
+      break;
+    case "apache2-foreground":
+      if (session.vfs.isDir("/usr/src/wordpress")) prepareWordpress(session, io);
+      break;
     case undefined:
       return 0;
     default:
@@ -96,6 +98,14 @@ const entrypoint = program("docker-entrypoint.sh", "Prepare the container and ru
     return 127;
   }
   // It becomes the program: there is one process, and not two.
+  session.process.command = command.join(" ");
+  return yield* io.interpreter.call(command, io, { functions: false });
+});
+
+/** The registry's script: what it is given is a configuration to serve, or a command of the program. */
+const registryScript = program("entrypoint.sh", "Prepare the container and run its command", function* (args, session, io) {
+  if (!session.findBinary("registry")) return yield* entrypoint.run!(args, session, io);
+  const command = /\.ya?ml$/.test(args[0] ?? "") ? ["registry", "serve", ...args] : ["serve", "garbage-collect", "help"].includes(args[0]) || args[0]?.startsWith("-") ? ["registry", ...args] : args;
   session.process.command = command.join(" ");
   return yield* io.interpreter.call(command, io, { functions: false });
 });
@@ -119,8 +129,13 @@ export const programs: Record<string, Command> = {
   ...postgresPrograms,
   ...mysqlPrograms,
   ...redisPrograms,
-  "httpd-foreground": httpd,
+  ...mongoPrograms,
+  ...rabbitmqPrograms,
+  ...apachePrograms,
+  ...caddyPrograms,
+  ...webAppPrograms,
   "docker-entrypoint.sh": entrypoint,
+  "entrypoint.sh": registryScript,
   hello,
   stress,
 };
