@@ -14,6 +14,8 @@ import { ArithScope, evaluate } from "./arith";
 import { builtins } from "./builtins";
 import type { ConditionScope } from "./condition";
 import { Interpreter } from "./interpreter";
+import { Job, Jobs } from "./jobs";
+import { Machine, Process } from "./machine";
 import { modeToNumber, modeToString } from "./mode";
 import { Exit, Interrupt, LoopControl, Pause, rawText, Return, Running, Screen, ShellError } from "./process";
 import { ReplSession, ExecResult, CompletionResult, LiveStep } from "./repl";
@@ -36,7 +38,7 @@ const defaultEnv = (): Record<string, string> => ({
 });
 
 /** Modules in commands/linux that bash itself provides. */
-const SHELL_COMMANDS = new Set(["alias", "bg", "cd", "echo", "fg", "help", "history", "jobs", "kill", "printf", "pwd", "umask", "unalias"]);
+const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
 const KEYWORDS = new Set("if then elif else fi for while until do done case esac in function time { } ! [[ ]]".split(" "));
 
 export interface Located {
@@ -46,7 +48,11 @@ export interface Located {
   description: string;
 }
 
-let nextPid = 1200;
+/** A job as `jobs` lists it. */
+export const jobLine = (job: Job, mark = "+", pid = false): string => {
+  const state = job.state === "Done" && job.code !== 0 ? `Exit ${job.code}` : job.state;
+  return `[${job.id}]${mark}  ${pid ? `${job.process.pid} ` : ""}${state.padEnd(24)}${job.command}${job.state === "Running" ? " &" : ""}`;
+};
 
 export class ShellSession implements ReplSession {
   vfs: VirtualFileSystem;
@@ -81,20 +87,57 @@ export class ShellSession implements ReplSession {
   status?: number;
   /** Someone is at the keyboard: commands may wait and ask. */
   interactive = true;
-  readonly pid = nextPid++;
+  readonly machine: Machine;
+  readonly process: Process;
+  /** Commands left running with `&`. */
+  readonly jobs: Jobs;
+  /** Output of a job while the prompt is waiting. Set by the line editor. */
+  onOutput?: (lines: ExecResult["lines"]) => void;
   readonly startedAt = Date.now();
   lastBackgroundPid?: string;
   /** Commands `trap` left for a signal, or for EXIT. */
   traps: Record<string, string> = {};
 
+  private screen = new Screen();
   /** Lines typed so far of a command that is not complete yet. */
   private pending = "";
 
   constructor(vfs: VirtualFileSystem) {
     this.vfs = vfs;
     this.user = findUser(vfs, "user") ?? ROOT;
+    this.machine = Machine.of(vfs);
+    this.process = this.machine.start({ ppid: 812, user: this.user.name, tty: this.machine.newTerminal(), command: "-bash", memory: 5_208 });
+    this.jobs = new Jobs(
+      (job) => this.machine.end(job.process.pid),
+      () => {
+        const lines = this.screen.flush();
+        if (lines.length > 0) this.onOutput?.(lines);
+      }
+    );
     const startup = this.getFile(`${HOME}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
+  }
+
+  get pid(): number {
+    return this.process.pid;
+  }
+
+  /** A copy that can go its own way: what `&` runs its command in. */
+  fork(): ShellSession {
+    return Object.assign(Object.create(ShellSession.prototype), this, this.saveState(), { locals: [...this.locals] });
+  }
+
+  startJob(command: string, body: Running, announce?: (line: string) => void): void {
+    const process = this.machine.start({ ppid: this.pid, user: this.user.name, tty: this.process.tty, command });
+    const job = this.jobs.start(process, command, body, !announce);
+    this.lastBackgroundPid = String(process.pid);
+    announce?.(`[${job.id}] ${process.pid}`);
+    this.jobs.step(job);
+  }
+
+  close(): void {
+    this.jobs.stopAll();
+    this.machine.end(this.pid);
   }
 
   // ---- File-system facade (consumed by command modules) ------------------
@@ -472,7 +515,7 @@ export class ShellSession implements ReplSession {
 
   /** Public entry point: runs a line and records it in history. */
   execute(input: string): ExecResult {
-    if (!this.pending && !input.trim()) return { lines: [] };
+    if (!this.pending && !input.trim()) return { lines: this.jobNews() };
 
     let line = this.pending ? input : input.trim();
     let echo: string | undefined;
@@ -508,9 +551,14 @@ export class ShellSession implements ReplSession {
     this.lastExit = 130;
   }
 
+  /** [1]+  Done   sleep 5: said once, before the next prompt. */
+  private jobNews(): ExecResult["lines"] {
+    return this.jobs.finished().map((job) => ({ id: generateId(), type: "output", content: jobLine(job), timestamp: new Date() }));
+  }
+
   /** Start a program and run it until it ends or has to wait. */
   private launch(program: List): ExecResult {
-    const screen = new Screen();
+    const { screen } = this;
     const shell = new Interpreter(this, screen);
     const running = this.guarded(shell.list(program, { in: null, out: screen, err: screen.stderr }), screen);
 
@@ -518,6 +566,8 @@ export class ShellSession implements ReplSession {
     const step = (resume: () => IteratorResult<Pause, "exit" | void>): LiveStep => {
       const { done, value } = resume();
       const lines = screen.flush();
+      this.jobs.arm();
+      if (done) lines.push(...this.jobNews());
       if (done) return { lines, next: null, done: true, exit: value === "exit" || undefined, code: this.lastExit };
       const pause = value as Pause;
       return {

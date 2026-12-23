@@ -79,6 +79,17 @@ export class Interpreter {
       const before = list[i - 1]?.then;
       if ((before === "&&" && status !== 0) || (before === "||" && status === 0)) continue;
 
+      // `a && b &` leaves the whole chain running.
+      if (before !== "&&" && before !== "||") {
+        const end = list.findIndex((item, k) => k >= i && (item.then === ";" || item.then === "&"));
+        if (list[end]?.then === "&") {
+          this.background(list.slice(i, end + 1), io);
+          this.sh.lastExit = status = 0;
+          i = end;
+          continue;
+        }
+      }
+
       const tested = then === "&&" || then === "||";
       if (tested) this.conditional++;
       try {
@@ -90,6 +101,19 @@ export class Interpreter {
       if (status !== 0 && this.sh.options.has("e") && !tested && !pipeline.negate && this.conditional === 0) throw new Exit(status);
     }
     return status;
+  }
+
+  /** Run something without waiting for it, in a copy of the shell. */
+  private background(list: List, io: IO) {
+    const child = this.sh.fork();
+    const shell = new Interpreter(child, this.screen);
+    const items: List = list.map((item, i) => (i === list.length - 1 ? { ...item, then: ";" } : item));
+    const command = list.map((item) => item.pipeline.src + (item.then === "&" ? "" : ` ${item.then} `)).join("").trim();
+    // A job cannot read the keyboard.
+    const inner: IO = { ...io, in: io.in ?? new Input("") };
+    const announce = (line: string) => io.err.write({ ...rawText(line + "\n", "error"), info: true });
+    const body = shell.isolated(() => shell.list(items, inner), inner);
+    this.sh.startJob(command, body, this.sh.interactive && !this.sh.script ? announce : undefined);
   }
 
   *pipeline(p: Pipeline, io: IO): Running {

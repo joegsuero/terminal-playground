@@ -11,7 +11,7 @@ const TOPICS: [title: string, names: string][] = [
   ["Text", "cat tac head tail less grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs"],
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zip unzip"],
-  ["Processes", "ps top kill jobs fg bg wait sleep free uptime uname"],
+  ["Processes", "ps top kill pgrep pkill jobs fg wait sleep free uptime uname"],
   ["Network", "ping traceroute curl wget ssh scp"],
   ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq date man help clear exit"],
 ];
@@ -50,8 +50,8 @@ export const page = (name: string, description: string): string[] => {
 
 /** Descriptions of what the shell itself provides. */
 const BUILTINS: Record<string, string> = {
-  bg: "Continue a stopped job in the background", command: "Run a command, ignoring functions", exit: "Leave the shell, with a status",
-  export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", read: "Read a line into variables",
+  command: "Run a command, ignoring functions", exit: "Leave the shell, with a status",
+  jobs: "List what runs in the background", export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", read: "Read a line into variables",
   set: "Change how the shell behaves", source: "Run a script in this shell", test: "Check a condition", type: "Say what a name is",
   unset: "Forget a variable", wait: "Wait for the background jobs",
 };

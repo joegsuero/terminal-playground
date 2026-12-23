@@ -69,6 +69,13 @@ system, so `wc -l`, `>>` and `diff` need no special cases.
 `__fixtures__/bash-cases.json` holds scripts with the output and status a real
 bash gave them, and `interpreter.test.ts` holds the sandbox to them.
 
+## Processes and jobs
+
+`machine.ts` keeps the process table, one per file system, so panes see each
+other's processes. `cmd &` runs in a copy of the session (`fork()`), and
+`jobs.ts` moves it forward with timers while the prompt is free; its output
+reaches the pane through `onOutput`.
+
 ## Users and permissions
 
 `access.ts` decides from a file's owner, group and mode whether the session's

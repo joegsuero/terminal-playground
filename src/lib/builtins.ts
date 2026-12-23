@@ -6,8 +6,10 @@ import { printf } from "@/commands/linux/print";
 import { evaluate } from "./arith";
 import { check } from "./condition";
 import type { Interpreter } from "./interpreter";
+import type { Job } from "./jobs";
+import { jobLine } from "./ShellSession";
 import { isArray, itemsOf, keysOf, textOfVar, Value, withItem } from "./variables";
-import { Exit, IO, LoopControl, rawText, Return, Running, ShellError } from "./process";
+import { Exit, IO, Interrupt, LoopControl, rawText, Return, Running, ShellError } from "./process";
 
 export type Builtin = (args: string[], shell: Interpreter, io: IO) => Running<number | void>;
 
@@ -64,6 +66,25 @@ const declare = (cmd: string, args: string[], shell: Interpreter, io: IO, apply:
   }
   return status;
 };
+
+/** Let time pass until the job wants to go on, and move it. */
+function* turn(shell: Interpreter, job: Job): Running<void> {
+  yield { wait: Math.max(0, job.due - Date.now()) };
+  shell.sh.jobs.step(job);
+}
+
+/** Wait for a job as if it had been started without the `&`. */
+function* finish(shell: Interpreter, job: Job): Running {
+  try {
+    while (job.state === "Running") yield* turn(shell, job);
+  } catch (e) {
+    if (e instanceof Interrupt) shell.sh.jobs.kill(job, "INT");
+    shell.sh.jobs.forget(job);
+    throw e;
+  }
+  shell.sh.jobs.forget(job);
+  return job.code;
+}
 
 export const builtins: Record<string, Builtin> = {
   *":"() {},
@@ -370,8 +391,43 @@ export const builtins: Record<string, Builtin> = {
     shell.sh.arithScope.set(args[1], text);
   },
 
+  *jobs(args, shell, io) {
+    const all = shell.sh.jobs.all();
+    if (args.includes("-p")) all.forEach((j) => say(io, String(j.process.pid)));
+    else all.forEach((j, i) => say(io, jobLine(j, i === all.length - 1 ? "+" : i === all.length - 2 ? "-" : " ", args.includes("-l"))));
+    all.filter((j) => j.state !== "Running").forEach((j) => shell.sh.jobs.forget(j));
+  },
+  *fg(args, shell, io) {
+    const job = shell.sh.jobs.find(args[0] ?? "%+");
+    if (!job || job.state !== "Running") {
+      complain(shell, io, `fg: ${args[0] ?? "current"}: no such job`);
+      return 1;
+    }
+    say(io, job.command);
+    return yield* finish(shell, job);
+  },
+  *bg(args, shell, io) {
+    const job = shell.sh.jobs.find(args[0] ?? "%+");
+    complain(shell, io, job ? `bg: job ${job.id} already in background` : `bg: ${args[0] ?? "current"}: no such job`);
+    return Number(!job);
+  },
+  *wait(args, shell, io) {
+    let code = 0;
+    for (const spec of args.length > 0 ? args : shell.sh.jobs.running().map((j) => `%${j.id}`)) {
+      const job = shell.sh.jobs.find(spec);
+      if (!job) {
+        complain(shell, io, /^\d+$/.test(spec) ? `wait: pid ${spec} is not a child of this shell` : `wait: ${spec}: no such job`);
+        code = 127;
+        continue;
+      }
+      while (job.state === "Running") yield* turn(shell, job);
+      if (args.length > 0) code = job.code;
+      if (!shell.sh.interactive || shell.sh.script) shell.sh.jobs.forget(job);
+    }
+    return code;
+  },
+
   // Accepted so that scripts using them run; there is nothing to do here.
-  *wait() {},
   *hash() {},
   *ulimit(_args, _shell, io) {
     say(io, "unlimited");
