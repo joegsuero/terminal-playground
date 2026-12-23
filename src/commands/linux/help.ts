@@ -4,7 +4,7 @@ import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { STYLE } from "@/lib/screen/frame";
 import { page as showText } from "@/lib/screen/pager";
-import { gitManual } from "../git/pages";
+import { gitCode } from "../git/lazy";
 import { Manual, manual } from "./manual";
 import { err, lines } from "./util";
 
@@ -149,12 +149,14 @@ export const man: Command = {
     }
     let status = 0;
     const prompt = (name: string) => (line: number, atEnd: boolean) => ` Manual page ${name}(1) ${atEnd ? "(END)" : `line ${line}`} (press h for help or q to quit)`;
+    const git = names.some((n) => /^git/.test(n)) && session.findCommand("git") ? yield* gitCode(io) : null;
+    const gitManual = (name: string, styled: boolean) => git?.gitManual(name, styled) ?? null;
     // `man git rebase` is the page of git-rebase.
     const pages = names[0] === "git" && names.length === 2 && gitManual(`git-${names[1]}`, false) ? [`git-${names[1]}`] : names;
     for (const name of pages) {
       const description = describe(session, name);
       const command = session.findCommand(name);
-      const own = session.findCommand("git") ? gitManual(name, true) : null;
+      const own = gitManual(name, true);
       if (own) {
         if (!(yield* showText(own, session, io, { prompt: prompt(name) }))) io.write(lines(gitManual(name, false)!.trimEnd().split("\n")));
       } else if (!description) {

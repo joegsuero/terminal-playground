@@ -1,6 +1,5 @@
 /** What Tab offers: commands, options, files, variables, and what each command takes. */
-import { completeGit } from "@/commands/git/complete";
-import { pageNames } from "@/commands/git/pages";
+import { completeGit, pageNames } from "@/commands/git/lazy";
 import { manual } from "@/commands/linux/manual";
 import { listGroups, listUsers } from "./access";
 import type { CompletionResult } from "./repl";

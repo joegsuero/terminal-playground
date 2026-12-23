@@ -187,6 +187,10 @@ objects are kept uncompressed because the browser's storage is text. `xdiff.ts`,
 `merge3.ts` and `graph.ts` follow git's own algorithms so that hunks, conflicts and
 graphs come out equal; `__fixtures__/git-cases.json` holds what git 2.43 answered.
 
+git is more than a third of the code of the shell, so `lazy.ts` downloads it the first
+time someone types it, and the Git tab before it opens. The tests load it beforehand
+(`src/test/setup.ts`), because they look at the output at once.
+
 There is no network. `https://github.com/OWNER/REPO` is a bare repository in
 `/srv/git/github.com/OWNER/REPO.git`; `hosted.ts` writes the ready-made ones the
 first time someone asks for them. `GitTerminal` is a plain `ShellSession` on a
