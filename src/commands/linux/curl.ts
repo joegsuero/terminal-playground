@@ -5,7 +5,7 @@ import { unescape } from "@/lib/format";
 import { rawText } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import { strftime } from "@/lib/strftime";
-import { addressOf, ParsedUrl, parseUrl, WebResult } from "@/lib/web";
+import { addressOf, headersOf, ParsedUrl, parseUrl, WebResult } from "@/lib/web";
 import { baseName, err, info, lines, parseFlags, save } from "./util";
 
 export const AGENT = "curl/7.88.1";
@@ -25,8 +25,6 @@ const trouble = (u: ParsedUrl, res: WebResult & { error: string }, patience: num
   res.error === "dns" ? `curl: (6) Could not resolve host: ${u.host}`
   : res.error === "timeout" ? `curl: (28) Failed to connect to ${u.host} port ${u.port} after ${patience * 1000 + 2} ms: Couldn't connect to server`
   : REASON[res.error] ?? `curl: (7) Failed to connect to ${u.host} port ${u.port} after 0 ms: Couldn't connect to server`;
-
-const title = (name: string) => name.toLowerCase().replace(/(^|-)([a-z])/g, (_, dash, c) => dash + c.toUpperCase());
 
 export const curl: Command = {
   name: "curl",
@@ -95,18 +93,12 @@ export const curl: Command = {
     if (o.get("oauth2-bearer") !== undefined) base.Authorization = `Bearer ${o.get("oauth2-bearer")}`;
     if (o.get("e") !== undefined) base.Referer = o.get("e")!;
     if (o.get("b") !== undefined) base.Cookie = o.get("b")!;
-    for (const h of o.all("H")) {
-      const [name, value] = h.split(/:\s*(.*)/s);
-      // "Name:" takes a header away.
-      if (value) base[title(name)] = value;
-      else delete base[title(name)];
-    }
     const head = o.has("I");
     const asked = o.get("X");
     const outputs = o.all("o");
 
     for (const [i, given] of urls.entries()) {
-      const headers = { ...base };
+      const headers = headersOf(o.all("H"), base);
       let method = asked ?? (head ? "HEAD" : o.has("T") ? "PUT" : sends ? "POST" : "GET");
       let u = parseUrl(given);
       if (!u) {
@@ -139,7 +131,7 @@ export const curl: Command = {
         said.push(
           `*   Trying ${ip}:${u.port}...`, `* Connected to ${u.host} (${ip}) port ${u.port} (#0)`,
           ...(low ? ["* ALPN: offers h2,http/1.1", "* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384", "* ALPN: server accepted h2", "* Server certificate:", `*  subject: CN=${u.host}`, "*  SSL certificate verify ok.", "* using HTTP/2"] : []),
-          `> ${method} ${u.path} ${version}`, `> Host: ${authority}`, ...Object.entries(headers).map(([k, v]) => `> ${low ? k.toLowerCase() : k}: ${v}`), "> ", ...answerLines.map((l) => `< ${l}`)
+          `> ${method} ${u.path} ${version}`, `> Host: ${headers.Host ?? authority}`, ...Object.entries(headers).filter(([k]) => k !== "Host").map(([k, v]) => `> ${low ? k.toLowerCase() : k}: ${v}`), "> ", ...answerLines.map((l) => `< ${l}`)
         );
         if (head || o.has("i")) shown += answerLines.join("\n") + "\n";
         const to = res.headers?.Location;

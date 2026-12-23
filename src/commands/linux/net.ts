@@ -2,7 +2,7 @@
 import { listGroups, listUsers } from "@/lib/access";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
-import { addressOf, parseUrl } from "@/lib/web";
+import { addressOf, isPublicName, parseUrl } from "@/lib/web";
 import { strftime } from "@/lib/strftime";
 import type { Command } from "@/types/types";
 import { Listening, listening, serviceName } from "./sockets";
@@ -19,7 +19,7 @@ export const resolve = (session: ShellSession, name: string): string | null => {
   if (name === "localhost" || name === session.envVars.HOSTNAME) return "127.0.0.1";
   const near = session.lookup(name);
   if (near) return near.ip;
-  return name.includes(".") && !session.offline && !name.endsWith(".invalid") ? addressOf(name) : null;
+  return isPublicName(name) && !session.offline ? addressOf(name) : null;
 };
 
 /** The addresses of this computer that others know: not 127.0.0.1, nor the 127.0.1.1 its name has. */
@@ -84,7 +84,7 @@ export const nslookup: Command = {
       session.status = 1;
       return lines([head, `** server can't find ${name}: NXDOMAIN`]);
     }
-    return lines([head, `Non-authoritative answer:\nName:\t${name}\nAddress: ${ip}`]);
+    return lines([head, `Non-authoritative answer:\n${(near?.all ?? [ip]).map((a) => `Name:\t${near?.full ?? name}\nAddress: ${a}`).join("\n")}`]);
   },
 };
 

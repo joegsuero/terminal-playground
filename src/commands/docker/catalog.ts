@@ -167,7 +167,10 @@ export const tagExists = (repository: string, tag: string): boolean => {
   const major = Number(tag.match(/^v?(\d+)/)?.[1]);
   const newest = Number(entry.version.split(".")[0]);
   // Of the images it only knows by name, it does not know the newest version either.
-  return fits && !(Object.hasOwn(CATALOG, officialName(repository)) && major > newest + 4);
+  const known = Object.hasOwn(CATALOG, officialName(repository));
+  // nginx:1.161, as in the documentation of Kubernetes: nobody gets that far in one major version.
+  const [minor, last] = [tag, entry.version].map((v) => Number(v.match(/^v?\d+\.(\d+)/)?.[1] ?? 0));
+  return fits && !(known && (major > newest + 4 || (major === newest && minor > last + 60)));
 };
 
 /** What `docker search` says about each image. */

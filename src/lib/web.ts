@@ -48,6 +48,18 @@ export interface ParsedUrl {
   headers?: Record<string, string>;
 }
 
+/** "x-token: 1" as a client is given them -> { "X-Token": "1" }, over the ones it sends anyway. "Name:" takes one away. */
+export const headersOf = (given: string[], base: Record<string, string>): Record<string, string> => {
+  const headers = { ...base };
+  for (const h of given) {
+    const [name, value] = h.split(/:\s*(.*)/s);
+    const usual = name.toLowerCase().replace(/(^|-)([a-z])/g, (_, dash, c) => dash + c.toUpperCase());
+    if (value) headers[usual] = value;
+    else delete headers[usual];
+  }
+  return headers;
+};
+
 /** "example.com/a?b" -> host, port and path. null when there is no host. */
 export const parseUrl = (url: string): ParsedUrl | null => {
   const m = url.match(/^(?:(https?):\/\/)?([^/:?#]+)(?::(\d+))?([/?][^#]*)?/i);
@@ -144,6 +156,10 @@ export interface Host {
   ip: string;
   /** What a reverse lookup of the address says. "" when nothing. */
   name: string;
+  /** The whole name, when what was asked for is a short form of it. */
+  full?: string;
+  /** Every address, when it has several. */
+  all?: string[];
 }
 
 export type WebResult = WebResponse | { error: "dns" | "refused" | "empty" | "reset" | "timeout" };
@@ -158,16 +174,21 @@ export const LOCAL = /^(localhost|ip6-localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/
 export const askServer = (server: Server | "asleep" | undefined, url: ParsedUrl, method: string, data: string | undefined, from: string): WebResult => {
   if (server === "asleep") return { error: "timeout" };
   if (!server || (server.local && from !== "127.0.0.1")) return { error: "refused" };
-  const host = url.port === 80 ? url.host : `${url.host}:${url.port}`;
+  const host = url.headers?.Host ?? (url.port === 80 ? url.host : `${url.host}:${url.port}`);
   const login = url.headers?.Authorization?.match(/^Basic (.+)$/)?.[1];
   const user = login && fromBytes(decodeBase(BASES.base64, login).bytes);
   return server.answer({ method, path: url.path, host, data, from, agent: url.headers?.["User-Agent"] ?? "curl/7.88.1", user }) ?? { error: "empty" };
 };
 
+/** Endings of names that exist, besides the ones of countries. */
+const TOP = /\.(com|org|net|edu|gov|mil|int|info|biz|io|dev|app|ai|co|sh|cloud|xyz|tech|site|online|blog|page|test|example|[a-z]{2})$/;
+/** Whether a name can be one of the internet: `web.default` is not. */
+export const isPublicName = (host: string) => TOP.test(host.toLowerCase());
+
 /** Request a URL from the simulated internet. */
 export const request = (u: ParsedUrl, method = "GET", data?: string): WebResult => {
   if (u.host === "localhost" || u.host.startsWith("127.")) return { error: "refused" };
-  if (!u.host.includes(".") || u.host.endsWith(".invalid")) return { error: "dns" };
+  if (!/^\d+(\.\d+){3}$/.test(u.host) && !isPublicName(u.host)) return { error: "dns" };
   if (u.host === "httpbin.org") return httpbin(u, method, data);
   if (/^(www\.)?example\.(com|org|net)$/.test(u.host)) {
     return u.path === "/" || u.path === "/index.html" ? reply(200, "text/html", EXAMPLE_PAGE) : reply(404, "text/html", EXAMPLE_PAGE);
