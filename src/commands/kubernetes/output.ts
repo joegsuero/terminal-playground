@@ -2,7 +2,9 @@
 import { apiVersionOf, resourceOf, shownKind } from "@/lib/k8s/resources";
 import type { KObject, Loose } from "@/lib/k8s/types";
 import { toYaml } from "@/lib/yaml";
-import { Context, fail, KubectlError, notSimulated } from "./context";
+import { applyFormat } from "@/commands/docker/template";
+import { DockerError } from "@/commands/docker/util";
+import { Context, fail, KubectlError } from "./context";
 import { tableOf } from "./format";
 import { jsonpath, valuesAt } from "./jsonpath";
 
@@ -33,6 +35,16 @@ const columns = (spec: string, items: KObject[], header: boolean): string => {
 /** A map or a list as Go prints it: map[a:1 b:2]. */
 export const goText = (v: Loose): string => (Array.isArray(v) ? `[${v.map(goText).join(" ")}]` : v && typeof v === "object" ? `map[${Object.keys(v).sort().map((k) => `${k}:${goText(v[k])}`).join(" ")}]` : v === null || v === undefined ? "<nil>" : String(v));
 
+/** {{"\n"}} is the usual way to end a line here. The rest is what `docker --format` reads too. */
+const goTemplate = (template: string, o: Loose): string => {
+  try {
+    return applyFormat(template.replace(/\{\{\s*("(?:\\.|[^"\\])*")\s*\}\}/g, (_, text: string) => JSON.parse(text)), o);
+  } catch (e) {
+    if (!(e instanceof DockerError)) throw e;
+    return fail(`error executing template "${template}": ${e.message}`, e.note);
+  }
+};
+
 /** Print objects in any format but a table. `single`: one was asked for by its name, so there is no list around it. */
 export const printObjects = (ctx: Context, output: string, items: KObject[], single: boolean, options: { header?: boolean } = {}): void => {
   const whole = single ? items[0] : listOf(items);
@@ -58,7 +70,10 @@ export const printObjects = (ctx: Context, output: string, items: KObject[], sin
       if (!rest) fail("custom-columns format specified but no custom columns given");
       return ctx.out(columns(rest, items, options.header !== false));
     }
-    case "go-template": case "go-template-file": case "template": case "templatefile": return notSimulated("-o go-template");
+    case "go-template": case "go-template-file": case "template": case "templatefile": {
+      const template = rest ?? ctx.flags.get("template") ?? fail("template format specified but no template given");
+      return ctx.raw(goTemplate(format.endsWith("file") ? file() : template, sorted(whole)));
+    }
     default: throw new KubectlError(`unable to match a printer suitable for the output format "${format}", allowed formats are: ${KNOWN}`);
   }
 };
