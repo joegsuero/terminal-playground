@@ -3,7 +3,7 @@
  * and whether the command they just ran completes that step.
  *
  * Steps are validated, not clicked through: the store's `lastRun` is checked
- * against the step's expected command with `commandMatches`. A matching line
+ * against the step's expected command with `stepMatches`. A matching line
  * completes the step even when the simulator answered with an error (some
  * Docker lessons use commands the engine does not implement yet); the guide
  * says so instead of leaving the learner stuck.
@@ -16,7 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Lesson } from "@/types/types";
-import { commandMatches } from "@/lib/lessonCheck";
+import { stepMatches } from "@/lib/lessonCheck";
 import { useTerminalStore } from "@/store/terminalStore";
 import type { ReadyEnvironmentId } from "@/lib/environments";
 
@@ -128,7 +128,7 @@ export const useLessonRunner = (
     seenSeq.current = lastRun.seq;
     if (stepState.kind === "done") return; // already advancing
 
-    if (!commandMatches(lastRun.line, expected)) {
+    if (!stepMatches(env, lastRun.line, expected)) {
       setStepState({ kind: "mismatch", line: lastRun.line });
       return;
     }
