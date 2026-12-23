@@ -56,6 +56,16 @@ describe("docker run: the process", () => {
 });
 
 describe("the programs of an image", () => {
+  it("are files, and every one of them runs", () => {
+    for (const image of ["alpine", "debian", "node:20-alpine"]) {
+      run(`docker pull -q ${image}`);
+      const script = 'IFS=:; n=0; for d in $PATH; do for f in $d/*; do n=$((n+1)); [ -e $f ] && ${f##*/} --help < /dev/null 2>&1 | grep -E ": (not found|Permission denied)|cannot execute"; done; done; [ $n -gt 140 ] && echo done';
+      expect(run(`docker run --rm ${image} sh -c '${script}'`).out).toBe("done");
+    }
+    expect(run("docker run --rm alpine readlink /bin/ls /usr/bin/wc").out).toBe("/bin/busybox\n/bin/busybox");
+    expect(run("docker run --rm alpine busybox echo hi; docker run --rm alpine busybox gcc")).toMatchObject({ out: "hi", err: "gcc: applet not found", code: 127 });
+  });
+
   it("Alpine has BusyBox's ps and adduser", () => {
     run("docker run -d --name one alpine sleep 100");
     expect(run("docker exec one ps").out).toBe("PID   USER     TIME  COMMAND\n    1 root      0:00 sleep 100\n    7 root      0:00 ps");

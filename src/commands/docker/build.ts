@@ -369,7 +369,7 @@ class Builder {
       }
       const entries = x.name === "ADD" ? unpackTar(gunzip(item.content ?? "") ?? item.content ?? "") : null;
       if (entries) {
-        for (const e of entries) place(`${inside}/${e.path.replace(/\/$/, "")}`, { ...item, type: e.path.endsWith("/") ? "directory" : "file", content: e.content, permissions: e.permissions, size: e.content?.length ?? 0 });
+        for (const e of entries) place(`${inside}/${e.path.replace(/\/$/, "")}`, { ...item, type: e.path.endsWith("/") ? "directory" : e.target !== undefined ? "link" : "file", target: e.target, content: e.content, permissions: e.permissions, size: e.content?.length ?? 0 });
         continue;
       }
       place(intoDirectory ? `${inside}/${p.split("/").pop()}` : clean, item);

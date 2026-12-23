@@ -4,12 +4,12 @@
  */
 import { generic, programs } from "@/commands/docker/programs";
 import { busybox } from "@/commands/docker/busybox";
-import { installHint, OPTIONAL } from "@/commands/docker/packages";
+import { BUSYBOX, installHint } from "@/commands/docker/packages";
 import type { Os } from "@/commands/docker/catalog";
 import type { Command } from "@/types/types";
 import type { Machine } from "./machine";
 import type { User } from "./access";
-import { ShellSession } from "./ShellSession";
+import { SHELL_COMMANDS, ShellSession } from "./ShellSession";
 import { BINARY, VirtualFileSystem } from "./vfs";
 import type { Host, ParsedUrl, WebResult } from "./web";
 
@@ -65,20 +65,20 @@ export class ContainerSession extends ShellSession {
     return dirs.map((d) => `${d}/${name}`).find((p) => this.vfs.stat(p)?.content?.startsWith(BINARY));
   }
 
+  /** Whether a program is a link to BusyBox, which has its own version of many. */
+  isApplet(path: string): boolean {
+    return this.vfs.resolve(path) === BUSYBOX;
+  }
+
   findCommand(name: string): Command | undefined {
     const path = this.findBinary(name);
     const base = name.split("/").pop()!;
-    if (path && this.vfs.stat(path)!.content!.startsWith(`${BINARY}service`)) return generic(base);
-    // An image without a shell (FROM scratch) has none of the usual tools either.
-    if (!path && !this.vfs.stat("/bin/sh")) return undefined;
-    if (Object.hasOwn(programs, base)) return path ? programs[base] : undefined;
-    if (name.includes("/") && !path) return undefined;
-    if (OPTIONAL.has(base) && !path) return undefined;
-    if (this.os === "alpine") {
-      if (Object.hasOwn(busybox, base)) return busybox[base];
-      if (/^(apt|dpkg|chage$|gpasswd$|users$|visudo$)/.test(base)) return undefined;
-    }
-    return super.findCommand(base);
+    // What the shell does by itself, where there is one: an image FROM scratch has nothing.
+    if (!path) return SHELL_COMMANDS.has(name) && !name.startsWith("__") && this.vfs.stat("/bin/sh") ? super.findCommand(name) : undefined;
+    if (this.vfs.stat(path)!.content!.startsWith(`${BINARY}service`)) return generic(base);
+    if (Object.hasOwn(programs, base)) return programs[base];
+    if (Object.hasOwn(busybox, base) && this.isApplet(path)) return busybox[base];
+    return super.findCommand(base === "ash" ? "sh" : base);
   }
 
   get commandNames(): string[] {

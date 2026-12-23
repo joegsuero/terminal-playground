@@ -39,6 +39,13 @@ describe("links in containers", () => {
     expect(run("docker run --rm t sh -c 'readlink /site/home; cat /site/home; [ -L /top ] || cat /top'")).toBe("index.html\nhi\nhi");
   });
 
+  it("survive docker export, docker import and ADD of an archive", () => {
+    run("docker exec box ln -s /etc/alpine-release /version; docker export box > box.tar; docker import box.tar flat");
+    expect(run("docker run --rm flat readlink /version")).toBe("/etc/alpine-release");
+    run("mkdir site; echo hi > site/a; ln -s a site/b; tar -czf site.tgz site; printf 'FROM alpine\\nADD site.tgz /\\n' > Dockerfile; docker build -q -t t .");
+    expect(run("docker run --rm t sh -c 'readlink /site/b; cat /site/b'")).toBe("a\nhi");
+  });
+
   it("a folder shared through a link is the real one", () => {
     run("mkdir real; echo hi > real/f; ln -s real shared");
     expect(run('docker run --rm -v "$PWD/shared:/x" alpine cat /x/f')).toBe("hi");

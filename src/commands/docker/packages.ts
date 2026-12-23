@@ -4,28 +4,57 @@
  * adding it, is part of learning Docker.
  */
 import type { ContainerSession } from "@/lib/ContainerSession";
-import { findPackage, PACKAGES as ALL } from "@/lib/packages";
+import { directoryOf, findPackage, PACKAGES as ALL } from "@/lib/packages";
+import { BUILTIN_PROGRAMS } from "@/lib/ShellSession";
 import { BINARY, newFile } from "@/lib/vfs";
 import type { Command } from "@/types/types";
+import { commands } from "@/commands/linux";
 import { configure } from "@/commands/linux/packages";
 import { err, info, lines, parseFlags } from "@/commands/linux/util";
 import type { Os } from "./catalog";
 
-/** What an image may lack: a package, with the programs it and what it needs bring. */
-const PACKAGES: { deb: string; apk?: string; programs: string[] }[] = ALL.filter((p) => !p.special && (!p.essential || p.name === "bash")).map((p) => ({
+interface ImagePackage {
+  deb: string;
+  apk: string;
+  /** What it brings, with what it needs. */
+  programs: string[];
+  /** Every Debian has it. */
+  base: boolean;
+}
+
+/** Packages of a Debian image that it could work without. */
+const USUAL = ["adduser", "apt", "mount", "sysvinit-utils"];
+const PACKAGES: ImagePackage[] = ALL.filter((p) => !p.special).map((p) => ({
   deb: p.name,
-  apk: p.apk,
+  apk: p.apk ?? p.name,
   programs: [p, ...(p.depends ?? []).flatMap((d) => findPackage(d) ?? [])].filter((x) => !x.essential || x === p).flatMap((x) => x.programs),
+  base: Boolean(p.essential) || USUAL.includes(p.name),
 }));
 
-/** Programs of the shell that an image only has when something put them there. */
-export const OPTIONAL = new Set(PACKAGES.flatMap((p) => p.programs));
-/** The ones BusyBox brings, so Alpine has them from the start. */
-export const BUSYBOX = ["wget", "ping", "traceroute", "vi", "less", "ps", "top", "free", "uptime", "pgrep", "pkill", "unzip", "nslookup", "netstat", "watch", "killall", "pstree", "crontab"];
+/** The commands BusyBox has inside, by the directory where Alpine has a link for each. */
+const APPLETS: Record<string, string> = {
+  "/bin": "arch ash base64 cat chgrp chmod chown cp date dd df dmesg echo egrep false fgrep grep gunzip gzip hostname kill ln ls mkdir mktemp more mount mv netstat nice pidof ping printenv ps pwd rev rm rmdir run-parts sed sh sleep stat su sync tar touch true umount uname watch zcat",
+  "/sbin": "ifconfig ip",
+  "/usr/sbin": "addgroup adduser delgroup deluser",
+  "/usr/bin": "[ awk basename bc bunzip2 bzcat bzip2 cal cksum clear cmp comm crontab cut diff dirname dos2unix du env expand expr factor find fold free fuser groups hd head hexdump id install killall last less logger lsof md5sum nc nl nohup nproc nslookup od passwd paste pgrep pkill pstree readlink realpath renice seq setsid sha1sum sha256sum sha512sum shred shuf sort split strings tac tail tee test timeout top tr traceroute tree truncate tty unexpand uniq unix2dos unlink unxz unzip uptime vi wc wget which who whoami whois xargs xxd xzcat yes",
+};
+export const BUSYBOX = "/bin/busybox";
+
+const SHELLS = new Set(["sh", "ash", "bash"]);
+const runs = (name: string) => Object.hasOwn(commands, name) || BUILTIN_PROGRAMS.includes(name) || SHELLS.has(name);
+
+/** The programs of an image without anything of its own: path -> the program it is a link to, or null. */
+export const systemPrograms = (os: Os): [path: string, target: string | null][] => {
+  if (os === "alpine")
+    return [[BUSYBOX, null], ["/sbin/apk", null], ["/usr/bin/getent", null], ...Object.entries(APPLETS).flatMap(([dir, names]) => names.split(" ").filter(runs).map((n): [string, string] => [`${dir}/${n}`, BUSYBOX]))];
+  return PACKAGES.filter((p) => p.base).flatMap((p) => p.programs).filter((n) => runs(n) || Object.hasOwn(packageManagers, n)).map((n) => [`${directoryOf(n)}/${n}`, null]);
+};
+/** The applets the playground can run. */
+export const applets = () => Object.values(APPLETS).flatMap((names) => names.split(" ")).filter(runs).sort();
 
 const packageOf = (program: string, os: Os): string | undefined => {
-  const p = PACKAGES.find((x) => ALL.find((y) => y.name === x.deb)!.programs.includes(program));
-  return p && (os === "alpine" ? p.apk ?? p.deb : p.deb);
+  const p = PACKAGES.find((x) => findPackage(x.deb)!.programs.includes(program));
+  return p && (os === "alpine" ? p.apk : p.base ? undefined : p.deb);
 };
 
 /** How to get a program that is missing. */
@@ -47,8 +76,12 @@ const addTo = (session: ContainerSession, path: string, names: string[]) => {
 };
 const has = (session: ContainerSession, path: string, name: string) => (session.getFile(path)?.content ?? "").split("\n").includes(name);
 
-const install = (session: ContainerSession, { deb, programs }: (typeof PACKAGES)[number]) => {
-  for (const p of programs) if (!session.findBinary(p)) session.vfs.put(`/usr/bin/${p}`, executable());
+const install = (session: ContainerSession, { deb, programs }: ImagePackage) => {
+  for (const p of programs) {
+    const found = session.findBinary(p);
+    // It takes the place of what BusyBox has with that name.
+    if (!found || session.isApplet(found)) session.vfs.put(`${found?.startsWith("/usr/") ? found : `/usr/bin/${p}`}`, executable());
+  }
   configure(session, findPackage(deb)!);
 };
 
@@ -76,7 +109,7 @@ const aptGet: Command = {
           session.status = 100;
           return [...head, err(missing.map((n) => `E: Unable to locate package ${n}`).join("\n"))];
         }
-        const fresh = found.filter((p) => !has(session, INSTALLED, p!.deb));
+        const fresh = found.filter((p) => !p!.base && !has(session, INSTALLED, p!.deb));
         fresh.forEach((p) => install(session, p!));
         addTo(session, INSTALLED, fresh.map((p) => p!.deb));
         if (quiet) return [];
@@ -92,7 +125,7 @@ const aptGet: Command = {
       }
       case "remove":
       case "purge":
-        names.flatMap((n) => PACKAGES.find((p) => p.deb === n)?.programs ?? []).forEach((p) => session.vfs.remove(`/usr/bin/${p}`));
+        names.flatMap((n) => PACKAGES.find((p) => p.deb === n && !p.base)?.programs ?? []).forEach((p) => session.vfs.remove(`/usr/bin/${p}`));
         return lines([`0 upgraded, 0 newly installed, ${names.length} to remove and 0 not upgraded.`]);
       case "clean":
       case "autoclean":
@@ -113,21 +146,22 @@ const apk: Command = {
   execute: (args, session: ContainerSession) => {
     const f = parseFlags(args, { bool: "Uuq", value: "t", long: ["no-cache", "update", "quiet"], longValue: ["virtual"] });
     const [action, ...names] = f.operands;
-    const fetched = lines(["fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/main/x86_64/APKINDEX.tar.gz", "fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/community/x86_64/APKINDEX.tar.gz"]);
+    const fetched = f.has("q", "quiet") ? [] : lines(["fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/main/x86_64/APKINDEX.tar.gz", "fetch https://dl-cdn.alpinelinux.org/alpine/v3.19/community/x86_64/APKINDEX.tar.gz"]);
     const count = () => 15 + (session.getFile(WORLD)?.content ?? "").split("\n").filter(Boolean).length;
     if (action === "update") return [...fetched, ...lines(["OK: 22983 distinct packages available"])];
     if (action === "info") return lines((session.getFile(WORLD)?.content ?? "").split("\n").filter(Boolean));
     if (action === "add") {
-      const found = names.map((n) => PACKAGES.find((p) => (p.apk ?? p.deb) === n.split("=")[0]));
+      const found = names.map((n) => PACKAGES.find((p) => p.apk === n.split("=")[0]));
       const missing = names.filter((_, i) => !found[i]);
       if (missing.length > 0) return [...fetched, err(`ERROR: unable to select packages:\n${missing.map((n) => `  ${n} (no such package):\n    required by: world[${n}]`).join("\n")}`)];
-      const fresh = found.filter((p) => !has(session, WORLD, p!.apk ?? p!.deb));
+      const fresh = found.filter((p) => !has(session, WORLD, p!.apk));
       fresh.forEach((p) => install(session, p!));
-      addTo(session, WORLD, fresh.map((p) => p!.apk ?? p!.deb));
-      return [...fetched, ...lines([...fresh.map((p, i) => `(${i + 1}/${fresh.length}) Installing ${p!.apk ?? p!.deb}`), ...(fresh.length > 0 ? ["Executing busybox-1.36.1-r15.trigger"] : []), `OK: ${8 + fresh.length * 3} MiB in ${count()} packages`])];
+      addTo(session, WORLD, fresh.map((p) => p!.apk));
+      if (f.has("q", "quiet")) return [];
+      return [...fetched, ...lines([...fresh.map((p, i) => `(${i + 1}/${fresh.length}) Installing ${p!.apk}`), ...(fresh.length > 0 ? ["Executing busybox-1.36.1-r15.trigger"] : []), `OK: ${8 + fresh.length * 3} MiB in ${count()} packages`])];
     }
     if (action === "del") {
-      names.flatMap((n) => PACKAGES.find((p) => (p.apk ?? p.deb) === n)?.programs ?? []).forEach((p) => session.vfs.remove(`/usr/bin/${p}`));
+      names.flatMap((n) => PACKAGES.find((p) => p.apk === n)?.programs ?? []).forEach((p) => session.vfs.remove(`/usr/bin/${p}`));
       return lines(names.map((n, i) => `(${i + 1}/${names.length}) Purging ${n}`));
     }
     return [info("apk-tools 2.14.0, compiled for x86_64.\n\nusage: apk [<OPTIONS>...] COMMAND [<ARGUMENTS>...]\n\n  add  del  info  update")];

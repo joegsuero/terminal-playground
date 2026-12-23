@@ -50,11 +50,11 @@ const defaultEnv = (): Record<string, string> => ({
 });
 
 /** Modules in commands/linux that bash itself provides. */
-export const SHELL_COMMANDS = new Set(["alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
+export const SHELL_COMMANDS = new Set(["__git_ps1", "alias", "cd", "echo", "help", "history", "kill", "printf", "pwd", "umask", "unalias"]);
 /** Of those, the ones that are also programs, for `env`, `xargs` or `sudo` to run. */
 const BOTH = new Set(["echo", "kill", "printf", "pwd"]);
 /** Programs that builtins.ts has the code of. */
-const BUILTIN_PROGRAMS = ["[", "false", "test", "true"];
+export const BUILTIN_PROGRAMS = ["[", "false", "test", "true"];
 
 export interface Located {
   kind: "alias" | "keyword" | "function" | "builtin" | "file";
