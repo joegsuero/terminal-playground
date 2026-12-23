@@ -30,8 +30,10 @@ import { echo, printf, seq } from "./print";
 import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
 import { env, printenv } from "./env";
 import { chgrp, chmod, chown, cp, mkdir, mv, rm, rmdir, touch, umask } from "./manage";
-import { groupadd, groups, id, last, su, sudo, useradd, userdel, usermod, users, w, who, whoami } from "./users";
+import { groups, id, last, users, w, who, whoami } from "./users";
+import { addgroup, adduser, chage, delgroup, deluser, gpasswd, groupadd, groupdel, passwd, useradd, userdel, usermod } from "./accounts";
 import { crontab, runParts } from "./cron";
+import { su, sudo, visudo } from "./sudo";
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
@@ -95,6 +97,15 @@ export const commands: Record<string, Command> = {
   userdel: userdel,
   usermod: usermod,
   groupadd: groupadd,
+  groupdel,
+  adduser,
+  deluser,
+  addgroup,
+  delgroup,
+  gpasswd,
+  passwd,
+  chage,
+  visudo,
   who,
   w,
   last,

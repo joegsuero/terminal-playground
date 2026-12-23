@@ -111,7 +111,7 @@ describe("sudo and su", () => {
     expect(run("whoami; pwd; touch mine; stat -c %U mine")).toBe("ana\n/home/ana\nana");
     expect(run("sudo ls")).toBe("ana is not in the sudoers file.");
     run("exit");
-    expect(run("sudo userdel -r ana; ls /home")).toBe("user");
+    expect(run("sudo userdel -r ana; ls /home")).toBe("userdel: ana mail spool (/var/mail/ana) not found\nuser");
   });
 
   it("the sticky bit protects files in /tmp", () => {

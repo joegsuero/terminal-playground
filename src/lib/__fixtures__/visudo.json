@@ -1,0 +1,17 @@
+{
+  "user ALL=(ALL ALL": "FILE:2:15: syntax error\nuser ALL=(ALL ALL\n              ^~~",
+  "user ALL": "FILE:2:9: syntax error\nuser ALL\n        ^",
+  "user ALL=(ALL) ls": "FILE:2:16: expected a fully-qualified path name\nuser ALL=(ALL) ls\n               ^~",
+  "user ALL=(ALL:ALL) NOPASSWD ALL": "FILE:2:29: syntax error\nuser ALL=(ALL:ALL) NOPASSWD ALL\n                            ^~~",
+  "usr": "FILE:2:4: syntax error\nusr\n   ^",
+  "user ALL=(ALL:ALL) ALL,": "FILE:2:24: syntax error\nuser ALL=(ALL:ALL) ALL,\n                       ^",
+  "%dev ALL=(root) NOPASWD: ALL": "FILE:2:29: syntax error\n%dev ALL=(root) NOPASWD: ALL\n                            ^",
+  "user ALL = (root) /usr/bin/apt, /bin/ls extra": "FILE: parsed OK",
+  "@include": "FILE:2:9: syntax error\n@include\n        ^",
+  "User_Alias a = bob": "FILE:2:12: syntax error\nUser_Alias a = bob\n           ^",
+  "user ALL=(ALL) NOPASSWD:ALL": "FILE: parsed OK",
+  "user ALL=(ALL) NOPASSWD:/usr/bin/systemctl restart nginx, /usr/bin/ls *": "FILE: parsed OK",
+  "user: ALL": "FILE:2:5: syntax error\nuser: ALL\n    ^",
+  "user ALL=(ALL) ALL ALL": "FILE:2:20: syntax error\nuser ALL=(ALL) ALL ALL\n                   ^~~",
+  "user ALL=(ALL) /usr/bin/x:y": "FILE:2:28: syntax error\nuser ALL=(ALL) /usr/bin/x:y\n                           ^"
+}

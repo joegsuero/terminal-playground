@@ -9,7 +9,8 @@ import { err, lines } from "./util";
 
 const TOPICS: [title: string, names: string][] = [
   ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find locate updatedb stat file du basename dirname truncate mktemp dd install shred rename rsync ln readlink realpath"],
-  ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd who w last users"],
+  ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups passwd"],
+  ["Accounts", "adduser deluser addgroup delgroup useradd usermod userdel groupadd groupdel gpasswd chage visudo who w last users"],
   ["Text", "cat tac head tail less more grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs patch comm join column fold fmt expand unexpand split csplit shuf tsort look jq"],
   ["Editors", "nano vim"],
   ["Archives", "tar gzip gunzip zcat zless zgrep bzip2 bunzip2 bzcat xz unxz xzcat zip unzip"],
