@@ -126,6 +126,13 @@ export const missing = (cmd: string, what: string): TerminalLine => err(`${cmd}:
 /** Whether the answer to a question starts with a y. */
 export const yes = (reply: string | null | undefined) => /^\s*[yY]/.test(reply ?? "");
 
+/** Ask for a line, at the keyboard or from a pipe. null when there is none. */
+export function* ask(io: ProcessIO, prompt: string, secret = false): Running<string | null> {
+  if (!io.in) return (yield { ask: { prompt, secret } }) ?? null;
+  io.write([rawText(prompt, "error")]);
+  return io.in.line();
+}
+
 /** The part of the session most commands use. */
 export interface CommandFs {
   currentPath: string;

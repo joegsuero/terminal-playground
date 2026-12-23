@@ -30,7 +30,8 @@ import { echo, printf, seq } from "./print";
 import { cat, cut, head, nl, paste, rev, sort, tac, tee, tr, uniq, wc } from "./text";
 import { env, printenv } from "./env";
 import { chgrp, chmod, chown, cp, mkdir, mv, rm, rmdir, touch, umask } from "./manage";
-import { groupadd, groups, id, su, sudo, useradd, userdel, usermod, whoami } from "./users";
+import { groupadd, groups, id, last, su, sudo, useradd, userdel, usermod, users, w, who, whoami } from "./users";
+import { crontab, runParts } from "./cron";
 import { ssh, scp } from "./ssh";
 import { alias, unalias } from "./alias";
 import { bash, sh } from "./bash";
@@ -50,7 +51,7 @@ import { fileops } from "./fileops";
 import { numbers } from "./numbers";
 import { jq } from "./jq";
 import { bc } from "./bc";
-import { journalctl } from "./journal";
+import { journalctl, logger } from "./journal";
 import { service, systemctl } from "./systemctl";
 import { aptCache, aptCommand, aptGet, dpkg } from "./packages";
 import { cowsay, cowthink, figlet, fortune, lolcat, sl } from "./games";
@@ -94,6 +95,12 @@ export const commands: Record<string, Command> = {
   userdel: userdel,
   usermod: usermod,
   groupadd: groupadd,
+  who,
+  w,
+  last,
+  users,
+  crontab,
+  "run-parts": runParts,
   rmdir: rmdir,
   wget: wget,
   curl: curl,
@@ -177,6 +184,7 @@ export const commands: Record<string, Command> = {
   systemctl,
   service,
   journalctl,
+  logger,
   apt: aptCommand,
   "apt-get": aptGet,
   "apt-cache": aptCache,

@@ -38,6 +38,7 @@ mail:x:8:
 sudo:x:27:user
 www-data:x:33:
 backup:x:34:
+utmp:x:43:
 shadow:x:42:
 users:x:100:
 messagebus:x:101:
@@ -105,7 +106,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 52 6	1 * *	root	test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.monthly; }
 `;
 
-const SUDOERS = `#
+/** %sudo needs no password here, as on a server of the cloud: nobody has one yet. */
+export const SUDOERS = `#
 # This file MUST be edited with the 'visudo' command as root.
 #
 Defaults	env_reset
@@ -175,6 +177,7 @@ const etc = (hostname: string): Record<string, Spec> => ({
 /** The logs, empty: starting the computer writes the first lines. */
 const LOGS: Record<string, Spec> = {
   ...Object.fromEntries(["syslog", "auth.log", "kern.log"].map((name) => [`/var/log/${name}`, { content: "", mode: "-rw-r-----", owner: "syslog", group: "adm" }])),
+  "/var/log/wtmp": { content: "", mode: "-rw-rw-r--", group: "utmp" },
   "/var/log/dpkg.log": "",
   "/var/log/apt/history.log": "",
 };
