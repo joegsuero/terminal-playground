@@ -297,6 +297,11 @@ export class ShellSession implements ReplSession {
     return path ? { kind: "file", path, description: `${name} is ${path}` } : null;
   }
 
+  /** Whether other programs (env, xargs, find) can run it: it exists outside the shell. */
+  isProgram(name: string): boolean {
+    return this.findCommand(name) !== undefined || ["test", "[", "true", "false"].includes(name) || this.findProgram(name) !== undefined;
+  }
+
   /** A script by its path, or by its name in one of the $PATH directories. */
   findProgram(name: string): string | undefined {
     const runs = (p: string) => this.getFile(p)?.type === "file" && this.can(p, "x");

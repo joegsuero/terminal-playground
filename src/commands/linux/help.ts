@@ -1,15 +1,124 @@
+/** Finding out what there is and how it works: help, man, which, history. */
 import { Command } from "@/types/types";
+import type { ProcessIO, Running } from "@/lib/process";
+import type { ShellSession } from "@/lib/ShellSession";
+import { manual } from "./manual";
+import { err, lines } from "./util";
+
+const TOPICS: [title: string, names: string][] = [
+  ["Files", "ls cd pwd mkdir rmdir touch cp mv rm tree find stat file du df basename dirname"],
+  ["Permissions and users", "chmod chown chgrp umask sudo su id whoami groups useradd"],
+  ["Text", "cat tac head tail less grep sed awk sort uniq cut paste tr wc nl rev diff tee xargs"],
+  ["Editors", "nano vim"],
+  ["Archives", "tar gzip gunzip zip unzip"],
+  ["Processes", "ps top kill jobs fg bg wait sleep free uptime uname"],
+  ["Network", "ping traceroute curl wget ssh scp"],
+  ["Shell and scripts", "echo printf read test export unset env printenv alias unalias source bash sh set type which command history seq date man help clear exit"],
+];
+
+const SHELL_HELP = `The shell:
+  cmd1 | cmd2            send the output of one to the next
+  cmd > f   cmd >> f     write to a file, add to it
+  cmd < f   2> f  2>&1   read a file, save the errors, join both
+  a && b   a || b   a; b if a worked, if it failed, always
+  $NAME  \${NAME}  $?     a variable, the last exit status
+  $(cmd)  $((2 + 3))     the output of a command, arithmetic
+  *.txt  file{1..3}      file names by pattern, lists
+  if for while case      loops and conditions, here or in a script
+
+Keys:
+  Tab completes · Up and Down recall · Ctrl+R searches · Ctrl+C stops
+  Ctrl+A / Ctrl+E start and end · Ctrl+U / Ctrl+K / Ctrl+W cut · Ctrl+L clears
+
+Panes (press Ctrl+B, then):
+  %  "  split · arrows move · x close · c new window · n p 0-9 switch`;
+
+/** The page `man` and `--help` print, or null for a command without one. */
+export const page = (name: string, description: string): string[] => {
+  const m = manual[name];
+  const section = (title: string, rows: [string, string][]) => {
+    const width = Math.min(26, Math.max(...rows.map(([a]) => a.length)));
+    return ["", title, ...rows.map(([a, b]) => `    ${a.padEnd(width)}  ${b}`)];
+  };
+  return [
+    `${name}: ${description.charAt(0).toLowerCase()}${description.slice(1)}`,
+    ...(m ? ["", "USAGE", `    ${m.synopsis}`] : []),
+    ...(m?.options ? section("OPTIONS", m.options) : []),
+    ...(m ? section("EXAMPLES", m.examples) : []),
+  ];
+};
+
+/** Descriptions of what the shell itself provides. */
+const BUILTINS: Record<string, string> = {
+  bg: "Continue a stopped job in the background", command: "Run a command, ignoring functions", exit: "Leave the shell, with a status",
+  export: "Give a variable to the programs you run", fg: "Bring a job to the foreground", read: "Read a line into variables",
+  set: "Change how the shell behaves", source: "Run a script in this shell", test: "Check a condition", type: "Say what a name is",
+  unset: "Forget a variable", wait: "Wait for the background jobs",
+};
+export const describe = (session: ShellSession, name: string): string | undefined => session.findCommand(name)?.description ?? BUILTINS[name];
 
 export const help: Command = {
   name: "help",
-  description: "Show available commands",
-  execute: () => [
-    {
-      id: Date.now().toString(),
-      type: "output",
-      content:
-        "Shell Features:\n  pipes        cmd1 | cmd2 | cmd3\n  redirection  cmd > file, >> append, < input, 2> stderr, 2>&1\n  operators    cmd1 && cmd2, cmd1 || cmd2, cmd1 ; cmd2\n  variables    echo $HOME, echo ${USER}, echo $?\n  substitution echo $(whoami), files=`ls`\n  braces       echo {a,b,c}, touch file{1..5}.txt\n  globbing     ls *.txt, rm file?.log\n  quoting      echo \"a b\", echo 'literal $x'\n  tilde        cd ~, ls ~/Documents\n  history      !!, !42, !grep\n\nKeyboard:\n  Ctrl+A/E start/end, Ctrl+U/K/W kill, Ctrl+L clear,\n  Ctrl+R reverse-search, Tab completion, Up/Down history\n\nTerminal multiplexer (tmux), prefix = Ctrl+B then:\n  %  split vertically      \"  split horizontally\n  arrows / o  move focus   x  close pane\n  c  new window  n/p next/prev  0-9 select window\n\nAvailable commands:\n\nFile Operations:\n  ls - list directory contents\n  cd - change directory\n  pwd - print working directory\n  mkdir - create directory\n  touch - create file\n  cat - display file content\n  rm - remove files\n  cp - copy files\n  mv - move/rename files\n  find - search for files\n  grep - search text patterns\n  head - display first lines\n  tail - display last lines\n  wc - word, line, character count\n  sort - sort lines\n  uniq - report unique lines\n  cut - extract columns\n  tr - translate characters\n\nSystem Information:\n  ps - show running processes\n  top - display system processes\n  df - disk space usage\n  du - directory space usage\n  free - memory usage\n  uname - system information\n  whoami - current user\n  date - current date/time\n  uptime - system uptime\n  history - command history\n\nFile Permissions:\n  chmod - change file permissions\n  chown - change file ownership\n  chgrp - change group ownership\n\nNetworking:\n  ping - ping a host\n  traceroute - trace route to host\n  wget - download files\n  curl - transfer data\n  netstat - network connections\n  ssh - secure shell (simulated)\n\nText Processing:\n  echo - display text\n  sed - stream editor\n  awk - pattern processing\n  tr - translate characters\n  tee - write stdin to file and stdout\n  xargs - build commands from stdin\n  seq - print number sequences\n  diff - compare files\n\nEditors & Navigation:\n  vim - modal editor (i insert, :wq save & quit)\n  nano - simple editor (^O save, ^X exit)\n  tree - directory tree\n  stat - file status\n  basename / dirname - path helpers\n\nArchive Operations:\n  tar - archive files\n  gzip - compress files\n  gunzip - decompress files\n  zip - create zip archives\n  unzip - extract zip archives\n\nProcess Management:\n  kill - terminate processes\n  jobs - active jobs\n  nohup - run commands immune to hangups\n\nEnvironment:\n  env - environment variables\n  export - set environment variables\n  alias - create command aliases\n\nOther:\n  clear - clear terminal\n  man - manual pages (simulated)\n  which - locate command\n  file - determine file type",
-      timestamp: new Date(),
-    },
-  ],
+  description: "List the commands, or explain one",
+  execute: (args, session: ShellSession) => {
+    if (args.length > 0) {
+      return args.flatMap((name) => {
+        const description = describe(session, name);
+        return description ? lines(page(name, description)) : [err(`bash: help: no help topics match \`${name}'`)];
+      });
+    }
+    const listed = TOPICS.map(([title, names]) => [title, names.split(" ").filter((n) => describe(session, n))] as const);
+    return lines([
+      SHELL_HELP,
+      ...listed.flatMap(([title, names]) => ["", `${title}:`, ...names.map((n) => `  ${n.padEnd(11)} ${describe(session, n)}`)]),
+      "",
+      "Try `man NAME` or `NAME --help` for options and examples.",
+    ]);
+  },
+};
+
+export const man: Command = {
+  name: "man",
+  description: "Show the manual page of a command",
+  execute: (args, session: ShellSession) => {
+    const names = args.filter((a) => !/^(-|\d$)/.test(a));
+    if (names.length === 0) return [err("What manual page do you want?\nFor example, try 'man man'.")];
+    return names.flatMap((name) => {
+      const description = describe(session, name);
+      if (description) return lines(page(name, description));
+      session.status = 16;
+      return [err(`No manual entry for ${name}`)];
+    });
+  },
+};
+
+export const which: Command = {
+  name: "which",
+  description: "Show where a program is",
+  execute: (args, session: ShellSession) => {
+    const names = args.filter((a) => !a.startsWith("-"));
+    const found = names.map((n) => (session.findCommand(n) ? `/usr/bin/${n}` : session.findProgram(n)));
+    // Like the real one: silence and status 1 for a name that is not there.
+    if (names.length === 0 || found.includes(undefined)) session.status = 1;
+    return lines(found.filter((p): p is string => p !== undefined));
+  },
+};
+
+export const history: Command = {
+  name: "history",
+  description: "List the commands you have run",
+  execute: () => [],
+  *run(args: string[], session: ShellSession, io: ProcessIO): Running<number | void> {
+    const all = session.commandHistory;
+    if (args[0] === "-c") {
+      all.length = 0;
+      return;
+    }
+    if (args[0] !== undefined && !/^\d+$/.test(args[0])) {
+      io.write([err(`bash: history: ${args[0]}: numeric argument required`)]);
+      return 1;
+    }
+    const from = args[0] === undefined ? 0 : Math.max(0, all.length - Number(args[0]));
+    io.write(lines(all.slice(from).map((c, i) => `${String(from + i + 1).padStart(5)}  ${c}`)));
+  },
 };

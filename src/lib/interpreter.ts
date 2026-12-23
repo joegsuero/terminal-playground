@@ -3,6 +3,7 @@
  * flow, functions and scripts. It works on a ShellSession, which holds the
  * state (cwd, variables, aliases) and the file system the commands see.
  */
+import { page } from "@/commands/linux/help";
 import type { TerminalLine } from "@/types/types";
 import { evaluate } from "./arith";
 import { builtins } from "./builtins";
@@ -331,6 +332,11 @@ export class Interpreter {
         }
       };
       const status = () => this.sh.status ?? Number(failed);
+
+      if (args.length === 1 && args[0] === "--help" && name !== "echo") {
+        io.out.write(rawText(page(command.name, command.description).join("\n") + "\n"));
+        return 0;
+      }
 
       if (command.run) {
         const code = (yield* command.run(args, this.sh, { ...io, write, interpreter: this })) as number | undefined;

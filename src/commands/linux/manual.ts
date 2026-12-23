@@ -1,0 +1,70 @@
+/** What `man`, `--help` and `help NAME` say about each command. */
+
+export interface Manual {
+  synopsis: string;
+  /** Flags the playground supports, with what they do. */
+  options?: [flag: string, meaning: string][];
+  examples: [command: string, meaning: string][];
+}
+
+export const manual: Record<string, Manual> = {
+  ls: {
+    synopsis: "ls [OPTION]... [FILE]...",
+    options: [["-l", "long format: permissions, owner, size and date"], ["-a", "include names that start with a dot"], ["-h", "with -l, sizes like 1K or 2M"], ["-t", "newest first"], ["-S", "largest first"], ["-r", "reverse the order"], ["-R", "list subdirectories too"], ["-d", "show the directory itself, not what is inside"], ["-1", "one name per line"], ["-F", "mark directories with / and programs with *"]],
+    examples: [["ls -la", "everything, in detail"], ["ls -lt | head -5", "the newest files"]],
+  },
+  cd: { synopsis: "cd [DIRECTORY]", examples: [["cd /etc", "go to /etc"], ["cd ..", "go up one level"], ["cd -", "go back to where you were"], ["cd", "go home"]] },
+  cat: {
+    synopsis: "cat [OPTION]... [FILE]...",
+    options: [["-n", "number every line"], ["-b", "number the lines that are not empty"], ["-s", "squeeze empty lines"], ["-A", "show tabs as ^I and line ends as $"]],
+    examples: [["cat notes.md", "print a file"], ["cat a.txt b.txt > all.txt", "join two files"], ["cat > new.txt", "write a file: type, then Ctrl+D"]],
+  },
+  cp: { synopsis: "cp [OPTION]... SOURCE... DESTINATION", options: [["-r", "copy directories and what they hold"], ["-v", "say what is copied"], ["-n", "do not overwrite"]], examples: [["cp a.txt b.txt", "copy a file"], ["cp -r projects backup", "copy a directory"]] },
+  mv: { synopsis: "mv [OPTION]... SOURCE... DESTINATION", options: [["-v", "say what is moved"], ["-n", "do not overwrite"]], examples: [["mv old.txt new.txt", "rename"], ["mv *.txt Documents/", "move several files"]] },
+  rm: { synopsis: "rm [OPTION]... FILE...", options: [["-r", "remove directories and what they hold"], ["-f", "do not complain about missing files"], ["-i", "ask before each removal"], ["-v", "say what is removed"]], examples: [["rm notes.txt", "remove a file"], ["rm -r old/", "remove a directory"]] },
+  mkdir: { synopsis: "mkdir [OPTION]... DIRECTORY...", options: [["-p", "create the missing parents too, without errors if it exists"], ["-v", "say what is created"], ["-m MODE", "permissions, as in chmod"]], examples: [["mkdir -p src/lib", "create both levels"]] },
+  touch: { synopsis: "touch FILE...", options: [["-c", "do not create files that are missing"]], examples: [["touch a.txt", "create an empty file, or update its date"]] },
+  chmod: { synopsis: "chmod [-R] MODE FILE...", options: [["-R", "change what is inside too"]], examples: [["chmod +x script.sh", "allow running it"], ["chmod 644 notes.txt", "owner reads and writes, the rest read"], ["chmod u=rwx,go= secret", "only the owner"]] },
+  grep: {
+    synopsis: "grep [OPTION]... PATTERN [FILE]...",
+    options: [["-i", "ignore upper and lower case"], ["-v", "the lines that do not match"], ["-n", "show line numbers"], ["-c", "count the lines"], ["-r", "search directories"], ["-l", "only the names of the files"], ["-o", "only the part that matches"], ["-w", "whole words"], ["-E", "extended expressions: a|b, x+, (group)"], ["-F", "plain text, not a pattern"], ["-A N, -B N, -C N", "lines after, before, around"], ["-q", "print nothing; use the exit status"]],
+    examples: [["grep -in error log.txt", "find a word, with line numbers"], ["grep -r TODO src", "search a project"], ["ps aux | grep bash", "filter another command"]],
+  },
+  find: {
+    synopsis: "find [PATH]... [TEST]... [ACTION]",
+    options: [["-name PATTERN", "by name (quote the pattern)"], ["-iname PATTERN", "ignoring case"], ["-type f|d", "files or directories"], ["-size +10k", "larger than 10 KiB"], ["-mtime -7", "changed in the last week"], ["-empty", "nothing inside"], ["-maxdepth N", "how many levels to go down"], ["! TEST, TEST -o TEST", "not, or"], ["-exec CMD {} \\;", "run a command for each match"], ["-delete", "remove each match"]],
+    examples: [['find . -name "*.txt"', "text files under this directory"], ["find . -type f -exec wc -l {} +", "count their lines"]],
+  },
+  head: { synopsis: "head [OPTION]... [FILE]...", options: [["-n N", "how many lines (10)"], ["-n -N", "all but the last N"], ["-c N", "bytes instead of lines"]], examples: [["head -3 log.txt", "the first three lines"]] },
+  tail: { synopsis: "tail [OPTION]... [FILE]...", options: [["-n N", "how many lines (10)"], ["-n +N", "from line N on"], ["-f", "keep printing what is added; Ctrl+C stops"], ["-F", "like -f, and wait for the file to appear"]], examples: [["tail -f app.log", "watch a log"]] },
+  wc: { synopsis: "wc [OPTION]... [FILE]...", options: [["-l", "lines"], ["-w", "words"], ["-c", "bytes"], ["-m", "characters"]], examples: [["wc -l < notes.md", "just the number of lines"]] },
+  sort: { synopsis: "sort [OPTION]... [FILE]...", options: [["-n", "as numbers"], ["-r", "reverse"], ["-u", "drop repeated lines"], ["-k N", "by column N"], ["-t C", "columns separated by C"], ["-h", "sizes like 2K and 1G"]], examples: [["sort -t, -k2 -n data.csv", "by the second column of a CSV"], ["sort f | uniq -c | sort -rn", "the most repeated lines"]] },
+  uniq: { synopsis: "uniq [OPTION]... [FILE]", options: [["-c", "count the repetitions"], ["-d", "only repeated lines"], ["-u", "only lines that are not repeated"]], examples: [["sort f.txt | uniq", "it only compares neighbours, so sort first"]] },
+  cut: { synopsis: "cut OPTION... [FILE]...", options: [["-d C", "columns separated by C (tab)"], ["-f LIST", "which columns: 1,3 or 2-4"], ["-c LIST", "characters instead of columns"]], examples: [["cut -d: -f1 /etc/passwd", "the user names"]] },
+  tr: { synopsis: "tr [OPTION]... SET1 [SET2]", options: [["-d", "delete the characters in SET1"], ["-s", "squeeze repeats"], ["-c", "everything not in SET1"]], examples: [["echo hi | tr a-z A-Z", "to upper case"], ["tr -d '\\r' < win.txt", "remove carriage returns"]] },
+  sed: { synopsis: "sed [OPTION]... SCRIPT [FILE]...", options: [["s/old/new/g", "replace in every line"], ["/re/d", "delete the lines that match"], ["-n '2,4p'", "print only lines 2 to 4"], ["-i", "change the file itself"], ["-E", "extended expressions"]], examples: [["sed -i 's/8080/9090/' app.conf", "edit a setting"], ["sed '1d' data.csv", "drop the header"]] },
+  awk: { synopsis: "awk [-F C] [-v NAME=VALUE] 'PATTERN { ACTION }' [FILE]...", options: [["$1, $2, $NF", "the first, second and last column"], ["NR, NF", "line number, number of columns"], ["BEGIN, END", "before the first line, after the last"], ["-F C", "columns separated by C"]], examples: [["awk '{print $1}' f", "the first column"], ["awk '$2 > 30' f", "lines whose second column is over 30"], ["awk '{s += $2} END {print s}' f", "add up a column"]] },
+  xargs: { synopsis: "xargs [OPTION]... [COMMAND]", options: [["-n N", "N arguments per run"], ["-I {}", "put each line where {} is"], ["-t", "show each command"]], examples: [["find . -name '*.tmp' | xargs rm", "remove what find prints"], ["ls | xargs -I{} echo 'file: {}'", "one run per name"]] },
+  tee: { synopsis: "tee [-a] FILE...", options: [["-a", "add to the file instead of replacing it"]], examples: [["ls | tee list.txt", "see it and save it"]] },
+  tar: { synopsis: "tar -c|-x|-t [-z] -f ARCHIVE [FILE]...", options: [["-c", "create"], ["-x", "extract"], ["-t", "list"], ["-z", "compress with gzip"], ["-v", "say each file"], ["-f NAME", "the archive"], ["-C DIR", "work in that directory"]], examples: [["tar -czf docs.tar.gz Documents", "pack a directory"], ["tar -xzf docs.tar.gz", "unpack it"]] },
+  diff: { synopsis: "diff [OPTION]... FILE1 FILE2", options: [["-u", "with context, like git"], ["-r", "compare directories"], ["-q", "only say whether they differ"], ["-i", "ignore case"], ["-w", "ignore spaces"]], examples: [["diff -u old.txt new.txt", "- is gone, + is new"]] },
+  ps: { synopsis: "ps [OPTION]...", options: [["aux", "every process, with user and memory"], ["-ef", "every process, with its parent"]], examples: [["ps aux | grep sleep", "find a process"]] },
+  kill: { synopsis: "kill [-SIGNAL] PID|%JOB...", options: [["-9", "end it without letting it clean up"], ["-l", "list the signals"]], examples: [["kill 1234", "ask a process to end"], ["kill %1", "end a background job"]] },
+  ping: { synopsis: "ping [-c COUNT] [-i SECONDS] HOST", options: [["-c N", "stop after N replies"], ["-i N", "seconds between them"]], examples: [["ping -c 3 localhost", "three replies"]] },
+  curl: { synopsis: "curl [OPTION]... URL", options: [["-o FILE", "save it to a file"], ["-O", "save it with its own name"], ["-I", "only the headers"], ["-s", "no progress"], ["-L", "follow redirects"]], examples: [["curl -s http://example.com | head", "the start of a page"]] },
+  wget: { synopsis: "wget [OPTION]... URL", options: [["-O FILE", "name of the file"], ["-q", "print nothing"]], examples: [["wget http://example.com", "save a page"]] },
+  echo: { synopsis: "echo [-n] [-e] [TEXT]...", options: [["-n", "no line break at the end"], ["-e", "understand \\n and \\t"]], examples: [["echo $HOME", "see a variable"], ['echo "line" >> file.txt', "add a line to a file"]] },
+  printf: { synopsis: "printf FORMAT [VALUE]...", options: [["%s", "text"], ["%d", "whole number"], ["%.2f", "two decimals"], ["%-10s", "padded to 10 columns"]], examples: [["printf '%s: %d\\n' apples 3", "fill a format"]] },
+  date: { synopsis: "date [-d WHEN] [+FORMAT]", options: [["+%F", "2026-01-31"], ["+%T", "14:05:09"], ["-d 'yesterday'", "another day"]], examples: [["date +%Y-%m-%d", "for file names"]] },
+  history: { synopsis: "history [N]", options: [["-c", "forget it all"]], examples: [["history 5", "the last five commands"], ["!!", "run the last one again"]] },
+  export: { synopsis: "export NAME[=VALUE]...", examples: [["export EDITOR=nano", "scripts and programs will see it"]] },
+  alias: { synopsis: "alias [NAME='COMMAND']", examples: [["alias ll='ls -l'", "a shorter name; put it in ~/.bashrc to keep it"]] },
+  read: { synopsis: "read [-p TEXT] [-s] [NAME]...", options: [["-p TEXT", "show a question first"], ["-s", "do not show what is typed"], ["-r", "leave backslashes alone"]], examples: [['read -p "Name: " name', "ask for something"]] },
+  test: { synopsis: "test EXPRESSION   or   [ EXPRESSION ]", options: [["-f FILE, -d DIR", "it exists, as a file or a directory"], ["-z TEXT, -n TEXT", "empty, not empty"], ["A = B, A != B", "same text or not"], ["A -eq B, -lt, -gt", "numbers"]], examples: [["[ -f notes.md ] && echo yes", "check a file"]] },
+  nano: { synopsis: "nano FILE", examples: [["nano notes.md", "Ctrl+O saves, Ctrl+X leaves"]] },
+  vim: { synopsis: "vim FILE", examples: [["vim notes.md", "i to write, Esc, then :wq to save and leave"]] },
+  du: { synopsis: "du [OPTION]... [PATH]...", options: [["-h", "sizes like 4.0K"], ["-s", "only the total"], ["-a", "files too"], ["-d N", "how many levels to show"]], examples: [["du -sh *", "how big each thing here is"]] },
+  which: { synopsis: "which NAME...", examples: [["which ls", "where a program is"]] },
+  sleep: { synopsis: "sleep NUMBER[s|m|h]", examples: [["sleep 2 && echo done", "wait two seconds"]] },
+  bash: { synopsis: "bash [-x] [-c COMMAND] [SCRIPT [ARGUMENT]...]", options: [["-x", "show each command before it runs"], ["-c COMMAND", "run this text"]], examples: [["bash script.sh one two", "run a script with arguments"]] },
+};

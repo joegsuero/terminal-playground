@@ -22,7 +22,7 @@ export const env: Command = {
       io.write(lines(Object.entries(vars).map(([k, v]) => `${k}=${v}`)));
       return;
     }
-    if (!session.findCommand(args[i]) && !session.findProgram(args[i])) {
+    if (!session.isProgram(args[i])) {
       io.write([err(`env: '${args[i]}': No such file or directory`)]);
       return 127;
     }
