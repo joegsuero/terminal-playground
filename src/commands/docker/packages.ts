@@ -7,6 +7,7 @@ import type { ContainerSession } from "@/lib/ContainerSession";
 import { findPackage, PACKAGES as ALL } from "@/lib/packages";
 import { BINARY, newFile } from "@/lib/vfs";
 import type { Command } from "@/types/types";
+import { configure } from "@/commands/linux/packages";
 import { err, info, lines, parseFlags } from "@/commands/linux/util";
 import type { Os } from "./catalog";
 
@@ -46,8 +47,9 @@ const addTo = (session: ContainerSession, path: string, names: string[]) => {
 };
 const has = (session: ContainerSession, path: string, name: string) => (session.getFile(path)?.content ?? "").split("\n").includes(name);
 
-const install = (session: ContainerSession, programs: string[]) => {
+const install = (session: ContainerSession, { deb, programs }: (typeof PACKAGES)[number]) => {
   for (const p of programs) if (!session.findBinary(p)) session.vfs.put(`/usr/bin/${p}`, executable());
+  configure(session, findPackage(deb)!);
 };
 
 const aptGet: Command = {
@@ -75,7 +77,7 @@ const aptGet: Command = {
           return [...head, err(missing.map((n) => `E: Unable to locate package ${n}`).join("\n"))];
         }
         const fresh = found.filter((p) => !has(session, INSTALLED, p!.deb));
-        fresh.forEach((p) => install(session, p!.programs));
+        fresh.forEach((p) => install(session, p!));
         addTo(session, INSTALLED, fresh.map((p) => p!.deb));
         if (quiet) return [];
         return [
@@ -120,7 +122,7 @@ const apk: Command = {
       const missing = names.filter((_, i) => !found[i]);
       if (missing.length > 0) return [...fetched, err(`ERROR: unable to select packages:\n${missing.map((n) => `  ${n} (no such package):\n    required by: world[${n}]`).join("\n")}`)];
       const fresh = found.filter((p) => !has(session, WORLD, p!.apk ?? p!.deb));
-      fresh.forEach((p) => install(session, p!.programs));
+      fresh.forEach((p) => install(session, p!));
       addTo(session, WORLD, fresh.map((p) => p!.apk ?? p!.deb));
       return [...fetched, ...lines([...fresh.map((p, i) => `(${i + 1}/${fresh.length}) Installing ${p!.apk ?? p!.deb}`), ...(fresh.length > 0 ? ["Executing busybox-1.36.1-r15.trigger"] : []), `OK: ${8 + fresh.length * 3} MiB in ${count()} packages`])];
     }

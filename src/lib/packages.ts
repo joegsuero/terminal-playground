@@ -3,6 +3,7 @@
  * use the same list: there, Alpine may have its own name for one.
  */
 import { NGINX_FILES } from "./nginxFiles";
+import { SUDOERS } from "./systemFiles";
 import { UNIT_DIRECTORY, UNIT_FILES } from "./unitFiles";
 import { BINARY, type VirtualFileSystem } from "./vfs";
 
@@ -108,7 +109,7 @@ export const PACKAGES: Package[] = [
   p("rsyslog", "8.2312.0-3ubuntu9", 1840, "admin", "reliable system and kernel logging daemon", "rsyslogd"),
   p("sed", "4.9-2build1", 340, "utils", "GNU stream editor for filtering/transforming text", "sed", base),
   p("sl", "5.02-1", 60, "games", "Correct you if you type `sl' by mistake", "sl", extra),
-  p("sudo", "1.9.15p5-3ubuntu5", 3472, "admin", "Provide limited super user privileges to specific users", "sudo visudo"),
+  p("sudo", "1.9.15p5-3ubuntu5", 3472, "admin", "Provide limited super user privileges to specific users", "sudo visudo", { config: { "/etc/sudoers.d/": "", "/etc/sudoers": SUDOERS.replace("NOPASSWD: ", "") } }),
   p("systemd", "255.4-1ubuntu8", 11_752, "admin", "system and service manager", "systemctl journalctl hostnamectl timedatectl loginctl systemd-analyze"),
   p("sysvinit-utils", "3.08-6ubuntu3", 82, "admin", "System-V-like utilities", "service", base),
   p("tar", "1.35+dfsg-3build1", 720, "utils", "GNU version of the tar archiving utility", "tar", base),
