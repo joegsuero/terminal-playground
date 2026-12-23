@@ -22,7 +22,7 @@ export const help: Sub = {
   usage: ["git help [-a|--all]", "git help [<command>|<doc>]", "git help [-g|--guides]"],
   options: [["-a, --all", "print all available commands"], ["-g, --guides", "print list of useful guides"]],
   examples: [["git help", "the commands people use most"], ["git help rebase", "the page of one"], ["git rebase -h", "its options, in short"]],
-  pages: true,
+  pages: (a) => a.has("all") || a.words.length > 0,
   run(a, git) {
     const [name] = a.words;
     if (a.has("all")) {

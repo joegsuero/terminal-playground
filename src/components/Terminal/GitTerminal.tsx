@@ -1,7 +1,7 @@
 import React, { useCallback, useRef } from "react";
 import { TerminalBase } from "./TerminalBase";
 import { TmuxTerminal } from "./TmuxTerminal";
-import { createGitHost, GIT_HOSTNAME } from "@/lib/git/host";
+import { createGitHost, GIT_HOSTNAME, GIT_INTRO } from "@/lib/git/host";
 import { VirtualFileSystem } from "@/lib/vfs";
 import { ShellSession } from "@/lib/ShellSession";
 import { loadSaved, STORAGE_KEYS } from "./storage";
@@ -19,7 +19,7 @@ export const GitTerminal: React.FC<EnvironmentTerminalProps> = ({
     vfsRef.current = stored ? VirtualFileSystem.deserialize(stored) : createGitHost();
   }
 
-  const createSession = useCallback(() => new ShellSession(vfsRef.current!, { hostname: GIT_HOSTNAME, gitPrompt: true }), []);
+  const createSession = useCallback(() => new ShellSession(vfsRef.current!, { hostname: GIT_HOSTNAME, gitPrompt: true, intro: GIT_INTRO }), []);
   const serialize = useCallback(() => vfsRef.current!.serialize(), []);
 
   return (

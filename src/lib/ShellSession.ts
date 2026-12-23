@@ -120,6 +120,8 @@ export interface ShellOptions {
   service?: { unit?: string; pid?: number; memory?: number; started?: number };
   /** Show the branch in the prompt. */
   gitPrompt?: boolean;
+  /** What the first lines call this playground, what it is for and the command to start with. */
+  intro?: { name: string; about: string; start: string };
 }
 
 /** The file that is always empty, and forgets what it is given. */
@@ -191,6 +193,9 @@ export class ShellSession implements ReplSession {
   script?: string;
   lineNumber = 1;
   private history: string[] = [];
+  private readonly intro: NonNullable<ShellOptions["intro"]> = {
+    name: "Linux", about: "nothing you do here can break anything.", start: "help",
+  };
   /** Where the history is kept for the next visit. Containers do not keep it. */
   private historyFile?: string;
   lastExit = 0;
@@ -268,6 +273,7 @@ export class ShellSession implements ReplSession {
       this.history = (vfs.getItem(this.historyFile)?.content ?? "").split("\n").filter(Boolean);
     }
     if (options.gitPrompt) this.shellVars.PS1 = GIT_PS1;
+    if (options.intro) this.intro = options.intro;
     // Only a shell someone types in reads it.
     const startup = !service && this.getFile(`${this.user.home}/.bashrc`)?.content;
     if (startup) this.runQuietly(startup);
@@ -1258,10 +1264,11 @@ export class ShellSession implements ReplSession {
   }
 
   welcome(): string {
+    const { name, about, start } = this.intro;
     return (
-      ANSI.bold + "Linux sandbox" + ANSI.reset +
-      ANSI.dim + " — nothing you do here can break anything." + ANSI.reset + "\r\n" +
-      ANSI.dim + "Type " + ANSI.reset + ANSI.brightGreen + "help" + ANSI.reset +
+      ANSI.bold + `${name} sandbox` + ANSI.reset +
+      ANSI.dim + ` — ${about}` + ANSI.reset + "\r\n" +
+      ANSI.dim + "Type " + ANSI.reset + ANSI.brightGreen + start + ANSI.reset +
       ANSI.dim + " for commands · " + ANSI.reset + ANSI.brightGreen + "Ctrl+B %" + ANSI.reset +
       ANSI.dim + " splits the pane · your files are saved in this browser." + ANSI.reset +
       "\r\n\r\n"

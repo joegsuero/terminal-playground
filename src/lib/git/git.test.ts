@@ -3,7 +3,7 @@ import { ShellSession } from "../ShellSession";
 import { VirtualFileSystem } from "../vfs";
 import golden from "./__fixtures__/git-cases.json";
 import { createRepository } from "./create";
-import { createGitHost } from "./host";
+import { createGitHost, GIT_INTRO } from "./host";
 import { hashObject } from "./objects";
 import { Files } from "./files";
 
@@ -85,5 +85,18 @@ describe("what is in .git", () => {
     finish(sh, "git switch -qc topic");
     expect(createRepository(sh, "/home/user/r/.git", { branch: "other" })).toBe(true);
     expect(new Files(sh).read("/home/user/r/.git/HEAD")).toBe("ref: refs/heads/topic\n");
+  });
+});
+
+describe("the first lines of the Git terminal", () => {
+  it("speak of git, and the Linux ones of Linux", () => {
+    expect(new ShellSession(createGitHost(), { intro: GIT_INTRO }).welcome()).toContain("Git sandbox");
+    expect(new ShellSession(new VirtualFileSystem()).welcome()).toContain("Linux sandbox");
+  });
+
+  it("name a command that works", () => {
+    const sh = new ShellSession(createGitHost(), { intro: GIT_INTRO });
+    expect(finish(sh, GIT_INTRO.start)).toContain("These are common Git commands");
+    expect(sh.lastExit).toBe(0);
   });
 });
