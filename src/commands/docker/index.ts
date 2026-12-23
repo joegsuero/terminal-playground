@@ -6,21 +6,26 @@ import {
   attach,
   commit,
   containerPrune,
+  cp,
   create,
+  diff,
   exec,
   kill,
   logs,
   port,
   ps,
+  rename,
   restart,
   rm,
   run,
   start,
   stats,
   stop,
+  top,
+  wait,
 } from "./containers";
 import { build, builderPrune, history } from "./build";
-import { imagePrune, images, load, pull, rmi, save, tag } from "./images";
+import { imagePrune, images, load, pull, push, rmi, save, tag } from "./images";
 import { network, volume } from "./objects";
 import { help, info, inspect, system, version } from "./system";
 import { DockerCommandFunction, group } from "./util";
@@ -34,21 +39,20 @@ const typed =
     inspect(["--type", type, ...args], engine, client);
 
 const container = group("container", {
-  attach, commit, create, exec, inspect: typed("container"), kill, logs, ls: ps, port,
-  prune: containerPrune, restart, rm, run, start, stats, stop,
+  attach, commit, cp, create, diff, exec, inspect: typed("container"), kill, logs, ls: ps, port,
+  prune: containerPrune, rename, restart, rm, run, start, stats, stop, top, wait,
 }, { list: "ls", ps: "ls", remove: "rm" });
 
 const builder = group("builder", { build, prune: builderPrune });
 const buildx = group("buildx", { build });
 
 const image = group("image", {
-  build, history, inspect: typed("image"), load, ls: images, prune: imagePrune, pull, rm: rmi, save, tag,
+  build, history, inspect: typed("image"), load, ls: images, prune: imagePrune, pull, push, rm: rmi, save, tag,
 }, { list: "ls", remove: "rm" });
 
 export const commands: Record<string, DockerCommandFunction> = {
-  attach, build, builder, buildx, commit, container, create, exec, help, history, image, images, info, inspect, kill, load, logs,
-  network, port, ps, pull, restart, rm, rmi, run, save, start, stats, stop, system, tag, version,
-  volume,
+  attach, build, builder, buildx, commit, container, cp, create, diff, exec, help, history, image, images, info, inspect, kill, load, logs,
+  network, port, ps, pull, push, rename, restart, rm, rmi, run, save, start, stats, stop, system, tag, top, version, volume, wait,
 };
 
 /** Subcommands offered by tab completion after `docker `. */

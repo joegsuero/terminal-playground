@@ -3,6 +3,7 @@
  * option parsing, image references, lookups and table rendering.
  */
 import type { DockerEngine } from "@/lib/DockerEngine";
+import { rawText } from "@/lib/process";
 import type { ProcessIO, Running } from "@/lib/process";
 import type { ShellSession } from "@/lib/ShellSession";
 import type { DockerContainer, DockerImage, NetworkAttachment } from "@/types/types";
@@ -184,14 +185,41 @@ export const requireArgs = (cmd: string, args: string[], min: number, usage: str
   }
 };
 
-/** Prune and friends ask first; the simulator answers yes for you and says so. */
-export const confirm = (force: boolean, warning: string) =>
-  force
-    ? { prefix: "", note: undefined }
-    : {
-        prefix: `${warning}\nAre you sure you want to continue? [y/N] y\n`,
-        note: "(simulated: answered y for you. Real Docker waits for your answer; -f skips the question)",
-      };
+/** Prune and friends ask first, unless -f says yes. No answer means no. */
+export function* confirm({ io }: Client, force: boolean, warning: string): Running<boolean> {
+  if (force) return true;
+  const prompt = `${warning}\nAre you sure you want to continue? [y/N] `;
+  if (io.in) io.write([rawText(prompt)]);
+  const answer = io.in ? io.in.line() : yield { ask: { prompt } };
+  return /^\s*y(es)?\s*$/i.test(answer ?? "");
+}
+
+/** A `prune` command: ask, remove, and say what is gone. */
+export const pruneCommand = (
+  name: string,
+  bool: string[],
+  warning: (o: ParsedOptions) => string,
+  remove: (engine: DockerEngine, o: ParsedOptions) => string
+): DockerCommandFunction =>
+  function* (args, engine, client) {
+    const o = parseOptions(name, args, { bool: ["-f", "--force", ...bool], value: ["--filter"] });
+    if (!(yield* confirm(client, o.has("-f", "--force"), warning(o)))) return 0;
+    const gone = remove(engine, o).trimEnd();
+    if (gone) client.io.write([rawText(gone + "\n")]);
+    return 0;
+  };
+
+/** --filter key=value, as many times as given. A row stays when it meets them all. */
+export const keep = <T>(rows: T[], filters: string[], tests: Record<string, (row: T, value: string) => boolean>): T[] => {
+  for (const f of filters) {
+    const [key, value = ""] = f.split(/=(.*)/s);
+    const test = Object.hasOwn(tests, key) ? tests[key] : fail(`Error response from daemon: invalid filter '${key}'`);
+    // The same key twice means either of them.
+    const values = filters.filter((x) => x.startsWith(`${key}=`)).map((x) => x.slice(key.length + 1));
+    rows = rows.filter((r) => (values.length > 0 ? values : [value]).some((v) => test(r, v)));
+  }
+  return rows;
+};
 
 export const findContainer = (engine: DockerEngine, ref: string): DockerContainer | undefined =>
   engine.containers.find((c) => c.name === ref || c.name === ref.replace(/^\//, "")) ??

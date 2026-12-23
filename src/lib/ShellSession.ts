@@ -287,6 +287,13 @@ export class ShellSession implements ReplSession {
     return this.vfs.chown(abs, owner ?? item.owner, group ?? item.group);
   }
 
+  /** Make something another program left here belong to the user. */
+  takeOver(path: string): void {
+    const abs = this.resolvePath(path);
+    this.vfs.chown(abs, this.user.name, this.user.groups[0]);
+    for (const child of this.vfs.list(abs)) this.takeOver(`${abs}/${child.name}`);
+  }
+
   removeItem(path: string, recursive = false): boolean {
     const abs = this.resolvePath(path);
     const item = this.getFile(abs);

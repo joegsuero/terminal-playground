@@ -142,7 +142,7 @@ Zustand, Tailwind CSS, Radix UI and Vitest.
 - [ ] **Git** environment: commits, branches, merges and conflicts
 - [ ] **Kubernetes** environment: pods, deployments and services with `kubectl`
 - [ ] Lessons checked against the resulting state, so any valid solution counts
-- [ ] Live output for `docker logs -f` and `docker stats`
+- [x] Live output for `docker logs -f` and `docker stats`
 
 Ideas are welcome: [open an issue](https://github.com/joegsuero/terminal-playground/issues/new/choose).
 

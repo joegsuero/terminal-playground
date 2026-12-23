@@ -3,11 +3,11 @@ import type { DockerEngine } from "@/lib/DockerEngine";
 import { containerJson } from "./containers";
 import { removeVolumeFiles } from "./files";
 import { imageJson } from "./images";
-import { findNetwork, networkJson, volumeJson } from "./objects";
+import { findNetwork, networkJson, volumeJson, volumeSize } from "./objects";
+import { applyFormat } from "./template";
 import { forget } from "./runtime";
 import {
   DockerCommandFunction,
-  confirm,
   fail,
   findContainer,
   findImage,
@@ -16,6 +16,7 @@ import {
   isOn,
   parseOptions,
   parseSize,
+  pruneCommand,
   refString,
   requireArgs,
   table,
@@ -47,21 +48,27 @@ Management Commands:
 Commands:
   attach      Attach local standard input, output, and error streams to a running container
   commit      Create a new image from a container's changes
+  cp          Copy files between a container and the host
   create      Create a new container
+  diff        List the files a container changed
   history     Show the history of an image
   inspect     Return low-level information on Docker objects
   kill        Kill one or more running containers
   load        Load an image from a tar archive
   logs        Fetch the logs of a container
   port        List port mappings for the container
+  push        Upload an image to a registry
+  rename      Rename a container
   restart     Restart one or more containers
   rm          Remove one or more containers
   rmi         Remove one or more images
   save        Save one or more images to a tar archive
   start       Start one or more stopped containers
-  stats       Display a snapshot of container resource usage
+  stats       Display a live stream of container resource usage
   stop        Stop one or more running containers
   tag         Create a tag TARGET_IMAGE that refers to SOURCE_IMAGE
+  top         Display the running processes of a container
+  wait        Block until containers stop, then print their exit codes
 
 Global Options:
   -v, --version   Print version information and quit
@@ -70,10 +77,16 @@ Run 'docker COMMAND --help' for more information on a command.`;
 
 /** One-line usage and summary for `docker COMMAND --help`. */
 export const USAGE: Record<string, [string, string]> = {
-  run: ["docker run [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create and run a new container from an image\n\nOptions:\n  -d, --detach         Run container in background and print container ID\n  -e, --env list       Set environment variables\n  -i, --interactive    Keep STDIN open even if not attached\n      --link list      Add link to another container\n      --name string    Assign a name to the container\n      --network string Connect a container to a network\n  -p, --publish list   Publish a container's port(s) to the host\n      --rm             Automatically remove the container when it exits\n  -t, --tty            Allocate a pseudo-TTY\n  -v, --volume list    Bind mount a volume"],
+  run: ["docker run [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create and run a new container from an image\n\nOptions:\n  -d, --detach         Run container in background and print container ID\n  -e, --env list       Set environment variables\n  -i, --interactive    Keep STDIN open even if not attached\n      --link list      Add link to another container\n      --name string    Assign a name to the container\n      --network string Connect a container to a network\n  -p, --publish list   Publish a container's port(s) to the host\n      --restart string Restart policy: always, unless-stopped, on-failure[:max]\n      --rm             Automatically remove the container when it exits\n  -t, --tty            Allocate a pseudo-TTY\n  -v, --volume list    Bind mount a volume"],
   attach: ["docker attach [OPTIONS] CONTAINER", "Attach local standard input, output, and error streams to a running container"],
   create: ["docker create [OPTIONS] IMAGE [COMMAND] [ARG...]", "Create a new container"],
-  ps: ["docker ps [OPTIONS]", "List containers\n\nOptions:\n  -a, --all       Show all containers (default shows just running)\n  -f, --filter    Filter output (status=, name=, ancestor=)\n  -l, --latest    Show the latest created container\n  -n, --last int  Show n last created containers\n  -q, --quiet     Only display container IDs"],
+  cp: ["docker cp [OPTIONS] CONTAINER:SRC_PATH DEST_PATH\n\tdocker cp [OPTIONS] SRC_PATH CONTAINER:DEST_PATH", "Copy files/folders between a container and the local filesystem"],
+  diff: ["docker diff CONTAINER", "Inspect changes to files or directories on a container's filesystem\n\n  A  added\n  C  changed\n  D  deleted"],
+  rename: ["docker rename CONTAINER NEW_NAME", "Rename a container"],
+  top: ["docker top CONTAINER [ps OPTIONS]", "Display the running processes of a container"],
+  wait: ["docker wait CONTAINER [CONTAINER...]", "Block until one or more containers stop, then print their exit codes"],
+  push: ["docker push [OPTIONS] NAME[:TAG]", "Upload an image to a registry"],
+  ps: ["docker ps [OPTIONS]", "List containers\n\nOptions:\n  -a, --all       Show all containers (default shows just running)\n  -f, --filter    Filter output (status=, name=, ancestor=, network=, volume=, label=, exited=)\n      --format    Format output using a Go template, or json\n  -l, --latest    Show the latest created container\n  -n, --last int  Show n last created containers\n  -q, --quiet     Only display container IDs"],
   start: ["docker start [OPTIONS] CONTAINER [CONTAINER...]", "Start one or more stopped containers"],
   stop: ["docker stop [OPTIONS] CONTAINER [CONTAINER...]", "Stop one or more running containers"],
   restart: ["docker restart [OPTIONS] CONTAINER [CONTAINER...]", "Restart one or more containers"],
@@ -86,7 +99,7 @@ export const USAGE: Record<string, [string, string]> = {
   port: ["docker port CONTAINER [PRIVATE_PORT[/PROTO]]", "List port mappings or a specific mapping for the container"],
   commit: ["docker commit [OPTIONS] CONTAINER [REPOSITORY[:TAG]]", "Create a new image from a container's changes"],
   pull: ["docker pull [OPTIONS] NAME[:TAG|@DIGEST]", "Download an image from a registry"],
-  images: ["docker images [OPTIONS] [REPOSITORY[:TAG]]", "List images\n\nOptions:\n  -a, --all     Show all images\n  -q, --quiet   Only show image IDs"],
+  images: ["docker images [OPTIONS] [REPOSITORY[:TAG]]", "List images\n\nOptions:\n  -a, --all     Show all images\n      --format  Format output using a Go template, or json\n  -q, --quiet   Only show image IDs"],
   rmi: ["docker rmi [OPTIONS] IMAGE [IMAGE...]", "Remove one or more images\n\nOptions:\n  -f, --force   Force removal of the image"],
   tag: ["docker tag SOURCE_IMAGE[:TAG] TARGET_IMAGE[:TAG]", "Create a tag TARGET_IMAGE that refers to SOURCE_IMAGE"],
   build: ["docker buildx build [OPTIONS] PATH | URL | -", "Start a build\n\nOptions:\n  -f, --file string   Name of the Dockerfile\n      --no-cache      Do not use cache when building the image\n      --build-arg list   Set build-time variables\n      --target string    Set the target build stage to build\n  -t, --tag list      Name and optionally a tag (format: \"name:tag\")"],
@@ -157,28 +170,6 @@ Server:
 
 // ---- inspect --------------------------------------------------------------------
 
-const lookup = (obj: unknown, path: string): unknown =>
-  path
-    .split(".")
-    .filter(Boolean)
-    .reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), obj);
-
-const show = (v: unknown, json: boolean) => {
-  if (v === undefined) return "<no value>";
-  if (json || (v !== null && typeof v === "object")) return JSON.stringify(v);
-  return String(v);
-};
-
-/** The slice of Go templates people use with `docker inspect -f`. */
-export const applyFormat = (format: string, obj: unknown): string =>
-  format
-    .replace(/\{\{\s*range\s+\.([\w.]*)\s*\}\}([\s\S]*?)\{\{\s*end\s*\}\}/g, (_, path: string, inner: string) => {
-      const v = lookup(obj, path);
-      const items = Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : [];
-      return items.map((item) => applyFormat(inner, item)).join("");
-    })
-    .replace(/\{\{\s*(json\s+)?\.([\w.]*)\s*\}\}/g, (_, json: string | undefined, path: string) => show(lookup(obj, path), !!json));
-
 export const inspect: DockerCommandFunction = (args, engine) => {
   const o = parseOptions("inspect", args, { bool: ["-s", "--size"], value: ["-f", "--format", "--type"] });
   requireArgs("inspect", o.positional, 1, "docker inspect [OPTIONS] NAME|ID [NAME|ID...]");
@@ -225,6 +216,7 @@ const df: DockerCommandFunction = (_args, engine) => {
   const pct = (part: number, all: number) => (all ? ` (${Math.round((part / all) * 100)}%)` : "");
   const stopped = engine.containers.filter((c) => c.status !== "running").length;
   const cache = [...engine.buildCache.values()].reduce((s, l) => s + l.size, 0);
+  const volSize = (list: typeof engine.volumes) => list.reduce((s, v) => s + volumeSize(engine, v.name), 0);
   const cSize = engine.containers.length * 1093;
   const volUsed = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
   return table(
@@ -232,54 +224,50 @@ const df: DockerCommandFunction = (_args, engine) => {
     [
       ["Images", String(unique.length), String(unique.filter((i) => used.has(i.id)).length), formatSize(total), `${formatSize(unusedImages)}${pct(unusedImages, total)}`],
       ["Containers", String(engine.containers.length), String(engine.containers.length - stopped), formatSize(cSize), `${formatSize(stopped * 1093)}${pct(stopped, engine.containers.length)}`],
-      ["Local Volumes", String(engine.volumes.length), String(engine.volumes.filter((v) => volUsed.has(v.name)).length), "0B", "0B"],
+      ["Local Volumes", String(engine.volumes.length), String(engine.volumes.filter((v) => volUsed.has(v.name)).length), formatSize(volSize(engine.volumes)), formatSize(volSize(engine.volumes.filter((v) => !volUsed.has(v.name))))],
       ["Build Cache", String(engine.buildCache.size), "0", formatSize(cache), formatSize(cache)],
     ]
   );
 };
 
-const prune: DockerCommandFunction = (args, engine) => {
-  const o = parseOptions("system prune", args, { bool: ["-f", "--force", "-a", "--all", "--volumes"] });
-  const all = o.has("-a", "--all");
-  const volumes = o.has("--volumes");
-  const { prefix, note } = confirm(
-    o.has("-f", "--force"),
+const prune = pruneCommand(
+  "system prune",
+  ["-a", "--all", "--volumes"],
+  (o) =>
     [
       "WARNING! This will remove:",
       "  - all stopped containers",
       "  - all networks not used by at least one container",
-      ...(volumes ? ["  - all anonymous volumes not used by at least one container"] : []),
-      all ? "  - all images without at least one container associated to them" : "  - all dangling images",
+      ...(o.has("--volumes") ? ["  - all anonymous volumes not used by at least one container"] : []),
+      o.has("-a", "--all") ? "  - all images without at least one container associated to them" : "  - all dangling images",
       "  - unused build cache",
-    ].join("\n")
-  );
+      "",
+    ].join("\n"),
+  (engine, o) => {
+    const containers = engine.containers.filter((c) => c.status !== "running" && !c.restarting);
+    containers.forEach((c) => forget(engine, c.id));
+    const networks = engine.networks.filter((n) => !n.builtin && !engine.containers.some((c) => isOn(c, n.name)));
+    engine.networks = engine.networks.filter((n) => !networks.includes(n));
+    const usedImages = new Set(engine.containers.map((c) => c.imageId));
+    const images = engine.images.filter((i) => !usedImages.has(i.id) && (o.has("-a", "--all") || i.repository === "<none>"));
+    engine.setImages(engine.images.filter((i) => !images.includes(i)));
+    const cache = [...engine.buildCache.values()].reduce((s, l) => s + l.size, 0);
+    engine.buildCache.clear();
+    const usedVolumes = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
+    const vols = o.has("--volumes") ? engine.volumes.filter((v) => !usedVolumes.has(v.name) && /^[0-9a-f]{64}$/.test(v.name)) : [];
+    engine.volumes = engine.volumes.filter((v) => !vols.includes(v));
+    vols.forEach((v) => removeVolumeFiles(engine, v.name));
 
-  const containers = engine.containers.filter((c) => c.status !== "running");
-  containers.forEach((c) => forget(engine, c.id));
-  const inUse = (name: string) => engine.containers.some((c) => isOn(c, name));
-  const networks = engine.networks.filter((n) => !n.builtin && !inUse(n.name));
-  engine.networks = engine.networks.filter((n) => !networks.includes(n));
-  const usedImages = new Set(engine.containers.map((c) => c.imageId));
-  const images = engine.images.filter((i) => !usedImages.has(i.id) && (all || i.repository === "<none>"));
-  engine.setImages(engine.images.filter((i) => !images.includes(i)));
-  engine.buildCache.clear();
-  const usedVolumes = new Set(engine.containers.flatMap((c) => (c.mounts ?? []).map((m) => m.split(":")[0])));
-  const vols = volumes ? engine.volumes.filter((v) => !usedVolumes.has(v.name) && /^[0-9a-f]{64}$/.test(v.name)) : [];
-  engine.volumes = engine.volumes.filter((v) => !vols.includes(v));
-  vols.forEach((v) => removeVolumeFiles(engine, v.name));
-
-  const sections = [
-    containers.length && `Deleted Containers:\n${containers.map((c) => c.id).join("\n")}`,
-    networks.length && `Deleted Networks:\n${networks.map((n) => n.name).join("\n")}`,
-    vols.length && `Deleted Volumes:\n${vols.map((v) => v.name).join("\n")}`,
-    images.length &&
-      `Deleted Images:\n${images
-        .map((i) => (i.repository === "<none>" ? `deleted: ${i.id}` : `untagged: ${refString(i)}\ndeleted: ${i.id}`))
-        .join("\n")}`,
-  ].filter(Boolean);
-  const reclaimed = images.reduce((s, i) => s + parseSize(i.size), 0) + containers.length * 1093;
-  return { out: `${prefix}${sections.map((s) => `${s}\n\n`).join("")}Total reclaimed space: ${formatSize(reclaimed)}`, note };
-};
+    const sections = [
+      containers.length && `Deleted Containers:\n${containers.map((c) => c.id).join("\n")}`,
+      networks.length && `Deleted Networks:\n${networks.map((n) => n.name).join("\n")}`,
+      vols.length && `Deleted Volumes:\n${vols.map((v) => v.name).join("\n")}`,
+      images.length && `Deleted Images:\n${images.map((i) => (i.repository === "<none>" ? `deleted: ${i.id}` : `untagged: ${refString(i)}\ndeleted: ${i.id}`)).join("\n")}`,
+    ].filter(Boolean);
+    const reclaimed = images.reduce((s, i) => s + parseSize(i.size), 0) + containers.length * 1093 + cache;
+    return `${sections.map((s) => `${s}\n\n`).join("")}Total reclaimed space: ${formatSize(reclaimed)}`;
+  }
+);
 
 export const system = group("system", { df, info, prune });
 

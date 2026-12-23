@@ -137,6 +137,8 @@ like a new install, with the `bridge`, `host` and `none` networks.
   its port (`Machine.servers`); `curl`, `wget`, `ping` and `proxy_pass` ask the
   session they run in, and it looks among the published ports, the containers on
   the same networks and, last, the small internet of `lib/web.ts`.
+- `template.ts` is the part of Go templates that `--format` uses, for `inspect` and
+  the lists alike.
 - `cli.ts` is the `docker` command itself. Handlers take `(args, engine, client)`,
   where `client` is the shell it was typed in, and return `{ out, err, note }`, or
   are generators when they take their time. Daemon

@@ -41,6 +41,12 @@ export interface DockerContainer {
   exitCode?: number;
   /** `docker run --rm`: removed when it stops. */
   autoRemove?: boolean;
+  /** `--restart`: always, unless-stopped, on-failure[:N]. */
+  restart?: string;
+  /** It ended and waits to be started again. */
+  restarting?: boolean;
+  restarts?: number;
+  labels?: Record<string, string>;
   startedAt?: string;
   finishedAt?: string;
 }

@@ -452,12 +452,6 @@ describe("the Docker shell", () => {
     expect(run(s, "docker run --name bad! nginx || echo failed").out).toBe("failed");
   });
 
-  it("prune without -f says it answered for you", () => {
-    const r = run(fresh(), "docker system prune");
-    expect(r.out).toContain("Are you sure you want to continue? [y/N] y");
-    expect(r.note).toContain("-f skips the question");
-  });
-
   it("built-in networks cannot be removed; a busy custom one neither", () => {
     const s = fresh();
     expect(run(s, "docker network rm bridge").err).toContain("pre-defined network");

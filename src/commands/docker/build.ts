@@ -17,7 +17,7 @@ import { info, note, out } from "@/commands/linux/util";
 import { catalogDetails, detailsOf, ImageDetails, imageFiles, layerOf } from "./files";
 import { assignments, commandForm, excerpt, expandVars, Instruction, parseDockerfile, words } from "./dockerfile";
 import { networkFor } from "./net";
-import { Client, confirm, DockerCommandFunction, fail, findImage, formatSize, newId, parseOptions, parseRef, parseSize, refString, requireArgs, stableId } from "./util";
+import { Client, DockerCommandFunction, fail, findImage, formatSize, newId, parseOptions, parseRef, parseSize, pruneCommand, refString, requireArgs, stableId } from "./util";
 
 /** Instructions that make a layer, and so show up as a step. */
 const STEPS = new Set(["RUN", "COPY", "ADD", "WORKDIR"]);
@@ -409,13 +409,16 @@ export const build: DockerCommandFunction = function* (args, engine, client) {
   return 0;
 };
 
-export const builderPrune: DockerCommandFunction = (args, engine) => {
-  const o = parseOptions("builder prune", args, { bool: ["-a", "--all", "-f", "--force"] });
-  const { prefix, note: aside } = confirm(o.has("-f", "--force"), "WARNING! This will remove all dangling build cache.");
-  const freed = [...engine.buildCache.values()].reduce((n, l) => n + l.size, 0);
-  engine.buildCache.clear();
-  return { out: `${prefix}Total:\t${formatSize(freed)}`, note: aside };
-};
+export const builderPrune = pruneCommand(
+  "builder prune",
+  ["-a", "--all"],
+  () => "WARNING! This will remove all dangling build cache.",
+  (engine) => {
+    const freed = [...engine.buildCache.values()].reduce((n, l) => n + l.size, 0);
+    engine.buildCache.clear();
+    return `Total:\t${formatSize(freed)}`;
+  }
+);
 
 /** `docker history`: the steps an image was made with. */
 export const history: DockerCommandFunction = (args, engine) => {
