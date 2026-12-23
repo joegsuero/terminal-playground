@@ -166,7 +166,8 @@ export const tagExists = (repository: string, tag: string): boolean => {
   });
   const major = Number(tag.match(/^v?(\d+)/)?.[1]);
   const newest = Number(entry.version.split(".")[0]);
-  return fits && !(major > newest + 4);
+  // Of the images it only knows by name, it does not know the newest version either.
+  return fits && !(Object.hasOwn(CATALOG, officialName(repository)) && major > newest + 4);
 };
 
 /** What `docker search` says about each image. */

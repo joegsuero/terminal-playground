@@ -52,6 +52,10 @@ describe("httpd", () => {
   });
 });
 
+it.each(["php:8.2-fpm", "openjdk:17-jdk-slim", "elasticsearch:8.11.1"])("%s can be pulled", (image) => {
+  expect(run(`docker pull -q ${image}`)).toMatchObject({ code: 0, err: "" });
+});
+
 describe("caddy", () => {
   const start = (...file: string[]) => {
     sh.write("Caddyfile", ...file);
