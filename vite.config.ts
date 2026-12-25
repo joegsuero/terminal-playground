@@ -41,6 +41,8 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {
+      // embed.html is the page other sites put in an iframe: GitHub Pages serves it at /embed too.
+      input: ["index.html", "embed.html"],
       output: {
         // Split the big, rarely-changing libraries into their own chunks so a
         // deploy that only touches app code keeps them cached in the browser.
