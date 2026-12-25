@@ -1,9 +1,14 @@
+import type { CommandHandler } from "../../package";
+import type { LiveStep } from "@/lib/repl";
+import { ShellSession } from "@/lib/ShellSession";
 import { afterEach, describe, expect, it } from "vitest";
 // Vitest gets stuck when two dynamic imports begin at once in modules that import each other. Browsers do not.
 import "@/lib/KubernetesSession";
 import { HOME, VirtualFileSystem } from "@/lib/vfs";
-import { Computer, openComputer } from "./environments";
+import { installCommands } from "./commands";
+import { Computer, COMPUTERS } from "./environments";
 import { placeFiles } from "./files";
+import { defineCommand, definitions } from "./registry";
 import { readAddress, typedLines } from "./url";
 
 describe("the address of an embed", () => {
@@ -76,8 +81,8 @@ describe("the files of an embed", () => {
 
 describe("the computer of an embed", () => {
   const open: Computer[] = [];
-  const computer = async (env: Parameters<typeof openComputer>[0]) => {
-    const c = await openComputer(env);
+  const computer = async (env: keyof typeof COMPUTERS) => {
+    const c = await COMPUTERS[env]();
     open.push(c);
     return c;
   };
@@ -99,5 +104,100 @@ describe("the computer of an embed", () => {
     session.panes = false;
     expect(help()).not.toContain("Ctrl+B");
     expect(session.execute("cat welcome.txt").lines.map((l) => l.content).join("\n")).toContain("Try: ls, cat welcome.txt or help");
+  });
+});
+
+describe("a command of the page", () => {
+  afterEach(() => definitions.clear());
+
+  const shell = (commands: Record<string, CommandHandler>) => {
+    for (const [name, handler] of Object.entries(commands)) defineCommand(name, handler, { description: "Mine" });
+    const vfs = new VirtualFileSystem();
+    installCommands(vfs, definitions.values());
+    return new ShellSession(vfs);
+  };
+
+  /** Run a line to its end, answering what it asks. */
+  const run = async (sh: ShellSession, input: string, ...answers: (string | null)[]) => {
+    const first = sh.execute(input);
+    const lines = [...first.lines];
+    let step: LiveStep = { ...first, next: first.stream?.delay ?? null, done: !first.stream };
+    while (!step.done) {
+      if (step.until) await step.until;
+      else if (step.next) await new Promise((done) => setTimeout(done, step.next!));
+      step = first.stream!.tick(step.ask ? answers.shift() : undefined);
+      lines.push(...step.lines);
+    }
+    return { text: lines.map((l) => l.content + (l.partial ? "" : "\n")).join(""), code: step.code };
+  };
+
+  it("prints what it returns, with its arguments", async () => {
+    const sh = shell({ hello: ([who = "you"]) => `Hello, ${who}` });
+    expect(await run(sh, "hello")).toEqual({ text: "Hello, you\n", code: 0 });
+    expect(await run(sh, "hello 'big world' | tr a-z A-Z")).toEqual({ text: "HELLO, BIG WORLD\n", code: 0 });
+    expect((await run(sh, "for i in 1 2; do hello $i; done > out; cat out")).text).toBe("Hello, 1\nHello, 2\n");
+  });
+
+  it("is a program like any other", async () => {
+    const sh = shell({ acme: () => "", git: () => "mine" });
+    expect((await run(sh, "which acme")).text).toBe("/usr/local/bin/acme\n");
+    expect((await run(sh, "acme --help; help acme")).text).toBe("acme: mine\n");
+    expect(sh.complete("acm").options).toEqual(["acme"]);
+    expect((await run(sh, "git status")).text).toBe("mine\n");
+  });
+
+  it("fails with a number or an error", async () => {
+    const sh = shell({
+      two: () => 2,
+      broken: () => {
+        throw new Error("no project here");
+      },
+      late: async () => {
+        throw new Error("no network");
+      },
+    });
+    expect(await run(sh, "two")).toEqual({ text: "", code: 2 });
+    expect(await run(sh, "broken || echo again")).toEqual({ text: "broken: no project here\nagain\n", code: 0 });
+    expect(await run(sh, "late 2>/dev/null")).toEqual({ text: "", code: 1 });
+  });
+
+  it("can take its time, ask, and use the files", async () => {
+    const sh = shell({
+      init: async (_, t) => {
+        t.write("Working");
+        await t.sleep(5);
+        t.print("... done");
+        const name = await t.ask("Name: ");
+        if (name === null) return 1;
+        await new Promise((done) => setTimeout(done, 5));
+        t.writeFile("acme.json", name);
+        return `${t.cwd} ${t.env.USER} ${t.readFile("acme.json")} ${t.readFile("nothing")}`;
+      },
+      count: async (_, t) => String(t.stdin?.length),
+    });
+    expect(await run(sh, "init", "shop")).toEqual({ text: "Working... done\n/home/user user shop null\n", code: 0 });
+    expect((await run(sh, "init", null)).code).toBe(1);
+    expect((await run(sh, "cat acme.json | count")).text).toBe("4\n");
+    expect((await run(sh, "echo $(count < acme.json)")).text).toBe("4\n");
+  });
+
+  it("stops with Ctrl+C, and what it says after that is not heard", async () => {
+    let go = () => {};
+    const sh = shell({
+      forever: async (_, t) => {
+        t.print("one");
+        await new Promise<void>((done) => (go = done));
+        t.print("two");
+      },
+    });
+    const { stream } = sh.execute("forever");
+    expect(stream!.interrupt().map((l) => l.content).join()).not.toContain("two");
+    go();
+    await new Promise((done) => setTimeout(done));
+    expect((await run(sh, "echo $?")).text).toBe("130\n");
+  });
+
+  it("needs a name that the shell leaves free", () => {
+    for (const name of ["a b", "../x", "", "-x", "echo", "if"]) expect(() => defineCommand(name, () => "")).toThrow(TypeError);
   });
 });

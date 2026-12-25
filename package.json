@@ -32,6 +32,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:package": "vite build --config vite.package.config.ts",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "test": "vitest",

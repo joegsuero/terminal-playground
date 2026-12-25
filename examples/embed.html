@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  A page of documentation with terminals in it, to try docs/EMBED.md:
+  A page of documentation with terminals in it, to try docs/EMBED.md and package/README.md:
   yarn dev, and then http://localhost:8080/terminal-playground/examples/embed.html
 -->
 <html lang="en">
@@ -15,9 +15,11 @@
         padding: 0 16px;
         font: 16px/1.6 system-ui, sans-serif;
       }
-      iframe {
+      iframe,
+      terminal-playground {
         border: 0;
         border-radius: 8px;
+        overflow: hidden;
       }
     </style>
   </head>
@@ -39,5 +41,39 @@
       title="A Linux terminal to try things in"
       width="100%" height="320" loading="lazy"
     ></iframe>
+
+    <h1>Terminals from the package</h1>
+    <!-- On another site: import { defineCommand } from "@terminal-playground/core" -->
+    <script type="module">
+      import { defineCommand } from "../src/embed/package.ts";
+
+      defineCommand(
+        "acme",
+        async ([action], sh) => {
+          if (action === "init") {
+            const name = await sh.ask("Project name: ");
+            sh.writeFile("acme.json", JSON.stringify({ name }, null, 2) + "\n");
+            return "Created acme.json";
+          }
+          if (action === "deploy") {
+            if (!sh.readFile("acme.json")) throw new Error("no acme.json here: run acme init first");
+            sh.print("Building…");
+            await sh.sleep(800);
+            return "\x1b[32mLive\x1b[0m at https://demo.acme.example";
+          }
+          sh.error("usage: acme init | deploy");
+          return 2;
+        },
+        { description: "Deploy to Acme" }
+      );
+    </script>
+
+    <h2>A command of this page</h2>
+    <p>Try <code>acme init</code> and then <code>acme deploy</code>.</p>
+    <terminal-playground run="acme deploy"></terminal-playground>
+
+    <h2>Docker, in the light theme</h2>
+    <p>Try <code>curl localhost:8080</code>.</p>
+    <terminal-playground env="docker" run="docker run -d -p 8080:80 nginx" theme="light"></terminal-playground>
   </body>
 </html>
