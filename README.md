@@ -130,7 +130,9 @@ its first command:
 <iframe src="https://joegsuero.github.io/terminal-playground/embed?env=git&run=git+init" title="Git terminal" width="100%" height="420" loading="lazy" style="border:0"></iframe>
 ```
 
-[docs/EMBED.md](docs/EMBED.md) has everything the address can say.
+[docs/EMBED.md](docs/EMBED.md) has everything the address can say. To serve it from
+your own site, or to add commands of your own (your CLI, for example), use the web
+component in [package/](package/README.md).
 
 ## Running it locally
 
@@ -150,6 +152,7 @@ yarn dev          # http://localhost:8080/terminal-playground/
 | `yarn test` | Test suite in watch mode (`yarn test:run` runs it once) |
 | `yarn lint` | ESLint |
 | `yarn build` | Production build into `dist/` |
+| `yarn build:package` | The npm package into `package/dist/` |
 | `yarn deploy` | Lint, test and build, then publish to GitHub Pages |
 
 ## How it works
