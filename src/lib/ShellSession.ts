@@ -203,6 +203,8 @@ export class ShellSession implements ReplSession {
   status?: number;
   /** Someone is at the keyboard: commands may wait and ask. */
   interactive = true;
+  /** The page can split it: `help` says how. */
+  panes = true;
   readonly machine: Machine;
   readonly process: Process;
   /** Commands left running with `&`. */

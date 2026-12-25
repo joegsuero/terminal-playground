@@ -3,7 +3,7 @@ import initdbUrl from "@electric-sql/pglite/initdb.wasm?url";
 import filesUrl from "@electric-sql/pglite/pglite.data?url";
 import postgresUrl from "@electric-sql/pglite/pglite.wasm?url";
 import { compress, Parts } from "@/lib/pg/pglite";
-import { Backend, LoadError, PgServer, StartOptions } from "@/lib/pg/server";
+import { Backend, LoadError, PgServer, StartOptions, Store } from "@/lib/pg/server";
 import { SHOP, SHOP_SQL } from "@/lib/pg/shop";
 import { DatabaseStore, databaseStore } from "./databases";
 import type { Ask, Reply } from "./postgres.worker";
@@ -68,6 +68,12 @@ const start = async (options: StartOptions): Promise<Backend> => {
   };
 };
 
+/** What it keeps is only for itself, to go on after a query that was stopped. */
+const nowhere: Store = { load: async () => null, save: async () => {} };
+
+/** A new server. Without a store, its databases are forgotten when the page closes. */
+export const startServer = (store = nowhere): PgServer => new PgServer({ start, compress, store, seed: { database: SHOP, sql: SHOP_SQL } });
+
 let current: { server: PgServer; store: DatabaseStore } | undefined;
 
 /**
@@ -79,7 +85,7 @@ export const postgresServer = (): PgServer => {
   if (!current || current.store.stale) {
     void current?.server.close();
     const store = databaseStore();
-    current = { store, server: new PgServer({ start, compress, store, seed: { database: SHOP, sql: SHOP_SQL } }) };
+    current = { store, server: startServer(store) };
   }
   return current.server;
 };

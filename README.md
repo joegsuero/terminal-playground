@@ -121,6 +121,17 @@ database is not simulated: it is PostgreSQL itself, compiled to WebAssembly.
 | `Ctrl` `B` then `c` / `n` | New window / next window |
 | `Ctrl` `B` then `?` | Every shortcut |
 
+## In your own page
+
+Put a terminal in your documentation with one line, and choose its files and
+its first command:
+
+```html
+<iframe src="https://joegsuero.github.io/terminal-playground/embed?env=git&run=git+init" title="Git terminal" width="100%" height="420" loading="lazy" style="border:0"></iframe>
+```
+
+[docs/EMBED.md](docs/EMBED.md) has everything the address can say.
+
 ## Running it locally
 
 You need [Node.js](https://nodejs.org/) 20 or newer and
@@ -193,7 +204,7 @@ matching real output is the whole point.
 No accounts and no cookies. Your files, databases, progress and history stay in
 your browser's storage. The public site counts page views with
 [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/), which is
-cookie-free and does not track individuals.
+cookie-free and does not track individuals. The page for iframes counts nothing.
 
 ## License
 
