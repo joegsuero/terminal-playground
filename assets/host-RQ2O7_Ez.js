@@ -1,2 +1,0 @@
-import{c as a,a as r,H as o,n,V as s}from"./ansi-CljuwjdE.js";import"./process-Dtt6fTup.js";const c="git-playground",l={name:"Git",about:"commit, branch, merge and undo freely. No real repository is touched.",start:"git help"},d=()=>{const t=a();t[o]=[r("projects")];for(const e of["Documents","Downloads"])delete t[`${o}/${e}`];return t["/etc"]=t["/etc"].map(e=>e.name==="hostname"?n("hostname",`${c}
-`,"root"):e),new s(t)};export{c as GIT_HOSTNAME,l as GIT_INTRO,d as createGitHost};
