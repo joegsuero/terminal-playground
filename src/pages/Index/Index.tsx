@@ -9,6 +9,7 @@ import { focusTerminal } from "@/components/Terminal/focusTerminal";
 import { GuidePanel } from "@/components/Guide/GuidePanel";
 import { MobileCoach } from "@/components/Guide/MobileCoach";
 import { TERMINALS } from "@/components/Terminal/terminals";
+import { TerminalBoundary } from "@/components/Terminal/TerminalBoundary";
 import { clearSaved, STORAGE_KEYS } from "@/components/Terminal/storage";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ENVIRONMENTS_BY_ID, ReadyEnvironmentId, isReady } from "@/lib/environments";
@@ -166,14 +167,11 @@ const Index = () => {
         <div className="flex-1 min-w-0 flex flex-col sm:p-3 sm:gap-2 pb-[env(safe-area-inset-bottom)] typing:!p-0 typing:!gap-0 short:sm:p-1.5 short:sm:gap-1.5">
           <div className="relative flex-1 min-h-0">
             {/* Remount per environment: each has its own engine and panes. */}
-            <Suspense fallback={<div className="h-full rounded-lg border bg-terminal" />}>
-              <Terminal
-                key={`${env}-${generation}`}
-                themeMode={themeMode}
-                accentHex={accent.hex}
-                onInput={onInput}
-              />
-            </Suspense>
+            <TerminalBoundary key={`${env}-${generation}`}>
+              <Suspense fallback={<div className="h-full rounded-lg border bg-terminal" />}>
+                <Terminal themeMode={themeMode} accentHex={accent.hex} onInput={onInput} />
+              </Suspense>
+            </TerminalBoundary>
             {showHint && (
               <FirstRunHint
                 command={firstCommand}
