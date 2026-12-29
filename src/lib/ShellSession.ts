@@ -818,12 +818,17 @@ export class ShellSession implements ReplSession {
     return Object.hasOwn(commands, name) ? commands[name] : undefined;
   }
 
+  /** The code of a program this computer has a file of. */
+  private installed(name: string): Command | undefined {
+    return this.machine.programs.get(name) ?? this.programCode(name);
+  }
+
   /** What a name typed in the shell runs: something of its own, or a program there is a file of. */
   findCommand(name: string): Command | undefined {
     if (!this.ownsPrograms || SHELL_COMMANDS.has(name)) return this.programCode(name);
     const path = this.findProgram(name);
     const program = path && programIn(this.getFile(path)?.content);
-    return program ? this.programCode(program) : undefined;
+    return program ? this.installed(program) : undefined;
   }
 
   /** What Ubuntu says about a program that a package would bring. */
@@ -877,7 +882,7 @@ export class ShellSession implements ReplSession {
   private isOffered(file: FileSystemItem): boolean {
     if (file.type === "directory" || !file.permissions.includes("x")) return false;
     const program = programIn(file.content);
-    return !program || BUILTIN_PROGRAMS.includes(program) || this.programCode(program) !== undefined;
+    return !program || BUILTIN_PROGRAMS.includes(program) || this.installed(program) !== undefined;
   }
 
   private get pathDirs(): string[] {

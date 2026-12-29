@@ -57,15 +57,5 @@ const kubernetes = async (): Promise<Computer> => {
   return { vfs: cluster.docker.host, folder: HOME, createSession: () => new KubernetesSession(cluster), close: () => closeCluster(cluster) };
 };
 
-const sql = async (): Promise<Computer> => {
-  const [{ SqlSession }, { createSqlHost }, { HOME }, { startServer }] = await Promise.all([
-    import("@/lib/SqlSession"), import("@/lib/pg/host"), import("@/lib/vfs"), import("@/components/Terminal/postgres"),
-  ]);
-  const vfs = createSqlHost();
-  const server = startServer();
-  return { vfs, folder: HOME, createSession: () => new SqlSession(vfs, server), close: () => void server.close() };
-};
-
-const COMPUTERS: Record<ReadyEnvironmentId, () => Promise<Computer>> = { linux, docker, git, kubernetes, sql };
-
-export const openComputer = (env: ReadyEnvironmentId): Promise<Computer> => COMPUTERS[env]();
+/** The ones that are only code. The database of `sql` is a large download, with files of its own (sql.ts). */
+export const COMPUTERS: Record<Exclude<ReadyEnvironmentId, "sql">, () => Promise<Computer>> = { linux, docker, git, kubernetes };

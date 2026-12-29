@@ -19,12 +19,17 @@ import { xtermTheme } from "@/components/Terminal/xtermTheme";
 import { wrapWords } from "@/lib/ansi";
 import { ENVIRONMENTS_BY_ID } from "@/lib/environments";
 import type { ReadlineShell } from "@/lib/ReadlineShell";
-import { Computer, openComputer } from "./environments";
+import type { Computer } from "./environments";
 import { placeFiles } from "./files";
+import type { Definition } from "./registry";
 import css from "./terminal.css?inline";
 import { EmbedOptions, Theme, typedLines } from "./url";
 
 export interface MountOptions extends EmbedOptions {
+  /** Makes the computer behind it. */
+  open: () => Promise<Computer>;
+  /** Commands the page adds to it. */
+  commands?: Map<string, Definition>;
   /** A link at the foot, to where the terminal comes from. */
   link?: { text: string; href: string };
 }
@@ -60,7 +65,7 @@ interface Running {
 
 /** @param root where it goes: an element with a height of its own, or its shadow root. */
 export const mountTerminal = (root: HTMLElement | ShadowRoot, options: MountOptions): MountedTerminal => {
-  const { env, files, run, link } = options;
+  const { env, files, run, link, open, commands } = options;
   const { name, accent } = ENVIRONMENTS_BY_ID[env];
   let { theme } = options;
 
@@ -154,9 +159,10 @@ export const mountTerminal = (root: HTMLElement | ShadowRoot, options: MountOpti
     stop();
     notice("Starting…");
     try {
-      const [xterm, addon, { ReadlineShell }, computer] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@/lib/ReadlineShell"), openComputer(env)]);
-      if (closed || mine !== turn) return computer.close();
+      const [xterm, addon, { ReadlineShell }, computer] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit"), import("@/lib/ReadlineShell"), open()]);
       placeFiles(computer.vfs, computer.folder, files);
+      if (commands?.size) (await import("./commands")).installCommands(computer.vfs, commands.values());
+      if (closed || mine !== turn) return computer.close();
 
       const calm = media("(prefers-reduced-motion: reduce)")?.matches ?? false;
       const term = new xterm.Terminal({

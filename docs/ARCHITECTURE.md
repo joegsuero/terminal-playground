@@ -287,6 +287,13 @@ those who use it). It has no React: `src/embed/terminal.ts` puts one xterm and o
   state of the playground, which lives at the same origin.
 - `files.ts` puts the author's files in the folder the terminal opens in.
 
+The npm package (`package/`) is the same terminal as a web component,
+`src/embed/package.ts`, built by `vite.package.config.ts`. `package/index.d.ts` is its
+public side, written by hand; the code is checked against it. It leaves out SQL, whose
+database is 16 MB of files that each bundler wants served in its own way.
+`commands.ts` turns the functions of `defineCommand` into commands of the shell: each one
+is a file in `/usr/local/bin` and an entry in `Machine.programs`.
+
 ## Deployment
 
 `yarn deploy` runs lint, the test suite and the production build, then pushes

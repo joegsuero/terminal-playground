@@ -25,8 +25,8 @@ export interface EmbedOptions {
 
 const listed = (names: string[]) => `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 
-export const checkEnvironment = (env: string): string | undefined =>
-  isReady(env) ? undefined : `There is no terminal called "${env}". Use ${listed(ENVIRONMENTS.filter((e) => e.status === "ready").map((e) => e.id))}.`;
+export const checkEnvironment = (env: string, among: string[] = ENVIRONMENTS.filter((e) => isReady(e.id)).map((e) => e.id)): string | undefined =>
+  among.includes(env) ? undefined : `There is no terminal called "${env}". Use ${listed(among)}.`;
 
 export const checkTheme = (theme: string): string | undefined =>
   (THEMES as string[]).includes(theme) ? undefined : `There is no theme called "${theme}". Use ${listed(THEMES)}.`;

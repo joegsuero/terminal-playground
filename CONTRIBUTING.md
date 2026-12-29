@@ -176,6 +176,16 @@ files of its own version: without them, a tab that opens then would not load.
 Because nothing deploys automatically, **the site is only as current as the last
 person who ran that command.** If you merge a user-visible fix, deploy it.
 
+### The npm package
+
+`package/` is published by hand too, and only by whoever owns the name on npm. Set
+the version in `package/package.json`, then:
+
+```bash
+cd package
+npm publish   # runs lint, the tests and yarn build:package first
+```
+
 ## License
 
 By contributing you agree that your contributions are licensed under the

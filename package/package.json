@@ -1,0 +1,52 @@
+{
+  "name": "@terminal-playground/core",
+  "version": "0.1.0",
+  "description": "A simulated Linux, Docker, Git or Kubernetes terminal for your own page, as a web component. No backend.",
+  "license": "MIT",
+  "author": "José Daniel García Suero (https://github.com/joegsuero)",
+  "homepage": "https://joegsuero.github.io/terminal-playground/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joegsuero/terminal-playground.git",
+    "directory": "package"
+  },
+  "bugs": {
+    "url": "https://github.com/joegsuero/terminal-playground/issues"
+  },
+  "keywords": [
+    "terminal",
+    "web-component",
+    "documentation",
+    "docs",
+    "linux",
+    "docker",
+    "git",
+    "kubernetes",
+    "cli",
+    "simulator",
+    "playground",
+    "xterm"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "index.d.ts",
+    "THIRD-PARTY.md"
+  ],
+  "sideEffects": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepublishOnly": "cd .. && yarn lint && yarn test:run && yarn build:package"
+  }
+}

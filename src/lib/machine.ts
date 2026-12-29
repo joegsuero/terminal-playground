@@ -5,6 +5,7 @@ import type { Packages } from "./packages";
 import type { Services } from "./services";
 import type { VirtualFileSystem } from "./vfs";
 import type { Server } from "./web";
+import type { Command } from "@/types/types";
 
 export interface Process {
   pid: number;
@@ -44,6 +45,8 @@ export class Machine {
   /** Terminal ("pts/0") -> shows some text in it. */
   readonly terminals = new Map<string, (text: string) => void>();
   readonly journal: Journal;
+  /** Programs that did not come with the playground: the page that embeds a terminal brought them (src/embed/commands.ts). */
+  readonly programs = new Map<string, Command>();
   /** What runs by itself. Containers have none. */
   services?: Services;
   packages?: Packages;
