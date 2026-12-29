@@ -169,6 +169,10 @@ a failing test stops the deploy before anything is published. Only if all three
 pass does `gh-pages` push `dist/` to the `gh-pages` branch, which is what GitHub
 Pages serves.
 
+It adds files and removes none (`--add`). Browsers and GitHub Pages keep the old
+`index.html` for some minutes after a deploy, and that page still asks for the
+files of its own version: without them, a tab that opens then would not load.
+
 Because nothing deploys automatically, **the site is only as current as the last
 person who ran that command.** If you merge a user-visible fix, deploy it.
 

@@ -298,4 +298,6 @@ is a file in `/usr/local/bin` and an entry in `Machine.programs`.
 
 `yarn deploy` runs lint, the test suite and the production build, then pushes
 `dist/` to the `gh-pages` branch, which GitHub Pages serves. `404.html` is a copy
-of `index.html`, so deep links load the app.
+of `index.html`, so deep links load the app. The files of the versions before stay
+there, because a page from before the deploy still asks for them. If one does not
+arrive anyway, `TerminalBoundary` says so in place of the terminal.
