@@ -275,6 +275,18 @@ Docker, Git, Kubernetes and SQL), each with its accent colour.
 Adding a CLI means one entry there, a session implementing `ReplSession`, a
 terminal component and its lessons.
 
+## In other pages
+
+`embed.html` is a second page of the build, for iframes ([EMBED.md](EMBED.md) is for
+those who use it). It has no React: `src/embed/terminal.ts` puts one xterm and one
+`ReadlineShell` in an element, with its own styles.
+
+- `url.ts` reads what the address asks for. Anyone can write one, so names are checked
+  against lists and everything else is text for the simulator.
+- `environments.ts` makes the computer, a new one every time. It never uses the saved
+  state of the playground, which lives at the same origin.
+- `files.ts` puts the author's files in the folder the terminal opens in.
+
 ## Deployment
 
 `yarn deploy` runs lint, the test suite and the production build, then pushes

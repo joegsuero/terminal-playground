@@ -1,0 +1,117 @@
+/*
+ * An embedded terminal. It brings its own styles and nothing from the page it
+ * is on: the colours are set on .tp by terminal.ts.
+ */
+.tp {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--tp-background);
+  color: var(--tp-text);
+  font: 12px/1.5 ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
+  text-align: left;
+  color-scheme: var(--tp-scheme);
+}
+.tp *,
+.tp *::before,
+.tp *::after {
+  box-sizing: border-box;
+}
+.tp:focus-visible,
+.tp button:focus-visible,
+.tp a:focus-visible {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: -2px;
+}
+.tp-screen {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 4px 4px 10px;
+}
+.tp-screen > div {
+  width: 100%;
+  height: 100%;
+}
+.tp-notice {
+  padding: 16px;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.tp-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border-top: 1px solid var(--tp-border);
+  background: var(--tp-raised);
+  color: var(--tp-muted);
+  user-select: none;
+}
+.tp-name {
+  color: var(--tp-accent);
+  font-weight: 600;
+}
+.tp-actions {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+}
+.tp button,
+.tp a {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tp-bar button:hover,
+.tp-bar a:hover {
+  color: var(--tp-text);
+}
+/* Keys a phone's keyboard does not have. */
+.tp-keys {
+  display: none;
+  flex: none;
+  gap: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  background: var(--tp-raised);
+  border-top: 1px solid var(--tp-border);
+}
+.tp .tp-keys button {
+  flex: none;
+  min-width: 42px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--tp-key);
+  color: var(--tp-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tp .tp-keys button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--tp-accent);
+}
+@media (pointer: coarse) {
+  .tp-keys {
+    display: flex;
+  }
+  /* iOS zooms in on a field whose text is smaller than this. */
+  .tp .xterm-helper-textarea {
+    font-size: 16px !important;
+  }
+}

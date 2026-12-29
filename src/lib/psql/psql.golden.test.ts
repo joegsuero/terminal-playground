@@ -21,10 +21,14 @@ interface Case {
 /** Times and process ids are never the same. */
 const steady = (text: string) => text.replace(/Time: \d+\.\d+ ms/g, "Time: N ms").replace(/with PID \d+/g, "with PID N").replace(/pg_temp_\d+/g, "pg_temp_N");
 
+/** What current_date was when the real one ran them. */
+const RECORDED = "2026-12-23";
+
 describe("psql, compared with the real one", { timeout: 30_000 }, () => {
   let copy: () => PgServer;
   let shell: ReturnType<typeof openShell>;
   let clean: string;
+  let today: string;
   /** Changes when a script leaves something behind. */
   const mark = async () => (await shell.run("psql -XAtc 'SELECT pg_snapshot_xmax(pg_current_snapshot())'")).text;
 
@@ -37,6 +41,7 @@ describe("psql, compared with the real one", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     copy = await shopCopies();
     await open();
+    today = (await shell.run("psql -XAtc 'SELECT current_date'")).text.trim();
   }, 60_000);
   afterAll(() => shell.server.close());
 
@@ -48,7 +53,7 @@ describe("psql, compared with the real one", { timeout: 30_000 }, () => {
       await shell.server.close();
       await open();
     }
-    expect(steady(result.text)).toBe(steady(here ?? out));
+    expect(steady(result.text)).toBe(steady(here ?? out).replaceAll(RECORDED, today));
     expect(result.code).toBe(code);
   });
 });

@@ -44,8 +44,9 @@ Keys:
   Up and Down recall · Ctrl+R searches the history · Alt+. last word of the command before
   Ctrl+A / Ctrl+E start and end · Alt+B / Alt+F a word back and forward
   Ctrl+U / Ctrl+K / Ctrl+W cut · Ctrl+Y pastes it · Ctrl+_ undoes
-  Ctrl+C stops · Ctrl+Z suspends (fg goes on) · Ctrl+D ends the input · Ctrl+L clears
+  Ctrl+C stops · Ctrl+Z suspends (fg goes on) · Ctrl+D ends the input · Ctrl+L clears`;
 
+const PANES_HELP = `
 Panes (press Ctrl+B, then):
   %  "  split · arrows move · z zoom · x close · c new window · n p 0-9 switch · ? all keys`;
 
@@ -92,6 +93,7 @@ export const help: Command = {
     const listed = TOPICS.map(([title, names]) => [title, names.split(" ").filter((n) => describe(session, n))] as const);
     return lines([
       SHELL_HELP,
+      ...(session.panes ? [PANES_HELP] : []),
       ...listed.flatMap(([title, names]) => ["", `${title}:`, ...names.map((n) => `  ${n.padEnd(11)} ${describe(session, n)}`)]),
       "",
       "Try `man NAME` or `NAME --help` for options and examples.",

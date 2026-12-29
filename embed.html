@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <title>Terminal Playground</title>
+    <!-- It is for the inside of other pages, not to be found on its own. -->
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/x-icon" href="/terminal-playground/favicon.ico" />
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+        background: #0a0c10;
+      }
+      .problem {
+        margin: 0;
+        padding: 16px;
+        color: #ff8787;
+        font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/embed/page.ts"></script>
+  </body>
+</html>

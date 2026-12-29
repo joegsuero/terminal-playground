@@ -37,3 +37,28 @@ export const TOUCH_KEYS: [keys: string, what: string][] = [
   ["Ctrl", "Goes with the next letter: Ctrl, then R, searches the history"],
   ["Esc", "Leave insert mode in vim"],
 ];
+
+/**
+ * Keys a phone keyboard does not have, or hides behind long presses, but a
+ * shell needs all the time. Shown only on touch screens, under the terminal.
+ */
+export const PHONE_KEYS: { label: string; data: string; aria: string; mod?: boolean }[] = [
+  { label: "Tab", data: "\t", aria: "Tab (complete)", mod: true },
+  { label: "Ctrl", data: "", aria: "Control, for the next key", mod: true },
+  { label: "Esc", data: "\x1b", aria: "Escape", mod: true },
+  { label: "^C", data: "\x03", aria: "Control C (cancel)", mod: true },
+  { label: "↑", data: "\x1b[A", aria: "Previous command" },
+  { label: "↓", data: "\x1b[B", aria: "Next command" },
+  { label: "←", data: "\x1b[D", aria: "Cursor left" },
+  { label: "→", data: "\x1b[C", aria: "Cursor right" },
+  { label: "|", data: "|", aria: "Pipe" },
+  { label: "-", data: "-", aria: "Dash" },
+  { label: "/", data: "/", aria: "Slash" },
+  { label: "~", data: "~", aria: "Tilde" },
+  { label: "$", data: "$", aria: "Dollar" },
+  { label: ">", data: ">", aria: "Redirect" },
+  { label: "&", data: "&", aria: "Ampersand" },
+  { label: "*", data: "*", aria: "Asterisk" },
+  { label: "'", data: "'", aria: "Quote" },
+  { label: '"', data: '"', aria: "Double quote" },
+];
